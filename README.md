@@ -12,7 +12,7 @@ hardware (both CPUs, 2D and 3D, sound) and the code analysis rules. This project
 
 > **Status:** on the console at stock clocks, 60 fps in Super Mario 64 DS, Final Fantasy IV, Sonic Rush and The Legend
 > of Zelda: Phantom Hourglass (some drops in cutscenes and menus). 35 games are checked automatically on the PC: 34 pass
-> the comparison against the interpreter.
+> the comparison against the interpreter. How each game plays on the console: [COMPATIBILITY.md](COMPATIBILITY.md) (filled in as they are played with each build).
 
 Windows installer: see [Releases](https://github.com/toxicUnicorn/nds-nx/releases).
 

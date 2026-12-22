@@ -1,0 +1,10 @@
+commit cb012c76d26966963ae5995e300f657153495ac1
+g++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+aarch64-none-elf-gcc (devkitA64 r29.2) 15.2.0
+libnx 4.12.0, deko3d 0.5.0, switch-tools 1.13.1, general-tools 1.4.4
+rustc 1.100.1 (20ddd0171 2026-11-25)
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+cmake version 3.28.3
+ninja 1.11.1
+Python 3.12.3
+melonDS (reference) 068ef39

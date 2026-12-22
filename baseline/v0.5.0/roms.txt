@@ -1,0 +1,22 @@
+literal_write  PASS
+unaligned      PASS, check incomplete (no call compared)
+code_copy      PASS
+dma_code       PASS
+cache_flush    PASS
+timer_irq      PASS, check incomplete (no call compared)
+intr_wait      PASS, check incomplete (no call compared)
+ipc_sync       PASS, check incomplete (no call compared)
+ipc_fifo       PASS, check incomplete (no call compared)
+shared_ram     PASS, check incomplete (no call compared)
+dma_vblank     PASS, check incomplete (no call compared)
+timer_cascade  PASS, check incomplete (no call compared)
+gx_matrix      PASS, check incomplete (no call compared)
+dma_display    PASS, check incomplete (no call compared)
+mmem_capture   PASS, check incomplete (no call compared)
+card_dma       PASS, check incomplete (no call compared)
+card_dma_other PASS, check incomplete (no call compared)
+card_owner     PASS, check incomplete (no call compared)
+vcount_write   PASS, check incomplete (no call compared)
+vcount_irq     PASS, check incomplete (no call compared)
+timer_dma_fifo PASS, check incomplete (no call compared)
+21 of 21 pass, 17 of them with no call compared by the checked run (/tmp/nds-nx-roms-snfqj1ej)

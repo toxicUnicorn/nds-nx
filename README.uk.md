@@ -12,7 +12,7 @@
 
 > **Стан:** на консолі на стокових частотах 60 к/с у Super Mario 64 DS, Final Fantasy IV, Sonic Rush і The Legend of
 > Zelda: Phantom Hourglass (окремі просідання в заставках і меню). На ПК автоматично перевірено 35 ігор: 34 проходять
-> перевірку проти інтерпретатора.
+> перевірку проти інтерпретатора. Як кожна гра поводиться на консолі: [COMPATIBILITY.uk.md](COMPATIBILITY.uk.md) (заповнюється, коли ігри перевіряють із кожною збіркою).
 
 Інсталятор для Windows: розділ [Releases](https://github.com/toxicUnicorn/nds-nx/releases).
 

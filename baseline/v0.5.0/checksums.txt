@@ -1,0 +1,10 @@
+# 2D checksums (the headless host's first line, '2D XXXXXXXX') of each game after 1200 frames.
+# Built with platform/headless (cmake -DOPT=-O1 -DRECOMP_DIR=<the game's recompiled code>), run with NDS_2D_THREADS=0
+# and no .sav: headless GAME.nds 1200 "<input>", the input being (ndskit/runtime/input.cpp's script):
+# 200:A,260:tap:128:96,290:A,310:START,340:tap:128:96,370:A,390:START,420:tap:128:96,450:A,470:START,500:tap:128:96,530:A,550:START,580:tap:128:96,610:A,630:START,660:tap:128:96,690:A,710:START,740:tap:128:96,770:A,790:START,820:tap:128:96,850:A,870:START,900:tap:128:96,930:A,950:START,980:tap:128:96,1010:A,1030:START,1060:tap:128:96,1090:A,1110:START
+AMCE-0ea8a91a0ae3 2D 0E135D8E
+AWLE-3129ce0d35f0 2D DAF83057
+AZEE-2dd43288c1b7 2D 613DA70F
+BJCE-1c3ab90355bd 2D A6A6597A
+IPKE-65f02a56842b 2D D95BD041
+YM7E-b4562b43b003 2D 482B6E5F
