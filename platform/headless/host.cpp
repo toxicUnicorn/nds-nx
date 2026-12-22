@@ -116,6 +116,9 @@ int main(int argc, char** argv) {
             uint32_t vbl = 0;                       // the SDK's VBlank count: what tools/vsmelon.py matches melonDS's pictures by
             nds_mem_read(9, 0x027FFC3Cu, &vbl, 4);
             std::printf("shot %d vbl %u\n", n, vbl);
+            // (and the frame's 3D job, for ref3d: NDS_DUMP_3D)
+            if (on("NDS_DUMP_3D") && !gx_dump_job((cfg.out + "/" + std::to_string(n) + ".3d").c_str()))
+                std::fprintf(stderr, "%s/%d.3d: cannot write\n", cfg.out.c_str(), n);
         }
         if (info.find("," + std::to_string(n) + ",") != std::string::npos) frame_info(n);
         if (n % 20 == 0) {

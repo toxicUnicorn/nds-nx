@@ -9,6 +9,12 @@ runtime's direct boot, and its loads take other frames: its pictures are taken w
 (0x027FFC3C) is where it was at the runtime's. For each picture, the share of pixels that differ
 (by more than a step of the DS's 5-bit colour) on each screen; the first one past --limit is named, with
 the two files, for a look. The runtime's headless host draws no 3D: a game's 3D shows as a difference.
+
+With --3d, the 3D alone is compared too: the runtime's headless writes each picture's 3D job (its geometry
+engine's polygons, textures and registers: NDS_DUMP_3D), tools/mdsrun's ref3d draws that job with melonDS's
+software rasterizer, and mdsrun writes melonDS's own 3D layer at the same VBlank (NDS_3D_LAYER). A column "3d %"
+gives the share of differing pixels of the two; a game whose 3D moves on its own clock (a turning model) differs
+there as its 2D does in fades.
 """
 import argparse
 import os
@@ -55,6 +61,15 @@ def differ(a, b):
     return out
 
 
+def differ3d(a, b):
+    """The share of differing pixels of two 256x192 3D layers (as differ does for a screen)."""
+    bad = 0
+    for i in range(0, len(a), 3):
+        if abs(a[i] - b[i]) > 8 or abs(a[i + 1] - b[i + 1]) > 8 or abs(a[i + 2] - b[i + 2]) > 8:
+            bad += 1
+    return 100.0 * bad / (len(a) // 3)
+
+
 def run(cmd, env, ok=(0,), codes=None):
     r = subprocess.run(cmd, env=runenv.clean(**env), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=1800)
     if r.returncode not in ok:
@@ -76,6 +91,8 @@ def main(argv=None):
     p.add_argument("--input", default="")
     p.add_argument("--every", type=int, default=60)
     p.add_argument("--out", default="vsmelon")
+    p.add_argument("--3d", dest="three", action="store_true", help="compare the 3D alone too (ref3d next to mdsrun)")
+    p.add_argument("--ref3d", default="", help="ref3d (default: next to --mdsrun)")
     p.add_argument("--limit", type=float, default=5.0, help="the share of differing pixels (%%) that counts as a difference")
     args = p.parse_args(argv)
     if args.every <= 0 or args.frames <= args.every:
@@ -99,22 +116,31 @@ def main(argv=None):
             sys.exit("%s: not a folder of %s" % (d, args.out))
     if os.path.realpath(dirs[0]) == os.path.realpath(dirs[1]):
         sys.exit("%s: the two runs' folders are one" % args.out)
+    for d in dirs:
         for f in os.listdir(d):
-            p = os.path.join(d, f)
-            if f.endswith(".png") or f.endswith(".sav") or f == "main.bin":
-                os.remove(p)
+            if f.endswith(".png") or f.endswith(".3d") or f.endswith(".sav") or f == "main.bin":
+                os.remove(os.path.join(d, f))
+    ref3d = args.ref3d or os.path.join(os.path.dirname(os.path.abspath(args.mdsrun)), "ref3d")
+    if args.three and not os.path.isfile(ref3d):
+        sys.exit("%s: no ref3d (build tools/mdsrun)" % ref3d)
 
     # the runtime's pictures, each with the SDK's VBlank count (0x027FFC3C) at it; melonDS's taken when its own
     # count gets there (it boots later, and its loads may take other frames than the runtime's)
     at = list(range(args.every, args.frames, args.every))
     rcodes = []
-    r = run([args.headless, args.rom, str(args.frames), args.input], {"NDS_OUT": dirs[0], "NDS_SHOTS": ",".join(map(str, at))}, ok=(0, 3), codes=rcodes)   # (3: the runtime's own checks failed)
+    r = run([args.headless, args.rom, str(args.frames), args.input], dict({"NDS_OUT": dirs[0], "NDS_SHOTS": ",".join(map(str, at))}, **({"NDS_DUMP_3D": "1"} if args.three else {})), ok=(0, 3), codes=rcodes)   # (3: the runtime's own checks failed)
     vbl = {int(l.split()[1]): int(l.split()[3]) for l in r.splitlines() if l.startswith("shot ")}
     want = sorted((v, n) for n, v in vbl.items())
     run([args.mdsrun, args.rom, str(args.frames * 2), args.input],
-        {"NDS_OUT": dirs[1], "NDS_SHOTS": "", "NDS_SHOTS_VBL": ",".join("%d:%d" % (v, n) for v, n in want)})
+        dict({"NDS_OUT": dirs[1], "NDS_SHOTS": "", "NDS_SHOTS_VBL": ",".join("%d:%d" % (v, n) for v, n in want)},
+             **({"NDS_3D_LAYER": "1"} if args.three else {})))
+    if args.three:
+        for n in at:
+            job = os.path.join(dirs[0], "%d.3d" % n)
+            if os.path.exists(job):
+                run([ref3d, job, os.path.join(dirs[0], "%d-3d.png" % n)], {})
     first, compared, missing = None, 0, 0
-    print("frame   VBlank   top %   bottom %")
+    print("frame   VBlank   top %   bottom %" + ("   3d %" if args.three else ""))
     for n in at:
         a, b = os.path.join(dirs[0], "%d.png" % n), os.path.join(dirs[1], "%d.png" % n)
         if not (os.path.exists(a) and os.path.exists(b)):
@@ -123,10 +149,21 @@ def main(argv=None):
             continue
         compared += 1
         t, u = differ(read_png(a)[2], read_png(b)[2])
-        mark = " <" if max(t, u) > args.limit else ""
-        print("%5d   %6s   %5.1f   %5.1f%s" % (n, vbl.get(n, "?"), t, u, mark))
+        three, d3, files = "", 0.0, (a, b)
+        if args.three:
+            a3, b3 = os.path.join(dirs[0], "%d-3d.png" % n), os.path.join(dirs[1], "%d-3d.png" % n)
+            if os.path.exists(a3) and os.path.exists(b3):
+                d3 = differ3d(read_png(a3)[2], read_png(b3)[2])
+                three = "   %5.1f" % d3
+            else:                                       # (no 3D compared: not a pass)
+                three = "   (no 3D: %s)" % (a3 if not os.path.exists(a3) else b3)
+                missing += 1
+        mark = " <" if max(t, u, d3) > args.limit else ""
+        if d3 > args.limit and max(t, u) <= args.limit:
+            files = (a3, b3)                            # (only the 3D differs: its two pictures)
+        print("%5d   %6s   %5.1f   %5.1f%s%s" % (n, vbl.get(n, "?"), t, u, three, mark))
         if mark and first is None:
-            first = (n, a, b)
+            first = (n,) + files
     if rcodes and rcodes[0] == 3:
         print("the runtime's own checks failed (exit 3)")
         return 3

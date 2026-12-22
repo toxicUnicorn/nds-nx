@@ -22,6 +22,7 @@
 #include "nds.h"
 #include "render3d.h"
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <deque>
 
@@ -250,6 +251,7 @@ static void submit_poly(const V* in, int n) {
     P.pal = pltt_base;
     uint32_t fmt = (tex_param >> 26) & 7, alpha = (attr >> 16) & 31;
     P.translucent = (alpha > 0 && alpha < 31) || fmt == 1 || fmt == 6;
+    P.front = dot <= 0;                 // melonDS's FacingView (edge-on counts as facing)
     int vx = viewport[0], vy = viewport[1];
     int vw = (viewport[2] - viewport[0] + 1) & 0x1FF, vh = (viewport[3] - viewport[1] + 1) & 0xFF;
     int ytop = 192, ybot = 0;
@@ -696,7 +698,7 @@ void gx_render_start() {
     if (!g_render_manual) std::stable_sort(polys.begin() + (long)nopaque, polys.end(), by_y);
     if (!std::equal(polys.begin(), polys.end(), J.polys.begin(), J.polys.end(), [](const GxPoly& a, const GxPoly& b) {
             return a.first == b.first && a.n == b.n && a.attr == b.attr && a.tex == b.tex && a.pal == b.pal &&
-                   a.translucent == b.translucent; })) {
+                   a.translucent == b.translucent && a.front == b.front; })) {
         J.polys.swap(polys);
         changed = true;
     }
@@ -729,6 +731,42 @@ void gx_render_start() {
 }
 
 const Render3dJob& gx_job() { return g_job; }
+
+// The job as a file, for tools/mdsrun's ref3d to draw with melonDS's software renderer (a picture to compare with):
+// "NDS3D2", then little-endian: the vertex and polygon counts, the registers, the vertices, the polygons, the
+// texture and texture-palette slots. (Not the picture: what was asked of the rendering engine.)
+bool gx_dump_job(const char* path) {
+    const Render3dJob& J = g_job;
+    FILE* f = std::fopen(path, "wb");
+    if (!f) return false;
+    auto put = [&](const void* p, size_t n) { std::fwrite(p, 1, n, f); };
+    auto u8 = [&](uint32_t v) { uint8_t b = (uint8_t)v; put(&b, 1); };
+    auto u16 = [&](uint32_t v) { uint16_t b = (uint16_t)v; put(&b, 2); };
+    auto u32 = [&](uint32_t v) { put(&v, 4); };
+    auto f32 = [&](float v) { put(&v, 4); };
+    put("NDS3D2\0\0", 8);
+    u32((uint32_t)J.verts.size());
+    u32(J.valid ? (uint32_t)J.polys.size() : 0);
+    u16(J.disp3dcnt); u8(J.wbuffer); u32(J.clear_color); u16(J.clear_depth); u16(J.clrimage_offset); u8(J.alpha_ref);
+    for (uint16_t e : J.edge) u16(e);
+    u32(J.fog_color); u16(J.fog_offset);
+    for (uint8_t t : J.fog_table) u8(t);
+    for (uint16_t t : J.toon) u16(t);
+    for (const GxVertex& v : J.verts) {
+        u32((uint32_t)v.x); u32((uint32_t)v.y); u32((uint32_t)v.z); u32((uint32_t)v.w);
+        u16((uint16_t)v.ix); u16((uint16_t)v.iy);
+        f32(v.r); f32(v.g); f32(v.b); f32(v.s); f32(v.t);
+    }
+    if (J.valid)
+        for (const GxPoly& p : J.polys) { u32(p.first); u32(p.n); u32(p.attr); u32(p.tex); u32(p.pal); u8(p.translucent); u8(p.front); }
+    std::vector<uint8_t> tex(J.tex), pal(J.texpal);
+    tex.resize(0x80000);
+    pal.resize(0x18000);
+    put(tex.data(), tex.size());
+    put(pal.data(), pal.size());
+    bool ok = !std::ferror(f);
+    return std::fclose(f) == 0 && ok;
+}
 
 void gx_reset() {
     std::memset(g_regs, 0, sizeof g_regs);

@@ -19,6 +19,7 @@ struct GxPoly {
     uint32_t attr;                      // POLYGON_ATTR
     uint32_t tex, pal;                  // TEXIMAGE_PARAM, PLTT_BASE
     bool translucent;
+    bool front;                         // facing the viewer (before clipping, as the DS decides it)
     uint32_t sortkey;                   // bottom y << 8 | top y
 };
 
@@ -47,3 +48,4 @@ struct Render3dJob {
 
 // the job the rendering engine is drawing now (the picture of the frame being shown)
 const Render3dJob& gx_job();
+bool gx_dump_job(const char* path);     // the job as a file (gx.cpp): tools/mdsrun's ref3d draws it
