@@ -1,7 +1,7 @@
 // ndskit runtime — the part every build shares: the memories the CPUs reach
 // directly, the processor modes and their banked registers, and the
 // key -> function dispatch over the active modules (one per CPU).
-#include "arm.h"
+#include "rt.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -229,6 +229,13 @@ int g_perf_part = PERF_HOST;
 uint64_t g_perf_at, g_perf_ticks[PERF_N], g_perf_count[6];
 
 uint32_t g_code_written_at;
+
+// stm/push into anything but the fast memories (arm.h): word by word, as single stores
+void nds_stm_slow(int cpu, uint32_t a, const uint32_t* w, uint32_t n) {
+    PerfIn perf(cpu == 9 && (a & 0x0FFFFE00u) == 0x04000400u ? PERF_3D : g_perf_part);   // (to the geometry engine)
+    if (cpu == 9) for (uint32_t k = 0; k < n; ++k) nds_st32<9>(a + 4 * k, w[k]);
+    else for (uint32_t k = 0; k < n; ++k) nds_st32<7>(a + 4 * k, w[k]);
+}
 
 void nds_code_written(uint32_t at, uint32_t n) {
     ++g_perf_count[2];

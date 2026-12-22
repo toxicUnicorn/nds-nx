@@ -1,0 +1,69 @@
+// ndskit runtime — what the runtime's own files share beyond arm.h, the recompiled code's view.
+// Nothing here is seen by a game's code: changing it compiles the runtime again, not the games.
+#pragma once
+#include "arm.h"
+
+uint32_t nds_mmio_read(int cpu, uint32_t a, int size);  // what nds_io_* does not hold: the hardware
+void     nds_mmio_write(int cpu, uint32_t a, uint32_t v, int size);
+
+// Guest memory as bytes, for loaders and tests (main RAM, the TCMs, the ARM7's WRAMs).
+bool nds_mem_write(int cpu, uint32_t addr, const void* src, size_t n);
+bool nds_mem_read(int cpu, uint32_t addr, void* dst, size_t n);
+
+void     arm_interpreting(ArmContext& c, uint32_t key);  // services: the interpreter starts at key
+void     arm_code_changed();                             // services: a function in use was written over: the running CPU's next
+                                                         // safe point is to be taken (ARM_LOOP), it may be the one that runs
+void     arm_stale(ArmContext& c, uint32_t key);         // services: that is about to happen
+int      arm_check_report();                             // NDS_CHECKED: how the comparisons went (0: all alike)
+extern int g_arm_interp_only;                            // no recompiled code runs: all is interpreted
+
+// ---- the runtime's view of the modules (core.cpp) --------------------------------------
+const ArmModule* arm_module(const char* name);
+bool    arm_identify(const ArmModule* m);                // its segments are in memory, as built
+void    arm_activate(const ArmModule* m);                // the one module of its CPU
+ArmFunc arm_lookup(int cpu, uint32_t key);               // nullptr if not an entry
+bool    arm_is_landing(int cpu, uint32_t key);           // a landing of the active module
+uint32_t nds_crc32(const uint8_t* p, size_t n, uint32_t crc = 0);
+// An address is looked up in the active module, then among the overlay modules with an entry
+// there; found only when the function's bytes are in memory as built.
+void    arm_overlay_found(int cpu, const ArmModule* m);  // services: a function of m found in memory, after none or a miss
+void    arm_all_unknown();                               // memory written other than by stores: check them all again
+
+// Where the host's time goes, when g_perf is on: each moment of the emulation's thread belongs to one part, the
+// one entered last (a part entered inside another stops that one's clock until it is left: exclusive times).
+// The clock is the CPU's counter; nds_perf_report turns its ticks into time.
+// (PERF_2D_WAIT: for the 2D engines' threads to catch up; PERF_CAPTURE: a display capture, its 3D read back with it)
+enum { PERF_OTHER, PERF_ARM9, PERF_ARM7, PERF_INTERP, PERF_2D, PERF_3D, PERF_SOUND, PERF_2D_WAIT, PERF_CAPTURE, PERF_HOST, PERF_N };
+extern bool g_perf;
+extern int g_perf_part;
+extern uint64_t g_perf_at, g_perf_ticks[PERF_N];
+extern uint64_t g_perf_count[6];    // interpreter entries, its calls into recompiled code, code written over, stale functions,
+                                    // the 2D asked to catch up (gpu2d_sync), ... when it had lines left to draw
+static inline uint64_t perf_now() {
+#if defined(__aarch64__)
+    uint64_t t;
+    __asm__ volatile("mrs %0, cntpct_el0" : "=r"(t));
+    return t;
+#elif defined(__x86_64__)
+    return __builtin_ia32_rdtsc();
+#else
+    return 0;
+#endif
+}
+static inline int perf_to(int part) {
+    int was = g_perf_part;
+    if (was == part) return was;                    // (inside the same part: no look at the clock)
+    if (g_perf) {
+        uint64_t t = perf_now();
+        g_perf_ticks[was] += t - g_perf_at;
+        g_perf_at = t;
+    }
+    g_perf_part = part;
+    return was;
+}
+struct PerfIn {
+    int was;
+    explicit PerfIn(int part) : was(perf_to(part)) {}
+    ~PerfIn() { perf_to(was); }
+};
+

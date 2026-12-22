@@ -120,7 +120,9 @@ def write_ninja(path, cc, recomp, opt):
     game = base + ["-fPIC", opt, "-g0", "-Wno-unused-label", "-Wno-unused-variable", "-Wno-unused-but-set-variable"]
     own = base + ["-fPIE", "-O2"]
     out = ["ninja_required_version = 1.5", "",
-           "rule cc", "  command = %s $flags -MD -MF $out.d -c $in -o $out" % words([cc["gxx"]]),
+           # NDS_CCACHE: a compiler cache to call the compiler through (a developer's: the same runtime, or a game's
+           # code that did not change, compiled once for all builds)
+           "rule cc", "  command = %s $flags -MD -MF $out.d -c $in -o $out" % words(([os.environ["NDS_CCACHE"]] if os.environ.get("NDS_CCACHE") else []) + [cc["gxx"]]),
            "  depfile = $out.d", "  deps = gcc", "  description = $what", "",
            # the objects in a list: hundreds of names do not fit a command line of Windows
            "rule link", "  command = %s %s -o $out %s @$out.rsp %s" % (words([cc["gxx"]]), words(cc["link"]), words(cc["before"]), words(cc["libs"])),

@@ -4,7 +4,7 @@
 // run; so does a return that went elsewhere, which would mean the
 // recompiled control flow is wrong. CP15 keeps what is written to it and
 // gives it back, as armemu does with no handler set.
-#include "arm.h"
+#include "rt.h"
 #include <cstdio>
 #include <cstdlib>
 

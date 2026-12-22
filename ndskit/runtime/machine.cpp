@@ -748,11 +748,18 @@ bool nds_boot(const NdsConfig& cfg) {
 
 // ---- where the host's time goes (arm.h) ------------------------------------------------------
 static std::vector<std::array<uint64_t, PERF_N>> g_perf_frames;   // each frame's ticks, by part, since the last report
-static uint64_t g_perf_last[PERF_N], g_perf_count_last[6];
+static std::vector<std::array<uint64_t, 3>> g_perf_frame_counts;  // ... and its code writes, interpreter entries, stale functions
+static uint64_t g_perf_last[PERF_N], g_perf_count_last[6], g_perf_count_frame[3];
 static std::chrono::steady_clock::time_point g_perf_since;
 
 static void perf_frame() {
-    if (!g_perf) return;
+    if (!g_perf) {
+        // (the counts go on while nothing is measured: the first measured frame starts from here)
+        g_perf_count_frame[0] = g_perf_count[2];
+        g_perf_count_frame[1] = g_perf_count[0];
+        g_perf_count_frame[2] = g_perf_count[3];
+        return;
+    }
     perf_to(PERF_HOST);
     std::array<uint64_t, PERF_N> f;
     for (int k = 0; k < PERF_N; ++k) {
@@ -761,12 +768,19 @@ static void perf_frame() {
     }
     if (g_perf_frames.empty()) g_perf_frames.reserve(1024);
     g_perf_frames.push_back(f);
+    std::array<uint64_t, 3> c{g_perf_count[2] - g_perf_count_frame[0], g_perf_count[0] - g_perf_count_frame[1], g_perf_count[3] - g_perf_count_frame[2]};
+    g_perf_count_frame[0] = g_perf_count[2];
+    g_perf_count_frame[1] = g_perf_count[0];
+    g_perf_count_frame[2] = g_perf_count[3];
+    g_perf_frame_counts.push_back(c);
 }
 
 std::string nds_perf_report() {
     auto now = std::chrono::steady_clock::now();
     std::vector<std::array<uint64_t, PERF_N>> fr;
     fr.swap(g_perf_frames);
+    std::vector<std::array<uint64_t, 3>> fc;
+    fc.swap(g_perf_frame_counts);
     double wall = std::chrono::duration<double, std::milli>(now - g_perf_since).count();
     bool first = g_perf_since.time_since_epoch().count() == 0;
     g_perf_since = now;
@@ -789,6 +803,22 @@ std::string nds_perf_report() {
         interp[i] = fr[i][PERF_INTERP] * ms;
     }
     double imax = *std::max_element(interp.begin(), interp.end());
+    // the slowest frames, each part by part: what a short drop is made of (a new area's loading, its code written)
+    std::vector<size_t> order(n);
+    for (size_t i = 0; i < n; ++i) order[i] = i;
+    std::partial_sort(order.begin(), order.begin() + (long)std::min<size_t>(3, n), order.end(),
+                      [&](size_t a, size_t b) { return frame[a] > frame[b]; });
+    std::string slow = "; the slowest frames:";
+    for (size_t k = 0; k < std::min<size_t>(3, n); ++k) {
+        const auto& f = fr[order[k]];
+        const auto c = order[k] < fc.size() ? fc[order[k]] : std::array<uint64_t, 3>{};
+        char one[256];
+        std::snprintf(one, sizeof one, "%s %.1f ms (ARM9 %.1f, ARM7 %.1f, interpreter %.1f, 2D %.1f + %.1f, captures %.1f, 3D %.1f, sound %.1f, "
+                      "other %.1f; code writes %llu, interpreted %llu, stale %llu)", k ? "," : "", frame[order[k]], f[PERF_ARM9] * ms,
+                      f[PERF_ARM7] * ms, f[PERF_INTERP] * ms, f[PERF_2D] * ms, f[PERF_2D_WAIT] * ms, f[PERF_CAPTURE] * ms, f[PERF_3D] * ms,
+                      f[PERF_SOUND] * ms, f[PERF_OTHER] * ms, (unsigned long long)c[0], (unsigned long long)c[1], (unsigned long long)c[2]);
+        slow += one;
+    }
     std::sort(frame.begin(), frame.end());
     auto at = [&](double q) { return frame[std::min(n - 1, (size_t)(q * (double)(n - 1) + 0.5))]; };
     double mean = 0;
@@ -805,7 +835,7 @@ std::string nds_perf_report() {
                   (double)counts[5] / (double)n, (double)counts[4] / (double)n, sum[PERF_CAPTURE] / n, sum[PERF_3D] / n,
                   sum[PERF_SOUND] / n, sum[PERF_OTHER] / n, sum[PERF_HOST] / n, (unsigned long long)counts[0],
                   (unsigned long long)counts[1], (unsigned long long)counts[2], (unsigned long long)counts[3]);
-    return t;
+    return t + slow;
 }
 
 bool nds_run_frame() {

@@ -8,13 +8,15 @@
 // NDS_COVERAGE=FILE (the I/O registers, DMA modes and interrupts the game used, counted), NDS_PEEK=ADDR,... (the ARM9's words there at the end, as "peek ADDR VALUE"), NDS_INTERP=1 (no recompiled code: all of the game interpreted),
 // NDS_CHECK=1 (built with CHECKED: each function's first calls, recompiled, against the interpreter; exit code 3 if some differ;
 // those are kept in NDS_OUT as case-*.bin), NDS_REPLAY=FILE (no game: such a call alone, compared again).
-#include "arm.h"
+#include "rt.h"
 #include "display.h"
 #include "render3d.h"
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <vector>
 #ifdef NDS_CHECKED
 extern std::string g_arm_cases;                 // (core.cpp)
@@ -25,6 +27,37 @@ bool display_frame() { return true; }
 bool display_read3d(uint32_t*) { return false; }
 void display_read3d_soon() {}
 void display_shot(const std::string&) {}
+
+// NDS_FRAME_INFO=n,m...: what the picture of those frames is made of, for a fault of how it looks: each engine's
+// display registers, the blending, the 3D's control and clear colour, and its polygons grouped by what tells
+// them apart (mode, alpha, translucent, polygon ID, depth write)
+static void frame_info(int n) {
+    for (int e = 0; e < 2; ++e) {
+        uint32_t io = e ? 0x04001000u : 0x04000000u;
+        std::printf("frame %d engine %c: DISPCNT %08X BG0-3CNT %04X %04X %04X %04X BLDCNT %04X BLDALPHA %04X BLDY %04X WIN %04X/%04X MB %04X\n",
+                    n, e ? 'B' : 'A', io_reg(9, io), io_reg16(9, io + 8), io_reg16(9, io + 10), io_reg16(9, io + 12), io_reg16(9, io + 14),
+                    io_reg16(9, io + 0x50), io_reg16(9, io + 0x52), io_reg16(9, io + 0x54), io_reg16(9, io + 0x48), io_reg16(9, io + 0x4A),
+                    io_reg16(9, io + 0x6C));
+    }
+    const Render3dJob& J = gx_job();
+    std::printf("frame %d 3D: POWCNT1 %04X DISP3DCNT %04X clear %08X depth %04X alpha-ref %u wbuffer %d, %zu polygons\n", n,
+                io_reg16(9, 0x04000304u), J.disp3dcnt, J.clear_color, J.clear_depth, J.alpha_ref, (int)J.wbuffer, J.polys.size());
+    struct Group { uint32_t count = 0; int ymin = 999, ymax = -1, xmin = 999, xmax = -1; };
+    std::map<std::string, Group> g;
+    for (const GxPoly& p : J.polys) {
+        char k[96];
+        std::snprintf(k, sizeof k, "mode %u alpha %2u %s id %2u%s%s fmt %u", p.attr >> 4 & 3, p.attr >> 16 & 31, p.translucent ? "transl" : "opaque",
+                      p.attr >> 24 & 63, (p.attr & 0x800) ? " dw" : "", (p.attr & 0x4000) ? " eq" : "", p.tex >> 26 & 7);
+        Group& x = g[k];
+        ++x.count;
+        for (uint32_t i = 0; i < p.n; ++i) {
+            const GxVertex& v = J.verts[p.first + i];
+            x.xmin = std::min<int>(x.xmin, v.ix); x.xmax = std::max<int>(x.xmax, v.ix);
+            x.ymin = std::min<int>(x.ymin, v.iy); x.ymax = std::max<int>(x.ymax, v.iy);
+        }
+    }
+    for (auto& [k, x] : g) std::printf("  %-48s x%-4u at %d-%d, %d-%d\n", k.c_str(), x.count, x.xmin, x.xmax, x.ymin, x.ymax);
+}
 
 static void shot(const std::string& path) {
     static uint8_t rgb[256 * 384 * 3];
@@ -64,6 +97,7 @@ int main(int argc, char** argv) {
     if (const char* t = std::getenv("NDS_2D_THREADS")) gpu2d_threads(std::atoi(t));
     g_perf = std::getenv("NDS_PERF") != nullptr;
     std::string shots = std::string(",") + (std::getenv("NDS_SHOTS") ? std::getenv("NDS_SHOTS") : "") + ",";
+    std::string info = std::string(",") + (std::getenv("NDS_FRAME_INFO") ? std::getenv("NDS_FRAME_INFO") : "") + ",";
     const int frames = std::atoi(argv[2]);
     int n = 0, moved = 0;
     std::vector<uint8_t> was(sizeof g_2d.px);
@@ -76,6 +110,7 @@ int main(int argc, char** argv) {
         sound_samples().clear();
         cart_autosave();
         if (shots.find("," + std::to_string(n) + ",") != std::string::npos) shot(cfg.out + "/" + std::to_string(n) + ".png");
+        if (info.find("," + std::to_string(n) + ",") != std::string::npos) frame_info(n);
         if (n % 20 == 0) {
             pic = nds_crc32((const uint8_t*)&g_2d.px, sizeof g_2d.px, pic);
             if (std::memcmp(was.data(), &g_2d.px, sizeof g_2d.px)) { std::memcpy(was.data(), &g_2d.px, sizeof g_2d.px); moved = n; }

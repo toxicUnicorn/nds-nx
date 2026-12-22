@@ -17,7 +17,7 @@
 //     from code outside it, is a return elsewhere: c.pc says where, and the
 //     caller's check (ARM_RET) decides;
 //   * safe points at calls and backward jumps, as in recompiled code.
-#include "arm.h"
+#include "rt.h"
 
 int g_arm_interp_only;                  // the self-test's --interp: no recompiled code, callees interpreted too
 

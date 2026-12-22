@@ -17,7 +17,7 @@
 //     mem CRC...              crc32 of main RAM, then of the ITCM and DTCM (ARM9) or of
 //                             the ARM7's WRAM and the shared WRAM, after the function's vectors
 // Memory is shared by all vectors in order, as in the interpreter's run.
-#include "arm.h"
+#include "rt.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>

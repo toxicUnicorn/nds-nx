@@ -10,6 +10,10 @@
 //
 // Semantics are ndskit/armemu.py's, instruction for instruction: the
 // self-test (runtime/selftest.cpp) holds the two together.
+//
+// This header is the recompiled code's whole view of the runtime: its ABI. Every game's code is
+// compiled against it, so a change here, even a comment, compiles every game again. What only the
+// runtime itself needs lives in rt.h.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -112,8 +116,6 @@ static inline void nds_stored(const uint8_t* p, uint32_t n) {
 }
 uint32_t nds_io_read(int cpu, uint32_t a, int size);    // everything else (core.cpp)
 void     nds_io_write(int cpu, uint32_t a, uint32_t v, int size);
-uint32_t nds_mmio_read(int cpu, uint32_t a, int size);  // what nds_io_* does not hold: the hardware
-void     nds_mmio_write(int cpu, uint32_t a, uint32_t v, int size);
 
 template <int CPU> static inline uint8_t* nds_fast(uint32_t a) {
     if (CPU == 9) {
@@ -173,44 +175,6 @@ template <int CPU> static inline void nds_st32(uint32_t a, uint32_t v) {
     else nds_io_write(CPU, a, v, 4);
 }
 
-// Where the host's time goes, when g_perf is on: each moment of the emulation's thread belongs to one part, the
-// one entered last (a part entered inside another stops that one's clock until it is left: exclusive times).
-// The clock is the CPU's counter; nds_perf_report turns its ticks into time.
-// (PERF_2D_WAIT: for the 2D engines' threads to catch up; PERF_CAPTURE: a display capture, its 3D read back with it)
-enum { PERF_OTHER, PERF_ARM9, PERF_ARM7, PERF_INTERP, PERF_2D, PERF_3D, PERF_SOUND, PERF_2D_WAIT, PERF_CAPTURE, PERF_HOST, PERF_N };
-extern bool g_perf;
-extern int g_perf_part;
-extern uint64_t g_perf_at, g_perf_ticks[PERF_N];
-extern uint64_t g_perf_count[6];    // interpreter entries, its calls into recompiled code, code written over, stale functions,
-                                    // the 2D asked to catch up (gpu2d_sync), ... when it had lines left to draw
-static inline uint64_t perf_now() {
-#if defined(__aarch64__)
-    uint64_t t;
-    __asm__ volatile("mrs %0, cntpct_el0" : "=r"(t));
-    return t;
-#elif defined(__x86_64__)
-    return __builtin_ia32_rdtsc();
-#else
-    return 0;
-#endif
-}
-static inline int perf_to(int part) {
-    int was = g_perf_part;
-    if (was == part) return was;                    // (inside the same part: no look at the clock)
-    if (g_perf) {
-        uint64_t t = perf_now();
-        g_perf_ticks[was] += t - g_perf_at;
-        g_perf_at = t;
-    }
-    g_perf_part = part;
-    return was;
-}
-struct PerfIn {
-    int was;
-    explicit PerfIn(int part) : was(perf_to(part)) {}
-    ~PerfIn() { perf_to(was); }
-};
-
 // Blocks of n words at a (aligned: ldm, stm, push, pop). All in one memory held here: one copy, and one look at
 // whether code lies there; otherwise word by word, as single transfers.
 template <int CPU> static inline uint8_t* nds_fast_block(uint32_t a, uint32_t n) {
@@ -222,6 +186,7 @@ static inline void nds_stored_block(const uint8_t* p, uint32_t n) {
     if (ARM_UNLIKELY(g_code_page[at >> 8])) nds_code_written(at, (end >> 8 == at >> 8 ? end + 1 : (at | 0xFFu) + 1) - at);
     if (ARM_UNLIKELY(end >> 8 != at >> 8 && g_code_page[end >> 8])) nds_code_written(end & ~0xFFu, (end & 0xFFu) + 1);
 }
+void nds_stm_slow(int cpu, uint32_t a, const uint32_t* w, uint32_t n);
 template <int CPU> static inline void nds_ldm(uint32_t a, uint32_t* w, uint32_t n) {
     if (const uint8_t* p = nds_fast_block<CPU>(a, n)) { std::memcpy(w, p, 4 * n); return; }
     for (uint32_t k = 0; k < n; ++k) w[k] = nds_ld32<CPU>(a + 4 * k);
@@ -236,8 +201,7 @@ template <int CPU> static inline void nds_stm(uint32_t a, const uint32_t* w, uin
         nds_stored_block(p, 4 * n);
         return;
     }
-    PerfIn perf(CPU == 9 && (a & 0x0FFFFE00u) == 0x04000400u ? PERF_3D : g_perf_part);   // (to the geometry engine)
-    for (uint32_t k = 0; k < n; ++k) nds_st32<CPU>(a + 4 * k, w[k]);
+    nds_stm_slow(CPU, a, w, n);                     // word by word (core.cpp)
 }
 
 static inline uint32_t arm_ror(uint32_t v, uint32_t n) {
@@ -272,9 +236,6 @@ static inline uint32_t arm_ror(uint32_t v, uint32_t n) {
 NDS_CPU_ACCESSORS(9)
 NDS_CPU_ACCESSORS(7)
 
-// Guest memory as bytes, for loaders and tests (main RAM, the TCMs, the ARM7's WRAMs).
-bool nds_mem_write(int cpu, uint32_t addr, const void* src, size_t n);
-bool nds_mem_read(int cpu, uint32_t addr, void* dst, size_t n);
 
 // ---- the shifter -------------------------------------------------------------------
 // By a register: the amount is the bottom byte of Rs (0-255).
@@ -374,19 +335,13 @@ void     arm_context_saved(ArmContext& c);               // a context save retur
 // module holds (decrypted or copied at run time) or the emitter could not take.
 void     arm_interpret(ArmContext& c, uint32_t key);   // (interp.cpp)
 void     arm_interpret_to(ArmContext& c, uint32_t key, uint32_t exit);  // from key until control comes to exit
-void     arm_interpreting(ArmContext& c, uint32_t key);  // services: the interpreter starts at key
 // The same for code in the place [lo, hi) of a function: a jump through a register out of there to
 // no entry is its return, wherever lr points by then (c.pc says where; the caller's ARM_RET decides).
 void     arm_interpret_in(ArmContext& c, uint32_t key, uint32_t lo, uint32_t hi);
-void     arm_code_changed();                             // services: a function in use was written over: the running CPU's next
-                                                         // safe point is to be taken (ARM_LOOP), it may be the one that runs
-void     arm_stale(ArmContext& c, uint32_t key);         // services: that is about to happen
 #ifdef NDS_CHECKED
 extern bool g_arm_own_return, g_arm_unwound;                            // where the interpreter ended, the code itself had set lr to
 bool     arm_check_replay(const char* path);             // a call kept because it differed (in NDS_OUT), run and compared again
 #endif
-int      arm_check_report();                             // NDS_CHECKED: how the comparisons went (0: all alike)
-extern int g_arm_interp_only;                            // no recompiled code runs: all is interpreted
 
 // A safe point: backward jumps, calls, and an msr that may unmask interrupts.
 #define ARM_POLL(c) do { if (ARM_UNLIKELY(--(c).budget < 0)) arm_poll(c); } while (0)
@@ -440,16 +395,6 @@ bool arm_returned(ArmContext& c, uint32_t which);        // ... at c.pc
 
 // ---- the runtime's view of the modules (core.cpp) --------------------------------------
 // The generated modules.cpp lists every module of the build; one module per
-// CPU is active, the one whose segments arm_identify finds in memory.
+// CPU is active, the one whose segments arm_identify finds in memory (rt.h).
 extern const ArmModule* const g_arm_modules[];
 extern const int g_arm_nmodules;
-const ArmModule* arm_module(const char* name);
-bool    arm_identify(const ArmModule* m);                // its segments are in memory, as built
-void    arm_activate(const ArmModule* m);                // the one module of its CPU
-ArmFunc arm_lookup(int cpu, uint32_t key);               // nullptr if not an entry
-bool    arm_is_landing(int cpu, uint32_t key);           // a landing of the active module
-uint32_t nds_crc32(const uint8_t* p, size_t n, uint32_t crc = 0);
-// An address is looked up in the active module, then among the overlay modules with an entry
-// there; found only when the function's bytes are in memory as built.
-void    arm_overlay_found(int cpu, const ArmModule* m);  // services: a function of m found in memory, after none or a miss
-void    arm_all_unknown();                               // memory written other than by stores: check them all again

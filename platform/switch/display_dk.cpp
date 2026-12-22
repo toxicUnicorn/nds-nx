@@ -45,7 +45,9 @@ const uint32_t kW = 1280, kH = 720;                 // the layouts', the menu's 
 uint32_t out_w = kW, out_h = kH;                     // the picture's: 1920x1080 in the dock
 const int kSlots = 2;
 const uint32_t kVtxBytes = 4u << 20, kTexBytes = 0x80000, kPalBytes = 0x18000, kWordBytes = 256 * 384 * 8;
-const uint32_t kUboBytes = 0x1000, kCmdBytes = 0x20000;
+// (the command memory: a scene's runs of alternating polygon IDs and shadows cost a few draws each; see kMaxRuns)
+const uint32_t kUboBytes = 0x1000, kCmdBytes = 0x100000;
+const size_t kMaxRuns = 3000;                        // past it, runs no longer split by polygon ID (~300 bytes a run)
 
 struct Vtx {
     float pos[4];
@@ -141,6 +143,11 @@ Canvas canvas;
 DkImage ovl_img;
 bool menu_on;
 int fps_shown = -1, fps_count;
+// Of the game's frames, how many showed a new picture (its 2D or its 3D changed): a game that draws at 30 shows 60
+// frames a second, half of them new. And the longest time from one frame to the next: an uneven pace shows there.
+int new_shown = -1, new_count;
+uint64_t new_2d_hash, new_3d_serial = ~0ull;
+u64 frame_at, worst_gap, worst_shown;
 u64 fps_since;
 u64 shown_wait;                                     // ... and for the screen to take a picture
 u64 emu_time, draw_time;                            // the game's frames, and drawing them (waits included)
@@ -233,7 +240,9 @@ float zdepth(int32_t z, int32_t w) { return w ? (float)((double)z / w * 0.5 + 0.
 
 void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     static std::vector<Vtx> vs;
-    struct Run { uint32_t first, n; int kind; };
+    // kind: 0 opaque, 1 translucent, 2 translucent + depth, 3 lines, 4 shadow mask (ID 0), 5 shadow (ID 1-63),
+    // 6 shadow + depth; id: the polygon ID, for the kinds that write it (0, 3) or look at it (5, 6)
+    struct Run { uint32_t first, n; int kind, id; };
     static std::vector<Run> runs;
     vs.clear();
     runs.clear();
@@ -262,8 +271,18 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
             for (uint32_t i = 1; i + 1 < p.n; ++i) { put(g[0]); put(g[i]); put(g[i + 1]); }
         }
         uint32_t n = (uint32_t)vs.size() - first;
-        if (!runs.empty() && runs.back().kind == kind) runs.back().n += n;
-        else runs.push_back({first, n, kind});
+        int id = (kind == 0 || kind == 3 || kind == 5 || kind == 6) ? (int)(p.attr >> 24 & 63) : -1;
+        // (a scene of very many runs keeps its IDs no longer: the command memory would not hold their draws)
+        if (!runs.empty() && runs.back().kind == kind && (runs.back().id == id || runs.size() >= kMaxRuns)) runs.back().n += n;
+        else runs.push_back({first, n, kind, id});
+    }
+    // a triangle over the whole picture, for the stencil's shadow marks to be taken away all at once
+    const uint32_t whole = (uint32_t)vs.size();
+    for (auto [x, y] : {std::pair{0.0f, 0.0f}, {512.0f, 0.0f}, {0.0f, 384.0f}}) {
+        Vtx v{};
+        v.pos[0] = x; v.pos[1] = y; v.pos[2] = 0.5f; v.pos[3] = 1.0f;
+        v.poly[0] = 31u << 16;                      // opaque, untextured: no fragment discarded
+        vs.push_back(v);
     }
     size_t bytes = vs.size() * sizeof(Vtx);
     if (bytes > kVtxBytes) {
@@ -302,10 +321,39 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     rs.cullMode = DkFace_None;
     rs.depthClampEnable = 1;                         // the lists are clipped already: nothing more is cut near or far
     dkCmdBufBindRasterizerState(cmd, &rs);
-    dkCmdBufClearDepthStencil(cmd, false, 0, 0xFF, 0);       // the stencil (the depth was cleared before)
-
-    int last = -1;
+    // The stencil, as the DS keeps beside each pixel: its opaque polygon's ID (bits 0-5), the shadow mark a mask leaves
+    // (bit 7) and, for a moment, a mark set aside (bit 6). A shadow polygon is drawn where the mark is and the pixel's
+    // ID is not its own: a figure's shadow falls round it, not on it. The clear: the clear colour's ID, no mark.
+    dkCmdBufClearDepthStencil(cmd, false, 0, 0xFF, J.clear_color >> 24 & 63);   // (the depth was cleared before)
     size_t limit = bytes / sizeof(Vtx);
+    bool whole_ok = whole + 3 <= limit;
+    auto stencil = [](DkDepthStencilState& ds, DkCompareOp cmp, DkStencilOp pass, DkStencilOp zfail) {
+        ds.stencilTestEnable = 1;
+        ds.stencilFrontCompareOp = ds.stencilBackCompareOp = cmp;
+        ds.stencilFrontFailOp = ds.stencilBackFailOp = DkStencilOp_Keep;
+        ds.stencilFrontDepthFailOp = ds.stencilBackDepthFailOp = zfail;
+        ds.stencilFrontPassOp = ds.stencilBackPassOp = pass;
+    };
+    DkColorWriteState none;
+    dkColorWriteStateDefaults(&none);
+    dkColorWriteStateSetMask(&none, 0, 0);
+    dkColorWriteStateSetMask(&none, 1, 0);
+    // a pass that only changes the stencil: no depth test, no colour
+    auto stencil_pass = [&](uint32_t first, uint32_t count, DkCompareOp cmp, DkStencilOp op, uint32_t write, uint32_t ref, uint32_t mask) {
+        DkDepthStencilState ds;
+        dkDepthStencilStateDefaults(&ds);
+        ds.depthTestEnable = 0;
+        ds.depthWriteEnable = 0;
+        stencil(ds, cmp, op, op);
+        dkCmdBufSetStencil(cmd, DkFace_FrontAndBack, write, ref, mask);
+        DkColorState cs;
+        dkColorStateDefaults(&cs);
+        dkCmdBufBindDepthStencilState(cmd, &ds);
+        dkCmdBufBindColorState(cmd, &cs);
+        dkCmdBufBindColorWriteState(cmd, &none);
+        dkCmdBufDraw(cmd, DkPrimitive_Triangles, count, 1, first, 0);
+    };
+    bool marked = false;                             // shadows drawn since the marks were set: a mask then starts anew
     for (const Run& r : runs) {
         if (r.first >= limit) break;
         uint32_t count = (uint32_t)std::min<size_t>(r.n, limit - r.first);
@@ -318,34 +366,33 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
         DkColorWriteState cw;
         dkColorWriteStateDefaults(&cw);
         if (r.kind == 4) {
-            // a shadow's mask (polygon ID 0): the stencil marked where it fails the depth test, nothing drawn
-            if (last == 5 || last == 6) dkCmdBufClearDepthStencil(cmd, false, 0, 0xFF, 0);
+            // a shadow's mask (polygon ID 0): the mark set where it fails the depth test, nothing drawn; a mask after
+            // shadows starts again from no marks (the IDs kept)
+            if (marked && whole_ok) stencil_pass(whole, 3, DkCompareOp_Always, DkStencilOp_Replace, 0x80, 0, 0);
+            marked = false;
             ds.depthWriteEnable = 0;
-            ds.stencilTestEnable = 1;
-            ds.stencilFrontCompareOp = ds.stencilBackCompareOp = DkCompareOp_Always;
-            ds.stencilFrontFailOp = ds.stencilBackFailOp = DkStencilOp_Keep;
-            ds.stencilFrontDepthFailOp = ds.stencilBackDepthFailOp = DkStencilOp_Replace;
-            ds.stencilFrontPassOp = ds.stencilBackPassOp = DkStencilOp_Keep;
-            dkCmdBufSetStencil(cmd, DkFace_FrontAndBack, 0xFF, 1, 0xFF);
-            dkColorWriteStateSetMask(&cw, 0, 0);
-            dkColorWriteStateSetMask(&cw, 1, 0);
+            stencil(ds, DkCompareOp_Always, DkStencilOp_Keep, DkStencilOp_Replace);
+            dkCmdBufSetStencil(cmd, DkFace_FrontAndBack, 0x80, 0x80, 0xFF);
             dkCmdBufBindDepthStencilState(cmd, &ds);
             dkCmdBufBindColorState(cmd, &cs);
-            dkCmdBufBindColorWriteState(cmd, &cw);
+            dkCmdBufBindColorWriteState(cmd, &none);
             dkCmdBufDraw(cmd, DkPrimitive_Triangles, count, 1, r.first, 0);
-            last = 4;
             continue;
         }
-        if (r.kind == 5 || r.kind == 6) {
-            ds.stencilTestEnable = 1;
-            ds.stencilFrontCompareOp = ds.stencilBackCompareOp = DkCompareOp_Equal;
-            ds.stencilFrontFailOp = ds.stencilBackFailOp = DkStencilOp_Keep;
-            ds.stencilFrontDepthFailOp = ds.stencilBackDepthFailOp = DkStencilOp_Keep;
-            ds.stencilFrontPassOp = ds.stencilBackPassOp = DkStencilOp_Keep;
-            dkCmdBufSetStencil(cmd, DkFace_FrontAndBack, 0xFF, 1, 0xFF);
+        bool shadow = r.kind == 5 || r.kind == 6;
+        if (shadow) {
+            // the marks on pixels of its own ID set aside (bit 7 to bit 6), the shadow drawn on the marks left, the
+            // marks put back: a later shadow of another ID still finds them
+            stencil_pass(r.first, count, DkCompareOp_Equal, DkStencilOp_Invert, 0xC0, 0x80 | (uint32_t)r.id, 0xBF);
+            stencil(ds, DkCompareOp_Equal, DkStencilOp_Keep, DkStencilOp_Keep);
+            dkCmdBufSetStencil(cmd, DkFace_FrontAndBack, 0, 0x80, 0x80);
+        } else if (r.kind == 0 || r.kind == 3) {
+            // an opaque pixel drawn: its polygon's ID kept beside it
+            stencil(ds, DkCompareOp_Always, DkStencilOp_Replace, DkStencilOp_Keep);
+            dkCmdBufSetStencil(cmd, DkFace_FrontAndBack, 0x3F, (uint32_t)r.id, 0xFF);
         }
-        last = r.kind;
-        bool blend = (r.kind == 1 || r.kind == 2 || r.kind == 5 || r.kind == 6) && (J.disp3dcnt & 8);
+        marked |= shadow;
+        bool blend = (r.kind == 1 || r.kind == 2 || shadow) && (J.disp3dcnt & 8);
         if (blend) {
             // the colour blended, its alpha the greater; the fog flag kept only where both have it
             DkBlendState bs[2];
@@ -364,6 +411,7 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
         dkCmdBufBindColorState(cmd, &cs);
         dkCmdBufBindColorWriteState(cmd, &cw);
         dkCmdBufDraw(cmd, r.kind == 3 ? DkPrimitive_Lines : DkPrimitive_Triangles, count, 1, r.first, 0);
+        if (shadow) stencil_pass(r.first, count, DkCompareOp_Equal, DkStencilOp_Invert, 0xC0, 0x40, 0x40);
     }
     DkDepthStencilState off;
     dkDepthStencilStateDefaults(&off);
@@ -685,7 +733,8 @@ void fps_draw() {
         text(canvas, 18, y + 6, t, 1, 0xFFFFFFFF);
         y += 28;
     };
-    if (g_set.show_fps) line(std::to_string(fps_shown) + " FPS");
+    if (g_set.show_fps)
+        line(std::to_string(fps_shown) + " FPS" + (new_shown >= 0 && new_shown < fps_shown - 1 ? " (" + std::to_string(new_shown) + " new)" : ""));
     if (g_set.show_load) line(load_text);
 }
 
@@ -704,8 +753,11 @@ void load_tell() {
     static int second, slow;
     slow += fps_shown < 58;
     if (++second % 10 == 0) {
-        nds_note("speed: %d FPS (%d of the last 10 s below 58); a frame: game %.1f ms (2D waited for %.1f, a 3D read back for %.1f), "
-                 "drawing %.1f, GPU waited for %.1f; 3D %dx; CPU/GPU/memory %u/%u/%u MHz", fps_shown, slow, game, two, ms(read_wait), draw, wait, t_win->scale,
+        char fresh[32] = "";
+        if (new_shown >= 0) std::snprintf(fresh, sizeof fresh, "%d new pictures, ", new_shown);
+        nds_note("speed: %d FPS, %sthe longest frame %.1f ms (%d of the last 10 s below 58); a frame: game %.1f ms "
+                 "(2D waited for %.1f, a 3D read back for %.1f), drawing %.1f, GPU waited for %.1f; 3D %dx; CPU/GPU/memory %u/%u/%u MHz",
+                 fps_shown, fresh, (double)armTicksToNs(worst_shown) / 1e6, slow, game, two, ms(read_wait), draw, wait, t_win->scale,
                  clk_cpu.rate() / 1000000, clk_gpu.rate() / 1000000, clk_mem.rate() / 1000000);
         std::string perf = nds_perf_report();
         if (!perf.empty()) nds_note("%s", perf.c_str());
@@ -860,7 +912,9 @@ bool run_menu(bool in_game) {
     gpu_wait = shown_wait = emu_time = draw_time = 0;
     g_2d_wait_ns = 0;
     mask_keys = true;
-    fps_count = 0;
+    // (the menu's time is no frame's: the counts start again)
+    fps_count = new_count = 0;
+    frame_at = worst_gap = 0;
     fps_since = armGetSystemTick();
     return keep;
 }
@@ -961,10 +1015,28 @@ bool display_frame() {
 
     ++fps_count;                                      // the game's frames in the last second
     u64 now = armGetSystemTick();
+    if (frame_at) worst_gap = std::max(worst_gap, now - frame_at);
+    frame_at = now;
+    if (g_set.show_fps || g_set.show_load) {          // (a look at the whole picture: only while it is shown)
+        // the two screens' pixels (as words of 32 bits: their own type), which engine is on top, and the 3D when
+        // engine A shows it
+        uint64_t h = 0x9E3779B97F4A7C15ull;
+        const uint32_t* w = &g_2d.px[0][0][0][0];
+        for (size_t i = 0; i < sizeof g_2d.px / 4; i += 2) h = (h ^ (w[i] | (uint64_t)w[i + 1] << 32)) * 0x100000001B3ull;
+        h ^= gpu2d_top_is_a();
+        uint64_t serial = (io_reg16(9, 0x04000000u) & 0x108) == 0x108 ? gx_job().serial : 0;   // DISPCNT: BG0 on, and the 3D
+        if (h != new_2d_hash || serial != new_3d_serial) ++new_count;
+        new_2d_hash = h;
+        new_3d_serial = serial;
+    }
     if (!fps_since) fps_since = now;
     if (armTicksToNs(now - fps_since) >= 1000000000ull) {
         fps_shown = fps_count;
         fps_count = 0;
+        new_shown = (g_set.show_fps || g_set.show_load) ? new_count : -1;
+        new_count = 0;
+        worst_shown = worst_gap;
+        worst_gap = 0;
         fps_since = now;
         watch_speed();
         load_tell();

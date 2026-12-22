@@ -5,7 +5,7 @@
 // clock that the timers, the display and the ARM7 run on (33.51 MHz) is 2
 // ticks. A line is 355 dots of 6 system cycles, a frame 263 lines.
 #pragma once
-#include "arm.h"
+#include "rt.h"
 #include <cstdint>
 #include <string>
 #include <vector>
