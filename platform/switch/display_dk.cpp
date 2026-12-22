@@ -519,8 +519,10 @@ Slot& begin() {
     return S;
 }
 
-void submit(Slot& S, bool wait) {
-    dkCmdBufSignalFence(S.cmd, &S.fence, false);
+// flush: the GPU's caches written out before the fence is signalled, for the CPU to read what it wrote (a 3D read
+// back); without it, parts of the last read could still be found there
+void submit(Slot& S, bool wait, bool flush = false) {
+    dkCmdBufSignalFence(S.cmd, &S.fence, flush);
     dkQueueSubmitCommands(queue, dkCmdBufFinishList(S.cmd));
     S.busy = true;
     if (wait) { dkQueueWaitIdle(queue); S.busy = false; }
@@ -546,7 +548,7 @@ void read3d_start() {
     DkImageRect rect{0, 0, 0, 256, 192, 1};
     DkCopyBuf dst{b_read.gpu(read_off), 0, 0};
     dkCmdBufCopyImageToBuffer(S.cmd, &v, &rect, &dst, 0);
-    submit(S, false);
+    submit(S, false, true);
     dkQueueFlush(queue);                            // sent now: its fence is waited for before anything else is sent
     read_serial = serial;
 }
@@ -757,7 +759,10 @@ void watch_speed() {
     slow_seconds = late ? slow_seconds + 1 : 0;
     if (slow_seconds < 2) return;
     slow_seconds = 0;
-    res_cap = t_win->scale - 1;
+    // the GPU's time goes as the pixels, the scale squared: as far down as the frames last seen say, with a margin
+    // (at least a step)
+    int fit = (int)(t_win->scale * std::sqrt(std::max(fps_shown, 1) / 60.0) * 0.9);
+    res_cap = std::clamp(fit, 1, t_win->scale - 1);
     nds_note("display: %d frames a second at %dx: the GPU is late, a step down", fps_shown, t_win->scale);
 }
 
