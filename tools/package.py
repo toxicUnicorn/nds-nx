@@ -24,7 +24,7 @@ QT = ["Qt6Core.dll", "Qt6Gui.dll", "Qt6Widgets.dll", "Qt6Svg.dll", "QtCore.pyd",
       "__init__.py", "_config.py", "_git_pyside_version.py", "msvcp140*.dll", "vcruntime140*.dll", "concrt140.dll",
       "plugins/platforms/qwindows.dll", "plugins/styles/*.dll", "plugins/imageformats/qjpeg.dll", "plugins/imageformats/qico.dll", "plugins/imageformats/qsvg.dll",
       "plugins/iconengines/qsvgicon.dll", "translations/qtbase_uk.qm"]
-OURS = ["LICENSE", "ndskit/runtime", "ndskit/LICENSE", "ndskit/VENDORED_FROM.txt", "core/bin/nds-core.exe", "client", "tools", "platform/switch", "README.md", "ARCHITECTURE.md"]
+OURS = ["LICENSE", "ndskit/runtime", "ndskit/LICENSE", "ndskit/VENDORED_FROM.txt", "core/bin/nds-core.exe", "client", "tools", "platform/switch", "README.md", "README.uk.md", "ARCHITECTURE.md"]
 PYTHON_SHA256 = {"3.12.10": "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3"}
 
 

@@ -1,188 +1,218 @@
 # nds-nx
 
-Перетворює **ваші власні** ігри Nintendo DS на нативні програми для Nintendo Switch (NRO) за допомогою статичної
-рекомпіляції: ARM-код гри конвертується в C++ ще на ПК, а потім компілюється під процесор Switch. Це не емулятор:
-кожна гра стає окремою програмою. Ідея та сама, що в [3ds-nx](https://github.com/Olmectron/3ds-nx) для 3DS.
+**English** | [Українська](README.uk.md)
 
-Основа: [ndskit](https://github.com/vs-sr-dev/ndskit) (MIT), з якого взято рантайм, що замінює «залізо» DS (обидва
-процесори, 2D і 3D, звук), і правила аналізу коду. Власні частини проєкту: рекомпілятор на Rust (`core/`) і **Switch**:
-графіка на deko3d, звук, керування й збірка `.nro`.
+Turns **your own** Nintendo DS games into native Nintendo Switch programs (NRO) by static recompilation: the game's
+ARM code is converted to C++ on the PC, then compiled for the Switch's CPU. It is not an emulator: each game becomes a
+program of its own. The same idea as [3ds-nx](https://github.com/Olmectron/3ds-nx) for the 3DS.
 
-> **Стан:** на консолі на стокових частотах 60 к/с у Super Mario 64 DS, Final Fantasy IV, Sonic Rush і The Legend of
-> Zelda: Phantom Hourglass (окремі просідання в заставках і меню). На ПК автоматично перевірено 35 ігор: 34 проходять
-> перевірку проти інтерпретатора.
+Built on [ndskit](https://github.com/vs-sr-dev/ndskit) (MIT), which provides the runtime standing in for the DS's
+hardware (both CPUs, 2D and 3D, sound) and the code analysis rules. This project's own parts: the recompiler in Rust
+(`core/`) and the **Switch** side: deko3d graphics, sound, input and `.nro` packing.
 
-Інсталятор для Windows: розділ [Releases](https://github.com/toxicUnicorn/nds-nx/releases).
+> **Status:** on the console at stock clocks, 60 fps in Super Mario 64 DS, Final Fantasy IV, Sonic Rush and The Legend
+> of Zelda: Phantom Hourglass (some drops in cutscenes and menus). 35 games are checked automatically on the PC: 34 pass
+> the comparison against the interpreter.
 
-Проєкт не містить ігор, BIOS, прошивок чи будь-яких файлів Nintendo. Усе береться з ваших власних дампів.
+Windows installer: see [Releases](https://github.com/toxicUnicorn/nds-nx/releases).
 
-## Як зібрати гру: Windows
+The project holds no games, BIOS, firmware or any other Nintendo files. Everything comes from your own dumps.
 
-1. Двічі клацніть `nds-nx.bat`. Перший запуск сам встановлює бібліотеку вікна (потрібен Python 3.10+).
-2. На сторінці «Підготовка» натисніть «Завантажити все» (один раз, близько 530 МБ): компілятор GCC із сайту Arm і
-   бібліотеки Switch з офіційного образу devkitPro. Ні WSL, ні прав адміністратора не потрібно.
-3. Перетягніть дамп `.nds` у вікно й натисніть «Зібрати».
-4. «Надіслати на консоль»: через USB (DBI → Run MTP responder), на SD-картку в ПК або через FTP.
+## Why not an emulator?
 
-Вікно має дві мови, українську й англійську: перемикач ліворуч унизу.
+An emulator works through every instruction of the game while it runs: it interprets it or translates it on the fly
+(JIT). Here the translation is done once, on the PC, and a C++ compiler optimises the game's code like any other
+program. What that gives you:
 
-## Як зібрати гру: командний рядок (Windows, Linux)
+- **Less work for the Switch's CPU.** No instruction is decoded during play, and the CPU's constants and flags are
+  computed only where they are used. The time saved goes to 3D at higher resolution: up to 5x handheld, 6x docked.
+- **Steadier frame times.** No pauses to JIT-compile new code: everything on the cartridge is already compiled.
+- **Each game is its own program**, with its own icon in the Homebrew Menu, its own saves and settings.
+- **No JIT needed**, so no special permissions to run code generated at run time.
 
-Потрібні Python 3.10+, Ninja (`pip install ninja`) та інструменти Switch: ті, що ставить `python tools/get_toolchain.py`,
-або власні від [devkitPro](https://devkitpro.org/wiki/Getting_Started) (група `switch-dev`).
-На консолі: Atmosphère і Homebrew Menu.
+Honest limits:
+
+- Each game has to be built once on a PC (a few minutes).
+- Emulators such as [melonDS](https://melonds.kuribo64.net) still run far more games: 35 are tested here. Code a game
+  loads or decrypts while it runs goes through the built-in interpreter, which is slower.
+- No savestates, no DS wireless and no microphone.
+
+## Building a game: Windows
+
+1. Download and run the installer from [Releases](https://github.com/toxicUnicorn/nds-nx/releases). No administrator
+   rights needed. It downloads Arm's GCC and the Switch libraries from devkitPro's official image (about 530 MB) by
+   itself; untick them if you already have them.
+2. Drag a `.nds` dump into the nds-nx window and press "Build".
+3. "Send to console": over USB (DBI → Run MTP responder), to an SD card in the PC, or over FTP.
+
+The window speaks English and Ukrainian: the switch is at the bottom left.
+
+Without the installer: `nds-nx.bat` (needs Python 3.10+); the Switch tools come from a button on the Setup page.
+
+## Building a game: command line (Windows, Linux)
+
+You need Python 3.10+, Ninja (`pip install ninja`) and the Switch tools: those `python tools/get_toolchain.py` installs,
+or your own from [devkitPro](https://devkitpro.org/wiki/Getting_Started) (the `switch-dev` group).
+On the console: Atmosphère and the Homebrew Menu.
 
 ```bash
 python tools/build.py mygame.nds            # → games/mygame/mygame.nro
 ```
 
-Час на ПК із 32 потоками (перше збирання; повторне без змін триває кілька секунд):
+Time on a PC with 32 threads (first build; a rebuild with no changes takes a few seconds):
 
-| Гра | Рекомпіляція, було | Рекомпіляція, стало |
+| Game | Recompilation, before | Recompilation, now |
 |---|---|---|
-| Castlevania: Dawn of Sorrow | 65 с | 15 с |
-| Final Fantasy III | 100 с | 14 с |
-| New Super Mario Bros. | 213 с | 26 с |
+| Castlevania: Dawn of Sorrow | 65 s | 15 s |
+| Final Fantasy III | 100 s | 14 s |
+| New Super Mario Bros. | 213 s | 26 s |
 
-Далі йде компіляція C++: `-O1` (типово) удвічі швидша за `--opt=-O2`, а гра повільніша приблизно на 2 % (виміряно на ПК).
+Then comes the C++ compilation: `-O1` (the default) is twice as fast as `--opt=-O2`, and the game about 2% slower
+(measured on the PC).
 
-Дамп вбудовується в `.nro` (як у 3ds-nx), тож на SD-картку потрібен лише `sdmc:/switch/nds-nx/mygame.nro`.
-Із `--no-rom` дамп не вбудовується, і тоді його кладуть поруч як `sdmc:/switch/nds-nx/mygame.nds`.
+The dump is embedded in the `.nro` (as in 3ds-nx), so the SD card only needs `sdmc:/switch/nds-nx/mygame.nro`.
+With `--no-rom` it is not embedded; then put it beside the program as `sdmc:/switch/nds-nx/mygame.nds`.
 
-Усе, що пише гра, лежить в одній папці, як у 3ds-nx. Кожна гра має там свою підпапку з кодом гри (наприклад, `ASKE`):
+Everything a game writes lives in one folder, as in 3ds-nx, with a subfolder per game code (for example `ASKE`):
 
 ```
-sdmc:/nds-nx/saves/<код>/save.sav       збереження картриджа (save2.sav … save9.sav: інші слоти)
-sdmc:/nds-nx/saves/<код>/settings.ini   налаштування з меню
-sdmc:/nds-nx/saves/<код>/log.txt        журнал (log.txt.prev: попередній запуск)
+sdmc:/nds-nx/saves/<code>/save.sav       the cartridge's save (save2.sav … save9.sav: other slots)
+sdmc:/nds-nx/saves/<code>/settings.ini   the menu's settings
+sdmc:/nds-nx/saves/<code>/log.txt        the log (log.txt.prev: the run before)
 ```
 
-Збереження й налаштування з перших збірок (`sdmc:/switch/<гра>/`) переносяться туди самі під час першого запуску.
+Saves and settings of the first builds (`sdmc:/switch/<game>/`) move there by themselves on the first start.
 
-Тип пам'яті збережень (EEPROM 512 байтів – 128 КБ чи флеш від 256 КБ) визначається з того, як гра пише.
-Збереження пишеться на SD-картку за секунду після того, як гра закінчила його записувати, а не лише під час виходу.
+The save memory type (EEPROM from 512 bytes to 128 KB, or flash from 256 KB) is found from how the game writes.
+A save reaches the SD card a second after the game finished writing it, not only on exit.
 
-Розбір гри триває кілька секунд, решту часу забирає компілятор C++ (`--jobs N` змінює кількість ядер). Краще запускати
-гру в режимі застосунку (утримуючи R під час запуску будь-якої гри).
+Analysing a game takes a few seconds; the rest is the C++ compiler (`--jobs N` sets the number of cores). Running games
+in application mode (hold R while starting any game) is better.
 
-Рекомпілятор збирає `bash core/build.sh` (Linux або WSL, потрібен [Rust](https://rustup.rs)); в інсталяторі він уже є.
-Якщо в `log.txt` гри (поруч зі збереженнями) є рядки «interpreted», передайте його під час наступної збірки:
-`--log log.txt`. Програма конвертує й ті з цих місць, які є на картриджі. Код, який гра розшифровує або складає
-сама під час роботи, і далі виконуватиме інтерпретатор.
+The recompiler is built by `bash core/build.sh` (Linux or WSL, needs [Rust](https://rustup.rs)); the installer already
+has it. If a game's `log.txt` (beside its saves) has "interpreted" lines, pass it to the next build: `--log log.txt`.
+The places among them that are on the cartridge get converted too. Code a game decrypts or puts together itself while
+it runs stays with the interpreter.
 
-Перевірити гру на ПК, без вікна (Linux або WSL): `python tools/validate.py GAME.nds`.
-Якщо гра поводиться дивно, зберіть її ще раз із `--conservative`: оптимізації рекомпілятора вимкнено. Повільніше, але видно,
-чи причина в них. `tools/diagnose.py` знаходить, яка саме, а `--plain` вимикає її лише для потрібних функцій.
+Checking a game on the PC, with no window (Linux or WSL): `python tools/validate.py GAME.nds`.
+If a game behaves oddly, build it again with `--conservative`: the recompiler's optimisations are off. Slower, but it
+tells whether they are the cause. `tools/diagnose.py` finds which one, and `--plain` turns it off for just the
+functions concerned.
 
-## Керування
+## Controls
 
 | Switch | DS |
 |---|---|
-| A, B, X, Y, L, R | ті самі кнопки |
+| A, B, X, Y, L, R | the same buttons |
 | + / − | START / SELECT |
-| D-pad або лівий стік | хрестовина |
-| Сенсорний екран над нижнім екраном DS | стилус |
-| Правий стік + ZR | стилус без сенсора (курсор і дотик) |
-| Натиснути лівий стік | наступний макет екранів |
-| ZL | наступний макет екранів (у меню можна замінити на «поміняти екрани» або вимкнути) |
-| + і − разом | меню (гра на паузі) |
+| D-pad or left stick | D-pad |
+| Touch screen over the DS's bottom screen | stylus |
+| Right stick + ZR | stylus without the touch screen (cursor and touch) |
+| Left stick press | next screen layout |
+| ZL | next screen layout (in the menu: swap screens instead, or nothing) |
+| + and − together | menu (the game pauses) |
 
-## Стартовий екран і меню
+## Start screen and menu
 
-Вигляд узято з 3ds-nx. Перед грою є екран з іконкою картриджа: A почати, Y налаштування, B вийти. У грі меню відкривають
-+ і − разом. Розділи ліворуч, параметри праворуч, під ними пояснення. Керування хрестовиною або дотиком. Налаштування
-зберігаються для кожної гри окремо.
+The look comes from 3ds-nx. Before the game there is a screen with the cartridge's icon: A to start, Y for settings,
+B to quit. In the game, + and − together open the menu. Sections on the left, options on the right, an explanation
+below them. Use the D-pad or touch. Settings are kept per game.
 
-| Розділ | Параметри |
+| Section | Options |
 |---|---|
-| General | слот збереження (1–9, лише до запуску гри); показ FPS; показ навантаження й частот; CPU boost (1785 МГц); GPU boost (460 МГц у руках, 768 МГц у доці, пам'ять 1600 МГц); обидва діють, лише якщо немає Horizon OC чи sys-clk; скинути налаштування |
-| Graphics | роздільність 3D у руках (1x–5x) і в доці (1x–6x, картинка 1920x1080); знижувати її, коли GPU не встигає |
-| Screens | макет екранів; поміняти екрани місцями |
-| Controls | курсор на правому стіку (ZR торкається); що робить ZL |
-| Start screen | чи показувати екран перед грою |
+| General | save slot (1–9, only before the game starts); show FPS; show load and clocks; CPU boost (1785 MHz); GPU boost (460 MHz handheld, 768 MHz docked, memory 1600 MHz), both only without Horizon OC or sys-clk; reset settings |
+| Graphics | 3D resolution handheld (1x–5x) and docked (1x–6x, a 1920x1080 picture); lower it when the GPU cannot keep up |
+| Screens | screen layout; swap the screens |
+| Controls | cursor on the right stick (ZR touches); what ZL does |
+| Start screen | whether to show the screen before the game |
 
-## Як це працює
+With "show load" on, the log also gets a `perf` line every 10 seconds: where the frame's time goes (ARM9, ARM7,
+interpreter, 2D, 3D, sound).
+
+## How it works
 
 ```
 mygame.nds
-  │ core/bin/nds-core          ARM9, ARM7 і всі оверлеї → C++ (одна функція C++ на функцію гри)
+  │ core/bin/nds-core          ARM9, ARM7 and all overlays → C++ (one C++ function per game function)
   ▼
-games/<name>/recomp/            гра у вигляді C++ (ніколи не комітиться)
-  │ tools/build.py (Ninja)     + рантайм ndskit + шар Switch: deko3d, audout, корутини AArch64, HID
+games/<name>/recomp/            the game as C++ (never committed)
+  │ tools/build.py (Ninja)     + ndskit's runtime + the Switch layer: deko3d, audout, AArch64 coroutines, HID
   ▼
 <name>.nro                      → sdmc:/switch/nds-nx/
 ```
 
-Докладніше: [ARCHITECTURE.md](ARCHITECTURE.md).
+More: [ARCHITECTURE.md](ARCHITECTURE.md) (in Ukrainian).
 
-## Структура
+## Layout
 
-| Шлях | Що там |
+| Path | What is there |
 |---|---|
-| `core/` | Рекомпілятор на Rust: картридж → інструкції → функції → IR → C++ |
-| `ndskit/` | Копія [ndskit](https://github.com/vs-sr-dev/ndskit) (MIT), версія та наші латки в `ndskit/VENDORED_FROM.txt`. Рантайм (`runtime/`) іде в кожну гру; рекомпілятор на Python лишився еталоном для тестів ядра |
-| `platform/switch/display_dk.cpp` | 3D-рендер DS і компонування двох екранів на **deko3d** (замість OpenGL і SDL з ndskit), макети екранів, кнопки та сенсор |
-| `platform/switch/shaders/` | Шейдери ndskit, переписані під deko3d (uniform-блоки, storage-буфери замість buffer textures) |
-| `platform/switch/menu.cpp` | Стартовий екран, меню та налаштування; шрифт консолі з libnx |
-| `platform/switch/audio_switch.cpp` | Звук через audout: 32 728 Гц → 48 кГц із підстроюванням темпу |
-| `platform/switch/coro_a64.cpp` | Корутини ndskit на асемблері AArch64 (у newlib немає ucontext) |
-| `platform/switch/main_switch.cpp` | Запуск: дамп із RomFS `.nro` (або поруч із ним), збереження, головний цикл |
-| `tools/build.py` | Усе одним кроком: дамп → `.nro`; `build_switch.sh` викликає його ж |
-| `tools/nro.py`, `tools/icon.py` | Пакування `.nro` (NACP, іконка картриджа в JPEG, RomFS) без утиліт devkitPro |
-| `nds-nx.bat`, `client/` | Вікно для Windows (PySide6): збирання й надсилання на консоль, дві мови |
-| `tools/` | Також інструменти Switch без root (`get_toolchain.py`), назва та іконка картриджа (`rominfo.py`) |
-| `platform/headless/` | Гра без вікна: виміряти швидкість і порівняти збірки (контрольні суми картинки й пам'яті) |
-| `tests/`, `core/tests/`, `tools/validate.py` | Перевірки: код, що змінюється в пам'яті; інструкції; ядро проти ndskit; цілі ігри |
-| `legacy/` | Перший власний каркас (до переходу на ndskit), лише для довідки |
+| `core/` | The recompiler in Rust: cartridge → instructions → functions → IR → C++ |
+| `ndskit/` | A copy of [ndskit](https://github.com/vs-sr-dev/ndskit) (MIT); its version and our patches in `ndskit/VENDORED_FROM.txt`. The runtime (`runtime/`) goes into every game; the Python recompiler stays as the reference for the core's tests |
+| `platform/switch/display_dk.cpp` | The DS's 3D renderer and the two screens' composition on **deko3d** (instead of ndskit's OpenGL and SDL), screen layouts, buttons and touch |
+| `platform/switch/shaders/` | ndskit's shaders rewritten for deko3d (uniform blocks, storage buffers instead of buffer textures) |
+| `platform/switch/menu.cpp` | Start screen, menu and settings; the console's font from libnx |
+| `platform/switch/audio_switch.cpp` | Sound through audout: 32 728 Hz → 48 kHz with tempo correction |
+| `platform/switch/coro_a64.cpp` | ndskit's coroutines in AArch64 assembly (newlib has no ucontext) |
+| `platform/switch/main_switch.cpp` | Start-up: the dump from the `.nro`'s RomFS (or beside it), saves, the main loop |
+| `tools/build.py` | All in one step: dump → `.nro`; `build_switch.sh` calls it too |
+| `tools/nro.py`, `tools/icon.py` | `.nro` packing (NACP, the cartridge icon as JPEG, RomFS) without devkitPro's utilities |
+| `nds-nx.bat`, `client/` | The Windows window (PySide6): building and sending to the console, two languages |
+| `installer/` | The Windows installer (Inno Setup), built by `tools/package.py` |
+| `tools/` | Also the Switch tools without root (`get_toolchain.py`), the cartridge's name and icon (`rominfo.py`) |
+| `platform/headless/` | A game with no window: measure speed and compare builds (checksums of the picture and memory) |
+| `tests/`, `core/tests/`, `tools/validate.py` | Checks: code that changes in memory; instructions; the core against ndskit; whole games |
+| `legacy/` | The first framework of our own (before ndskit), for reference only |
 
-ndskit лежить копією, а не сабмодулем: у ньому є наші зміни, перелічені в `ndskit/VENDORED_FROM.txt`.
+ndskit is a copy, not a submodule: it carries our changes, listed in `ndskit/VENDORED_FROM.txt`.
 
-## План
+## Plan
 
-Архітектура: статична рекомпіляція (AOT), інтерпретатор для коду, якого немає на картриджі, і профіль гри (PGO).
-Профіль лише прискорює гру; без нього гра працює так само правильно. JIT не планується, поки вимірювання на консолі не
-покажуть, що інтерпретатор забирає помітну частку часу.
+The architecture: static recompilation (AOT), an interpreter for code that is not on the cartridge, and a profile of
+the game (PGO). A profile only makes a game faster; without one the game runs just as correctly. No JIT is planned
+unless measurements on the console show the interpreter taking a noticeable share of the time.
 
-1. Виміряти на консолі, куди йде час кадру (журнал `perf`, вмикається показом навантаження в меню).
-2. Точність «заліза»: DMA, переривання, IPC, таймери, синхронізація ARM7 і ARM9.
-3. Більше синтетичних тестів і фазингу інструкцій ARM/Thumb.
-4. Швидкість 2D, 3D і звуку.
-5. Код, який гра завантажує під час роботи: записувати його в профіль і компілювати в наступній збірці.
+1. Measure on the console where a frame's time goes (the `perf` log, on with "show load" in the menu).
+2. Hardware accuracy: DMA, interrupts, IPC, timers, ARM7 and ARM9 synchronisation.
+3. More synthetic tests and fuzzing of ARM/Thumb instructions.
+4. 2D, 3D and sound speed.
+5. Code a game loads while it runs: record it in the profile and compile it into the next build.
 
-## Аналоги
+## Related projects
 
-Перевірено 21.12.2026. Жоден із проєктів нижче не збирає ігри під **Switch**: усі вони роблять порти для ПК
-(або, як melonDS, емулюють). Тож ніша «DS → Switch статичною рекомпіляцією» поки вільна, але велику частину
-роботи можна перейняти.
+Checked on 21.12.2026. None of the projects below builds games for the **Switch**: all make PC ports (or, like
+melonDS, emulate).
 
-| Проєкт | Що це | Ліцензія | Що нам із нього |
+| Project | What it is | License | Relation to nds-nx |
 |---|---|---|---|
-| [vs-sr-dev/ndskit](https://github.com/vs-sr-dev/ndskit) | Набір для портів DS: розбір картриджа, ARM/Thumb → C++, рантайм з обома CPU, 2D/3D (OpenGL), звук, інтерпретатор для пропущеного коду. На ньому вже зроблено 4 порти ігор | **MIT** | Найкраща основа: можна брати код, лише зберігши копірайт. Взято за основу: цей проєкт замінює його SDL3/OpenGL 4.5 на libnx і deko3d |
-| [RetroPortingToolKit/ndsrecomp](https://github.com/RetroPortingToolKit/ndsrecomp) | Рекомпілятор ARM → C плюс JIT Dynarmic, обидва CPU, демонстрації на SM64DS, Mario Kart DS, Metroid Prime Hunters. «Very early pre-alpha» | Змішана: **PolyForm Noncommercial** для більшої частини, GPL-3.0 для частин з melonDS, MIT для runner/oracle | Читати як довідник. Копіювати код обережно: некомерційна ліцензія несумісна з відкритими (EUPL, GPL, MIT) |
-| [Yzdraall/DSRecomp](https://github.com/Yzdraall/DSRecomp) | Рекомпілятор DS → безпечний Rust, оверлеї як окремі модулі, 3D GX і SPU, але показаний лише на синтетичних ROM | MIT / Apache-2.0 | Ідеї та тести; сам код на Rust, тож прямо не підходить до C-рантайму |
-| [melonDS-emu/melonDS-switch](https://github.com/melonDS-emu/melonDS-switch) | Емулятор melonDS для Switch (останні зміни у 2024) | GPL-3.0 | Еталон точності «заліза» і приклад фронтенду для Switch. Будь-який перенесений код робить проєкт GPL-3.0 |
+| [vs-sr-dev/ndskit](https://github.com/vs-sr-dev/ndskit) | A kit for DS ports: cartridge parsing, ARM/Thumb → C++, a runtime with both CPUs, 2D/3D (OpenGL), sound, an interpreter for missed code. Four game ports are built on it | **MIT** | The base of this project, which replaces its SDL3/OpenGL 4.5 with libnx and deko3d |
+| [RetroPortingToolKit/ndsrecomp](https://github.com/RetroPortingToolKit/ndsrecomp) | An ARM → C recompiler plus Dynarmic JIT, both CPUs, demos on SM64DS, Mario Kart DS, Metroid Prime Hunters. "Very early pre-alpha" | Mixed: **PolyForm Noncommercial** for most, GPL-3.0 for the parts from melonDS, MIT for runner/oracle | Reference only: no code taken (the noncommercial license does not mix with open ones) |
+| [Yzdraall/DSRecomp](https://github.com/Yzdraall/DSRecomp) | A DS → safe Rust recompiler, overlays as separate modules, 3D GX and SPU, shown on synthetic ROMs only | MIT / Apache-2.0 | Ideas and tests |
+| [melonDS-emu/melonDS-switch](https://github.com/melonDS-emu/melonDS-switch) | The melonDS emulator for the Switch (last changes in 2024) | GPL-3.0 | The reference for hardware behaviour |
 
-Ще є десятки рекомпіляцій окремих ігор DS для ПК (Inazuma Eleven, Castlevania, Pokémon Mystery Dungeon та інші),
-переважно на ndsrecomp або ndskit.
+There are also dozens of recompilations of single DS games for the PC (Inazuma Eleven, Castlevania, Pokémon Mystery
+Dungeon and others), mostly on ndsrecomp or ndskit.
 
-## Ліцензія
+## License
 
-[GPL-3.0](LICENSE). Копію чи змінену версію можна поширювати лише відкритою, під тією ж ліцензією.
+[GPL-3.0](LICENSE). Copies and changed versions may be distributed only as open source, under the same license.
 
-Копія ndskit у `ndskit/` лишається під MIT (`ndskit/LICENSE`, © Samuele Voltan). Що ще входить в інсталятор і що він
-завантажує, перелічено в `installer/NOTICE.txt`.
+The copy of ndskit in `ndskit/` stays under MIT (`ndskit/LICENSE`, © Samuele Voltan). What else the installer includes
+and what it downloads is listed in `installer/NOTICE.txt`.
 
-## Подяки
+## Thanks
 
-Проєкт розроблено за допомогою [Claude](https://claude.ai) від Anthropic та інших інструментів, за що я вдячний.
+This project was developed with the help of [Claude](https://claude.ai) by Anthropic and other tools, for which I am
+grateful.
 
-Натхненням був [3ds-nx](https://github.com/Olmectron/3ds-nx): ідея «одна гра — одна програма для Switch», вигляд
-меню й стартового екрана. Дякую його авторам. Код 3ds-nx сюди не перенесено.
+It was inspired by [3ds-nx](https://github.com/Olmectron/3ds-nx): the idea of one game as one Switch program, and the
+look of the menu and the start screen. Thanks to its authors. No 3ds-nx code is used here.
 
-Дякую також авторам [ndskit](https://github.com/vs-sr-dev/ndskit), на якому побудовано рантайм, і
-[melonDS](https://melonds.kuribo64.net), з яким звірялася поведінка «заліза».
+Thanks also to the authors of [ndskit](https://github.com/vs-sr-dev/ndskit), on which the runtime is built, and of
+[melonDS](https://melonds.kuribo64.net), against which the hardware's behaviour was checked.
 
-## Застереження
+## Disclaimer
 
-Неофіційне програмне забезпечення, «як є», без жодних гарантій. Використовуйте лише дампи ігор, якими ви володієте,
-і робіть резервні копії SD-картки та збережень.
+Unofficial software, provided "as is", without warranty of any kind. Use only dumps of games you own, and back up your
+SD card and saves. Nintendo DS and Nintendo Switch are trademarks of Nintendo, which has nothing to do with this
+project.
