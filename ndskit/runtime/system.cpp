@@ -50,10 +50,20 @@ static void update(int cpu, int n, uint64_t now) {
     if (counts) advance(cpu, n, counts);
 }
 
+// Whether anyone needs a timer's overflows as they come: its interrupt, or a count-up timer above that needs its
+// own. The others are worked out when read (as melonDS does all): an event for each overflow of a fast timer nobody
+// waits on would only cut the CPUs' time into slices of a few ticks.
+static bool needed(int cpu, int n) {
+    const Timer& t = g_tm[ci(cpu)][n];
+    if (!(t.ctl & 0x80)) return false;
+    if (t.ctl & 0x40) return true;
+    return n < 3 && (g_tm[ci(cpu)][n + 1].ctl & 0x84) == 0x84 && needed(cpu, n + 1);
+}
+
 static void schedule_timer(int cpu, int n) {
     Timer& t = g_tm[ci(cpu)][n];
     int ev = (cpu == 9 ? EV_TIMER9 : EV_TIMER7) + n;
-    if (!free_running(n, t)) { nds_cancel(ev); return; }
+    if (!free_running(n, t) || !needed(cpu, n)) { nds_cancel(ev); return; }
     nds_schedule(ev, t.base + (0x10000ull - t.counter) * period(t));
 }
 
@@ -83,7 +93,7 @@ void timer_write(int cpu, int n, int half, uint16_t v) {
     t.ctl = v & 0xC7;
     if (!was && (t.ctl & 0x80)) { t.counter = t.reload; t.base = now; }
     else if (free_running(n, t)) t.base = std::max(t.base, now - (now - t.base) % period(t));
-    schedule_timer(cpu, n);
+    for (int k = n; k >= 0; --k) schedule_timer(cpu, k);   // (the ones below may now be needed, or no longer)
 }
 
 // ---- DMA ------------------------------------------------------------------------------------
@@ -91,6 +101,15 @@ struct Dma { uint32_t src, dst, count; bool on; };
 static Dma g_dma[2][4];
 
 static uint32_t dma_mode(int cpu, uint16_t ctl) { return cpu == 9 ? (ctl >> 11) & 7 : (ctl >> 12) & 3; }
+
+// The word count: the ARM9's 21 bits (the control's low 5 above the 16), the ARM7's 14 (channel 3: 16); 0 the most.
+static uint32_t dma_count(int cpu, int ch, uint16_t ctl) {
+    uint32_t n = io_reg16(cpu, 0x040000B0u + 12 * ch + 8);
+    if (cpu == 9) n |= (uint32_t)(ctl & 0x1F) << 16;
+    uint32_t maxn = cpu == 9 ? 0x200000u : ch == 3 ? 0x10000u : 0x4000u;
+    n &= maxn - 1;
+    return n ? n : maxn;
+}
 
 static void dma_run(int cpu, int ch) {
     Dma& d = g_dma[ci(cpu)][ch];
@@ -128,8 +147,7 @@ static void dma_run(int cpu, int ch) {
     d.dst = dctl == 3 ? io_reg(cpu, base + 4) : t;
     uint32_t mode = dma_mode(cpu, ctl);
     if ((ctl & 0x200) && mode != 0) {
-        uint32_t n = io_reg16(cpu, base + 8) | (uint32_t)(io_reg16(cpu, base + 10) & 0x1F) << 16;
-        d.count = n;                                // repeat: the count again (not the ARM7's top bits)
+        d.count = dma_count(cpu, ch, ctl);           // repeat: the count again
     } else {
         d.on = false;
         io_set16(cpu, base + 10, ctl & 0x7FFF);
@@ -154,11 +172,7 @@ void dma_write(int cpu, int ch) {
     d.on = true;
     d.src = io_reg(cpu, base) & (cpu == 9 ? 0x0FFFFFFFu : 0x07FFFFFFu);
     d.dst = io_reg(cpu, base + 4) & (cpu == 9 ? 0x0FFFFFFFu : 0x07FFFFFFu);
-    uint32_t n = io_reg16(cpu, base + 8);
-    if (cpu == 9) n |= (uint32_t)(ctl & 0x1F) << 16;
-    uint32_t maxn = cpu == 9 ? 0x200000u : ch == 3 ? 0x10000u : 0x4000u;
-    n &= maxn - 1;
-    d.count = n ? n : maxn;
+    d.count = dma_count(cpu, ch, ctl);
     uint32_t mode = dma_mode(cpu, ctl);
     ++g_dma_modes[cpu == 7][mode & 7];
     nds_trace("DMA%d.%d: %08X -> %08X, %u x %u, mode %u", cpu, ch, d.src, d.dst, d.count, (ctl & 0x400) ? 4 : 2, mode);
@@ -182,6 +196,9 @@ void dma_line(int y) {
         if (y >= 2 && y < 194) dma_run(9, ch);
         else if (y == 194) dma_stop(9, ch);
     }
+    if (y == 192)                                   // main memory display's DMA stops at VBlank (melonDS)
+        for (int ch = 0; ch < 4; ++ch)
+            if (g_dma[0][ch].on && dma_mode(9, io_reg16(9, 0x040000B0u + 12 * ch + 10)) == 4) dma_stop(9, ch);
     if (y >= 192) return;
     // main memory display: while the display reads the FIFO (engine A in that mode, or a capture
     // from it), the line's 256 pixels, 8 a transfer

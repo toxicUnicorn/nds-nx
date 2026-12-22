@@ -521,6 +521,8 @@ static void exec(uint32_t cmd, const uint32_t* p) {
     }
 }
 
+static void fifo_irq();
+
 // A whole command: now, or behind a swap.
 static void command(uint32_t cmd, const uint32_t* p) {
     if (g_swap_pending) {
@@ -529,6 +531,7 @@ static void command(uint32_t cmd, const uint32_t* p) {
         q.n = kParams[cmd & 0xFF];
         std::memcpy(q.p, p, q.n * 4);
         g_queue.push_back(q);
+        fifo_irq();                                 // (no longer below half, or empty: its request may go)
         return;
     }
     exec(cmd, p);
@@ -594,6 +597,10 @@ static uint32_t gxstat() {
 static void fifo_irq() {
     uint32_t m = g_stat >> 30, n = (uint32_t)g_queue.size();
     if ((m == 1 && n < 128) || (m == 2 && n == 0)) nds_irq_raise(9, 21);
+    else if (nds_cpu(9).iflags & (1u << 21)) {     // its request is a level: gone with its cause (melonDS)
+        nds_cpu(9).iflags &= ~(1u << 21);
+        nds_irq_update(9);
+    }
 }
 
 void gx_write(uint32_t a, uint32_t v, int size) {

@@ -53,7 +53,16 @@ static int32_t g_budget_start[2];
 
 NdsCpu& nds_cpu(int cpu) { return g_cpus[cpu == 9 ? 0 : 1]; }
 int nds_running() { return g_running; }
-uint64_t nds_now() { return g_running ? nds_cpu(g_running).time : g_now; }
+// While a CPU runs: its clock and the safe points it has passed since it was last brought up to date (a timer's
+// counter, a clock read twice, move on between them, as melonDS's do).
+static int32_t g_set_aside[2];                      // (a budget set aside by arm_code_changed: not spent)
+uint64_t nds_now() {
+    if (!g_running) return g_now;
+    const NdsCpu& cpu = nds_cpu(g_running);
+    const int i = g_running == 9 ? 0 : 1;
+    int32_t spent = g_budget_start[i] - cpu.c.budget - g_set_aside[i];
+    return cpu.time + (spent > 0 ? (uint64_t)spent * (g_running == 9 ? g_cfg.ticks9 : g_cfg.ticks7) : 0);
+}
 uint64_t nds_vblanks() { return g_vblanks; }
 void nds_count_vblank() { input_vblank(++g_vblanks); }
 
@@ -280,7 +289,6 @@ uint32_t nds_irq_marker(int cpu) {
 // ---- interrupts and time on a CPU ----------------------------------------------------------
 // A safe point brought forward by arm_code_changed: what was left of the budget, given back at
 // that safe point, so that the CPU's time goes as if nothing had been.
-static int32_t g_set_aside[2];
 
 static void give_back(NdsCpu& cpu) {
     int32_t& left = g_set_aside[ci(cpu.id)];
