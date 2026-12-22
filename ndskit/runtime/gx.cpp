@@ -561,6 +561,12 @@ static void fifo_word(uint32_t v) {
     }
 }
 
+// GXFIFO's words from a DMA, straight (gx_write's way for an address of the FIFO, without the I/O dispatch on the way)
+void gx_fifo(uint32_t v) {
+    PerfIn perf(PERF_3D);
+    fifo_word(v);
+}
+
 static int g_port_got[0x80];
 static uint32_t g_port_params[0x80][32];
 

@@ -103,6 +103,17 @@ static void dma_run(int cpu, int ch) {
     int32_t ds = dctl == 1 ? -(int32_t)unit : dctl == 2 ? 0 : (int32_t)unit;
     int32_t ss = sctl == 1 ? -(int32_t)unit : sctl == 2 ? 0 : (int32_t)unit;
     uint32_t s = d.src, t = d.dst;
+    // (only where the slow path would reach gx_write: GXFIFO itself, no DTCM over it, nothing counting or watching)
+    bool watched = false;
+#ifndef NDS_NO_DEBUG
+    watched = g_watch_lo != 0 || g_watch_len != 0;   // any watch at all (a 32-bit store looks 3 bytes ahead)
+#endif
+    if (cpu == 9 && unit == 4 && (t & 0xFFFFFFC0u) == 0x04000400u && (ds == 0 || (ds > 0 && (t & 0x3Fu) + 4 * d.count <= 0x40)) &&
+        !g_count_io && !watched && !nds_fast<9>(t)) {
+        // to GXFIFO (most of a 3D game's DMA): each word straight to the geometry engine
+        for (uint32_t i = 0; i < d.count; ++i, s += ss) gx_fifo(nds9::ld32(s & ~3u));
+        t += (uint32_t)(ds * (int32_t)d.count);
+    } else
     for (uint32_t i = 0; i < d.count; ++i) {
         if (unit == 4) {
             uint32_t v = cpu == 9 ? nds9::ld32(s & ~3u) : nds7::ld32(s & ~3u);

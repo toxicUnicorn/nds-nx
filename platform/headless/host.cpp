@@ -49,6 +49,7 @@ int main(int argc, char** argv) {
 #ifdef NDS_CHECKED
     g_arm_checking = std::getenv("NDS_CHECK") != nullptr;
 #endif
+    g_count_io = std::getenv("NDS_COVERAGE") != nullptr;   // before boot: the loader's own I/O counts too
     if (!nds_boot(cfg)) return 1;
 #ifdef NDS_CHECKED
     if (const char* f = std::getenv("NDS_REPLAY")) {

@@ -38,6 +38,7 @@ static const uint64_t kHBlankTicks = 256 * 6 * 2;  // into the line, where HBlan
 
 // ---- logging ---------------------------------------------------------------------------
 void nds_note(const char* fmt, ...);
+extern bool g_count_io;                 // count each I/O register access, for nds_coverage (headless NDS_COVERAGE)
 std::string nds_perf_report();          // g_perf: where the time went since the last report (empty the first time)
 void nds_trace(const char* fmt, ...);                     // only with g_cfg.trace
 [[noreturn]] void nds_fatal(const char* fmt, ...);
@@ -111,6 +112,7 @@ void dma_line(int y);                   // the ARM9's DMA kept in step with the 
 void dma_card(int cpu);                 // a word of the card is ready
 void ipc_write(int cpu, uint32_t addr, uint32_t v, int size);
 uint32_t ipc_read(int cpu, uint32_t addr, int size);
+void gx_fifo(uint32_t v);               // a word into GXFIFO (a DMA's: 0x04000400-0x0400043F)
 void math_write(uint32_t addr);         // the ARM9's DIV and SQRT registers: written (the results wait for a read)
 void math_read(uint32_t addr);          // ... about to be read: the results of what was written, worked out now
 

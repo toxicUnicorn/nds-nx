@@ -135,6 +135,7 @@ static void w16(int cpu, uint32_t a, uint16_t v, uint16_t mask) {
 
 // How often each I/O register was read and written, by each CPU (coverage: nds_coverage).
 static uint32_t g_io_count[2][2][0x2000];
+bool g_count_io;                                    // counted only for a coverage report (a cost on every access)
 
 void mmio_coverage(FILE* f) {
     for (int c = 0; c < 2; ++c)
@@ -145,7 +146,7 @@ void mmio_coverage(FILE* f) {
 
 static uint32_t io_read(int cpu, uint32_t a, int size) {
     uint32_t off = a - 0x04000000u;
-    if (off < 0x2000) ++g_io_count[cpu == 7][0][off];
+    if (g_count_io && off < 0x2000) ++g_io_count[cpu == 7][0][off];
     if (off == 0x100000) return ipc_read(cpu, a, 4);
     if (off == 0x100010) return cart_data_word(cpu);
     if (cpu == 7 && off >= 0x800000) {
@@ -166,7 +167,7 @@ static uint32_t io_read(int cpu, uint32_t a, int size) {
 
 static void io_write(int cpu, uint32_t a, uint32_t v, int size) {
     uint32_t off = a - 0x04000000u;
-    if (off < 0x2000) ++g_io_count[cpu == 7][1][off];
+    if (g_count_io && off < 0x2000) ++g_io_count[cpu == 7][1][off];
     if (cpu == 7 && off >= 0x800000) {
         uint32_t o = a & 0xFFFF & ~(uint32_t)(size - 1);
         std::memcpy(&g_wifi[o], &v, size);
