@@ -1,0 +1,1365 @@
+// nds-nx's window: a dump in, a .nro out, and off to the console (client/app.py's, in Slint).
+// What it shows is the state gui.rs keeps; what is pressed goes back to it through the callbacks.
+import { ScrollView } from "std-widgets.slint";
+import "../../../client/fonts/PixelifySans.ttf";
+import "../../../client/fonts/PressStart2P.ttf";
+
+// ---- the design -----------------------------------------------------------------------------------
+export global C {
+    out property <color> body: #2D2D2D;
+    out property <color> side: #242424;
+    out property <color> card: #363636;
+    out property <color> raised: #424242;
+    out property <color> line: #5A5A5A;
+    out property <color> text: #FFFFFF;
+    out property <color> dim: #A8A8A8;
+    out property <color> mint: #00FFC5;
+    out property <color> blue: #00C3E3;
+    out property <color> warn: #FFB060;
+    out property <color> bad: #FF7A7A;
+    out property <color> dark: #12141A;
+    out property <color> green: #213531;
+    out property <color> off: #808080;
+}
+
+// the window's words: L.t("key"), L.t1("key", a), L.t2("key", a, b); drawn anew when the language changes
+export global L {
+    in-out property <int> lang;
+    pure callback tr(int, string, string, string) -> string;
+    public pure function t(k: string) -> string { return self.tr(self.lang, k, "", ""); }
+    public pure function t1(k: string, a: string) -> string { return self.tr(self.lang, k, a, ""); }
+    public pure function t2(k: string, a: string, b: string) -> string { return self.tr(self.lang, k, a, b); }
+}
+
+// the icons: 24x24 paths, drawn with round ends
+export global Ic {
+    out property <string> game: "M6 3h12v18H6z M9 7h6v5H9z M9 16.5h.01 M12 16.5h.01 M15 16.5h.01";
+    out property <string> console: "M2 9a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3z M7 10v4 M5 12h4 M16 11h.01 M18 13h.01";
+    out property <string> setup: "M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z";
+    out property <string> usb: "M9 2v5 M15 2v5 M6 7h12v4a6 6 0 0 1-12 0z M12 17v5";
+    out property <string> card: "M8 3h7l4 4v13a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z M10 7v3 M13 7v3 M16 8v2";
+    out property <string> ftp: "M2 9a15 15 0 0 1 20 0 M5 12.5a10 10 0 0 1 14 0 M8.5 16a5 5 0 0 1 7 0 M12 19.5h.01";
+    out property <string> check: "M5 12.5l4.5 4.5L19 7.5";
+    out property <string> arrow: "M5 12h13 M13 6l6 6-6 6";
+    out property <string> down: "M6 9l6 6 6-6";
+    out property <string> up: "M6 15l6-6 6 6";
+    out property <string> info: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 11v5 M12 8h.01";
+    out property <string> cross: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M9 9l6 6 M15 9l-6 6";
+    out property <string> alert: "M12 8v5 M12 16.5h.01 M10.3 3.9L2.4 17.6A2 2 0 0 0 4.1 20.6h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z";
+    out property <string> stop: "M7 7h10v10H7z";
+}
+
+// (as tall as the row it is in, the picture in its middle: a layout puts what it cannot stretch at the top)
+component Icon {
+    in property <string> d;
+    in property <color> color: C.text;
+    in property <length> size: 20px;
+    in property <float> weight: 2;
+    in property <bool> filled;
+    width: size;
+    min-height: size;
+    preferred-height: size;
+    vertical-stretch: 0;
+    Path {
+        y: (root.height - root.size) / 2;
+        width: parent.size;
+        height: parent.size;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: parent.d;
+        stroke: parent.color;
+        stroke-width: parent.weight * parent.size / 24px * 1px;
+        stroke-line-cap: round;
+        fill: parent.filled ? parent.color : transparent;
+    }
+}
+
+component T inherits Text {
+    color: C.text;
+    font-size: 14px;
+    wrap: word-wrap;
+    vertical-alignment: center;
+}
+
+component Title inherits Text {
+    color: C.text;
+    font-size: 30px;
+    font-family: "Pixelify Sans";
+    font-weight: 700;
+}
+
+// a button: kind "" (plain), "small", "big", "main" (mint), "link" (words only)
+component Btn {
+    in property <string> text;
+    in property <string> kind;
+    in property <string> icon;
+    in property <bool> icon-after;
+    in property <bool> enabled: true;
+    callback clicked;
+    property <bool> main: kind == "main";
+    property <bool> link: kind == "link";
+    property <length> h: kind == "small" ? 32px : (kind == "main" || kind == "big") ? 40px : 36px;
+    min-height: h;
+    preferred-height: h;
+    vertical-stretch: 0;
+    horizontal-stretch: 0;
+    min-width: row.min-width;
+    preferred-width: row.preferred-width;
+    property <color> ink: !enabled ? C.off : main ? C.dark : link ? (ta.has-hover ? #5FE0F5 : C.blue) : C.text;
+    Rectangle {
+    y: (root.height - root.h) / 2;
+    width: root.width;
+    height: root.h;
+    border-radius: root.link ? 8px : root.h / 2;
+    background: root.link ? transparent : root.main ? (!root.enabled ? C.raised : ta.has-hover ? #66FFDC : C.mint) : C.raised;
+    border-width: 2px;
+    border-color: fs.has-focus ? C.text : root.link ? transparent : root.main ? (root.enabled ? (ta.has-hover ? #66FFDC : C.mint) : C.raised)
+        : (ta.has-hover && root.enabled ? C.blue : C.line);
+    row := HorizontalLayout {
+        padding-left: root.link ? 12px : root.main ? 26px : root.kind == "big" ? 22px : 18px;
+        padding-right: self.padding-left;
+        spacing: 8px;
+        alignment: center;
+        if root.icon != "" && !root.icon-after: Icon {
+            d: root.icon;
+            color: root.ink;
+            size: 16px;
+            weight: 2.4;
+            filled: root.icon == Ic.stop;
+        }
+        Text {
+            text: root.text;
+            color: root.ink;
+            font-size: root.kind == "small" ? 13px : (root.main || root.kind == "big") ? 15px : 14px;
+            font-weight: root.main ? 600 : 400;
+            vertical-alignment: center;
+        }
+        if root.icon != "" && root.icon-after: Icon {
+            d: root.icon;
+            color: root.ink;
+            size: 16px;
+            weight: 2.4;
+        }
+    }
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == "\n") { root.clicked(); return accept; }
+            reject
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+    }
+}
+
+component Panel inherits Rectangle {
+    background: C.card;
+    border-radius: 14px;
+}
+
+component Pill {
+    in property <string> text;
+    in property <string> kind;      // good, bad, warn or ""
+    property <color> ink: kind == "good" ? C.mint : kind == "bad" ? C.bad : kind == "warn" ? C.warn : C.dim;
+    min-height: 28px;
+    preferred-height: 28px;
+    vertical-stretch: 0;
+    horizontal-stretch: 0;
+    min-width: prow.min-width;
+    preferred-width: prow.preferred-width;
+    Rectangle {
+    y: (root.height - 28px) / 2;
+    width: root.width;
+    height: 28px;
+    border-radius: 14px;
+    background: root.kind == "good" ? C.green : root.kind == "bad" ? #4E3E3E : root.kind == "warn" ? #4A3E30 : C.body;
+    prow := HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: root.ink;
+            }
+        }
+        Text { text: root.text; font-size: 13px; color: root.ink; vertical-alignment: center; }
+    }
+    }
+}
+
+// how far it is, 0 to 1; below 0: it goes on, unknown how far
+component Bar inherits Rectangle {
+    in property <float> value;
+    property <float> phase: Math.mod(animation-tick() / 1ms * 0.00036, 1.3);
+    property <float> a: value < 0 ? max(0, phase - 0.3) : 0;
+    property <float> b: value < 0 ? min(1, phase) : value;
+    height: 10px;
+    border-radius: 5px;
+    background: C.side;
+    if root.b > root.a: Rectangle {
+        x: root.a * root.width;
+        width: max(10px, (root.b - root.a) * root.width);
+        height: 10px;
+        border-radius: 5px;
+        background: C.mint;
+    }
+}
+
+component LineIn inherits Rectangle {
+    in-out property <string> text <=> ti.text;
+    in property <string> placeholder;
+    in property <int> max-length: 255;
+    callback edited(string);
+    callback accepted;
+    height: 38px;
+    background: C.side;
+    border-radius: 8px;
+    border-width: ti.has-focus ? 2px : 1px;
+    border-color: ti.has-focus ? C.text : C.line;
+    clip: true;
+    if ti.text == "": Text {
+        x: 12px;
+        height: parent.height;
+        text: root.placeholder;
+        color: C.off;
+        font-size: 15px;
+        vertical-alignment: center;
+    }
+    ti := TextInput {
+        x: 12px;
+        width: parent.width - 24px;
+        height: parent.height;
+        color: C.text;
+        font-size: 15px;
+        vertical-alignment: center;
+        single-line: true;
+        selection-background-color: #00827A;
+        edited => { root.edited(self.text); }
+        accepted => { root.accepted(); }
+    }
+}
+
+component Check inherits Rectangle {
+    in property <string> name;
+    in property <string> words;
+    in-out property <bool> on;
+    callback toggled(bool);
+    HorizontalLayout {
+        spacing: 14px;
+        Rectangle {
+            width: 22px;
+            height: 22px;
+            border-radius: 6px;
+            border-width: 2px;
+            border-color: fs.has-focus ? C.text : root.on ? C.mint : C.dim;
+            background: root.on ? C.mint : C.side;
+            if root.on: Icon { d: Ic.check; color: C.dark; size: 14px; weight: 3.5; }
+        }
+        VerticalLayout {
+            spacing: 2px;
+            T { text: root.name; font-weight: 600; wrap: no-wrap; }
+            T { text: root.words; font-size: 13px; color: C.dim; }
+        }
+    }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if (e.text == " ") { root.on = !root.on; root.toggled(root.on); return accept; }
+            reject
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.on = !root.on; root.toggled(root.on); }
+    }
+}
+
+// a card that can be the chosen one
+component Choice inherits Rectangle {
+    in property <bool> chosen;
+    in property <bool> enabled: true;
+    callback clicked;
+    border-radius: 10px;
+    background: C.card;
+    border-width: 3px;
+    border-color: chosen ? C.mint : ta.has-hover && enabled ? C.raised : C.card;
+    opacity: enabled || chosen ? 1 : 0.55;
+    @children
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Ring {
+    in property <bool> on;
+    width: 18px;
+    min-height: 18px;
+    Rectangle {
+        y: (root.height - 18px) / 2;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        border-width: 2px;
+        border-color: root.on ? C.mint : C.dim;
+        if root.on: Rectangle { width: 8px; height: 8px; border-radius: 4px; background: C.mint; }
+    }
+}
+
+// a 32x32 icon enlarged without blur, in a rounded square
+component Art inherits Rectangle {
+    in property <image> source;
+    in property <length> size: 48px;
+    in property <length> box: 56px;
+    width: box;
+    height: box;
+    border-radius: 8px;
+    background: C.side;
+    Image {
+        width: root.size;
+        height: root.size;
+        source: root.source;
+        image-rendering: pixelated;
+    }
+}
+
+component Head inherits VerticalLayout {
+    in property <string> key;
+    in property <string> words;
+    spacing: 6px;
+    Title { text: L.t(root.key); }
+    T { text: L.t(root.words); color: C.dim; }
+}
+
+// ---- what the window is told ---------------------------------------------------------------------
+export struct Game { name: string, size: string, day: string, icon: image, tip: string }
+export struct Tool { name: string, words: string, ok: bool }
+
+export component App inherits Window {
+    title: "nds-nx";
+    icon: app-icon;
+    preferred-width: 1060px;
+    preferred-height: 720px;
+    min-width: 980px;
+    min-height: 680px;
+    background: C.body;
+    default-font-family: "Segoe UI";
+    default-font-size: 14px;
+
+    in property <image> app-icon;
+    in property <image> cartridge;
+    in property <string> version;
+    in-out property <int> page;
+    in property <bool> ready;
+    in-out property <bool> help-open;
+
+    // the game
+    in property <string> stage: "empty";        // empty, chosen, building, done, error
+    in property <string> bad;                   // why the last file was not taken
+    in property <bool> drag-hot;
+    in property <string> drag-words;            // the file above the window, and its size
+    in property <string> g-title;
+    in property <string> g-maker;
+    in property <string> g-code;
+    in property <string> g-size;
+    in property <image> g-icon;
+    in-out property <string> file-name;
+    in property <bool> name-ok;
+    in-out property <bool> best;
+    in property <string> games-dir;
+    in property <int> step: 1;
+    in property <string> took1;
+    in property <float> bar;
+    in property <string> count-text;
+    in property <bool> stopping;
+    in-out property <bool> log-open;
+    in property <string> log-text;
+    in property <string> log-tail;              // the last lines, for the view that follows the build
+    in property <string> last-line;
+    in property <string> log-lines;
+    in property <bool> copied;
+    in property <string> took;
+    in property <string> out-file;
+    in property <string> out-size;
+    in property <string> out-folder;
+    in property <string> reason;
+    in property <[string]> todo;
+    in property <string> hint;
+
+    // the console
+    in property <[Game]> games;
+    in property <int> chosen-game;
+    in property <int> way;                      // 0 usb, 1 card, 2 ftp
+    in property <string> link-text;
+    in property <string> link-kind;
+    in-out property <string> card-path;
+    in-out property <string> ftp-host;
+    in-out property <string> ftp-port;
+    in property <bool> sending;
+    in property <string> send-title;
+    in property <string> send-percent;
+    in property <string> send-count;
+    in property <float> send-bar;
+    in property <string> sent-text;
+    in property <string> sent-kind;
+    in property <string> foot-text;
+
+    // the setup
+    in property <[Tool]> tools;
+    in property <bool> getting;
+    in property <float> get-bar;
+    in property <string> get-words;
+    in property <string> get-error;
+
+    callback go(int);
+    callback speak(int);
+    callback browse;
+    callback named(string);
+    callback set-best(bool);
+    callback build;
+    callback stop;
+    callback copy-log;
+    callback open-folder;
+    callback to-console;
+    callback another;
+    callback options;
+    callback pick-game(int);
+    callback pick-way(int);
+    callback check-link;
+    callback card-edited(string);
+    callback card-browse;
+    callback ftp-edited(string, string);
+    callback send;
+    callback cancel-send;
+    callback get-tools;
+    callback stop-getting;
+
+    forward-focus: keys;
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.F1) { root.help-open = true; return accept; }
+            if (e.modifiers.control && (e.text == "o" || e.text == "O")) { root.browse(); return accept; }
+            if (e.text == Key.Escape && root.help-open) { root.help-open = false; return accept; }
+            reject
+        }
+
+    HorizontalLayout {
+        // ---- the side
+        Rectangle {
+            width: 216px;
+            background: C.side;
+            VerticalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-top: 28px;
+                padding-bottom: 20px;
+                VerticalLayout {
+                    padding-left: 10px;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        alignment: start;
+                        Text { text: "nds"; font-family: "Press Start 2P"; font-size: 15px; color: C.text; }
+                        Text { text: "-nx"; font-family: "Press Start 2P"; font-size: 15px; color: C.mint; }
+                    }
+                    T { text: "Nintendo DS → Switch"; font-size: 12px; color: C.dim; wrap: no-wrap; }
+                }
+                Rectangle { height: 32px; }
+                VerticalLayout {
+                    spacing: 6px;
+                    for key[i] in ["game", "console", "setup"]: Rectangle {
+                        height: 42px;
+                        border-radius: 10px;
+                        border-width: 3px;
+                        border-color: root.page == i ? C.mint : nfs.has-focus ? C.line : transparent;
+                        background: root.page == i ? C.card : nta.has-hover ? #2F2F2F : transparent;
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            spacing: 12px;
+                            Icon {
+                                d: i == 0 ? Ic.game : i == 1 ? Ic.console : Ic.setup;
+                                color: root.page == i ? C.text : C.dim;
+                                size: 22px;
+                            }
+                            Text {
+                                text: L.t(key);
+                                font-size: 15px;
+                                color: root.page == i ? C.text : C.dim;
+                                font-weight: root.page == i ? 600 : 400;
+                                vertical-alignment: center;
+                            }
+                        }
+                        if i == 2 && !root.ready: Rectangle {
+                            x: 140px;
+                            y: 16px;
+                            width: 10px;
+                            height: 10px;
+                            border-radius: 5px;
+                            background: C.warn;
+                        }
+                        nfs := FocusScope {
+                            key-pressed(e) => {
+                                if (e.text == " " || e.text == "\n") { root.go(i); return accept; }
+                                reject
+                            }
+                        }
+                        nta := TouchArea { mouse-cursor: pointer; clicked => { root.go(i); } }
+                    }
+                }
+                Rectangle { }
+                HorizontalLayout {
+                    padding-left: 2px;
+                    spacing: 4px;
+                    alignment: start;
+                    for name[i] in ["Українська", "English"]: Rectangle {
+                        height: 24px;
+                        border-radius: 8px;
+                        background: L.lang == i ? C.card : transparent;
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            Text {
+                                text: name;
+                                font-size: 12px;
+                                color: L.lang == i || lta.has-hover ? C.text : C.dim;
+                                vertical-alignment: center;
+                            }
+                        }
+                        lta := TouchArea { mouse-cursor: pointer; clicked => { root.speak(i); } }
+                    }
+                }
+                Rectangle { height: 10px; }
+                VerticalLayout {
+                    padding-left: 10px;
+                    spacing: 2px;
+                    T { text: L.t1("version", root.version); font-size: 12px; color: C.dim; wrap: no-wrap; }
+                    T { text: L.t("help_key"); font-size: 12px; color: C.dim; wrap: no-wrap; }
+                }
+            }
+        }
+
+        // ---- the page
+        Rectangle {
+            horizontal-stretch: 1;
+            // the game
+            if root.page == 0: VerticalLayout {
+                padding-left: 40px;
+                padding-right: 40px;
+                padding-top: 32px;
+                padding-bottom: 32px;
+                spacing: 24px;
+
+                Head {
+                    key: "game";
+                    words: root.stage == "empty" ? "game_sub" : root.stage == "chosen" ? "chosen_sub" : root.stage == "building"
+                        ? "building_sub" : root.stage == "done" ? "done_sub" : "error_sub";
+                }
+
+                // nothing chosen yet: where a dump is dropped
+                if root.stage == "empty" && root.bad != "": Rectangle {
+                    border-radius: 12px;
+                    border-width: 1px;
+                    border-color: C.bad;
+                    background: C.card;
+                    HorizontalLayout {
+                        padding: 16px;
+                        padding-left: 18px;
+                        spacing: 14px;
+                        VerticalLayout {
+                            Icon { d: Ic.cross; color: C.bad; size: 22px; }
+                            Rectangle { }
+                        }
+                        VerticalLayout {
+                            spacing: 4px;
+                            T { text: L.t("bad"); font-size: 15px; font-weight: 600; }
+                            T { text: root.bad; color: C.dim; }
+                        }
+                    }
+                }
+                if root.stage == "empty": Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: 16px;
+                    border-width: root.drag-hot ? 3px : 2px;
+                    border-color: root.drag-hot ? C.mint : C.line;
+                    background: root.drag-hot ? C.green : C.side;
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 8px;
+                        HorizontalLayout {
+                            alignment: center;
+                            Image { width: 96px; height: 96px; source: root.cartridge; image-rendering: pixelated; }
+                        }
+                        Rectangle { height: 6px; }
+                        T {
+                            text: root.drag-hot ? L.t("release") : L.t("drop");
+                            font-size: 22px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            wrap: no-wrap;
+                        }
+                        T {
+                            text: root.drag-hot ? root.drag-words : L.t("drop_sub");
+                            color: C.dim;
+                            horizontal-alignment: center;
+                            wrap: no-wrap;
+                        }
+                        if root.bad == "": HorizontalLayout {
+                            alignment: center;
+                            spacing: 8px;
+                            padding-top: 4px;
+                            padding-bottom: 4px;
+                            VerticalLayout { alignment: center; Rectangle { width: 56px; height: 1px; background: C.line; } }
+                            T { text: L.t("or"); font-size: 13px; color: C.dim; wrap: no-wrap; }
+                            VerticalLayout { alignment: center; Rectangle { width: 56px; height: 1px; background: C.line; } }
+                        }
+                        HorizontalLayout {
+                            alignment: center;
+                            Btn { text: L.t(root.bad != "" ? "pick_other" : "pick"); kind: "main"; clicked => { root.browse(); } }
+                        }
+                        T { text: "Ctrl+O"; font-size: 12px; color: C.dim; horizontal-alignment: center; wrap: no-wrap; }
+                    }
+                }
+                if root.stage == "empty" && root.bad == "": HorizontalLayout {
+                    spacing: 10px;
+                    Icon { d: Ic.info; color: C.dim; size: 18px; }
+                    T { text: L.t("own"); font-size: 13px; color: C.dim; }
+                }
+
+                // the game being built, done or not built: in a line
+                if root.stage == "building" || root.stage == "done" || root.stage == "error": Panel {
+                    HorizontalLayout {
+                        padding: 14px;
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        spacing: 16px;
+                        Art { source: root.g-icon; }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 2px;
+                            T { text: root.g-title; font-size: 16px; font-weight: 600; wrap: no-wrap; overflow: elide; }
+                            HorizontalLayout {
+                                spacing: 0;
+                                T { text: (root.g-maker != "" ? root.g-maker : "Nintendo DS") + " · "; font-size: 13px; color: C.dim; wrap: no-wrap; horizontal-stretch: 0; }
+                                T { text: root.g-code; font-size: 13px; color: C.blue; wrap: no-wrap; horizontal-stretch: 0; }
+                                T { text: " · "; font-size: 13px; color: C.dim; wrap: no-wrap; horizontal-stretch: 0; }
+                                T { text: root.g-size; font-size: 13px; color: C.blue; wrap: no-wrap; horizontal-stretch: 0; }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 2px;
+                            width: 220px;
+                            T { text: L.t("for_switch"); font-size: 13px; color: C.dim; horizontal-alignment: right; wrap: no-wrap; }
+                            T { text: root.file-name + ".nro"; font-size: 13px; color: C.blue; horizontal-alignment: right; wrap: no-wrap; overflow: elide; }
+                        }
+                    }
+                }
+
+                // chosen
+                if root.stage == "chosen": Panel {
+                    HorizontalLayout {
+                        padding: 20px;
+                        spacing: 24px;
+                        Art { source: root.g-icon; size: 128px; box: 144px; border-radius: 10px; }
+                        VerticalLayout {
+                            spacing: 4px;
+                            HorizontalLayout {
+                                spacing: 16px;
+                                VerticalLayout {
+                                    spacing: 4px;
+                                    T { text: L.t("chosen"); font-size: 12px; color: C.dim; wrap: no-wrap; }
+                                    T { text: root.g-title; font-size: root.g-title.character-count > 30 ? 22px : 24px; font-weight: 600; }
+                                }
+                                VerticalLayout {
+                                    alignment: start;
+                                    Btn { text: L.t("change"); kind: "small"; clicked => { root.browse(); } }
+                                }
+                            }
+                            Rectangle { }
+                            HorizontalLayout {
+                                spacing: 16px;
+                                padding-bottom: 4px;
+                                for f[i] in [
+                                    { k: "maker", v: root.g-maker != "" ? root.g-maker : "—" },
+                                    { k: "code", v: root.g-code },
+                                    { k: "size", v: root.g-size }]: VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 4px;
+                                    T { text: L.t(f.k); font-size: 12px; color: C.dim; wrap: no-wrap; }
+                                    T {
+                                        text: f.v;
+                                        font-size: 15px;
+                                        color: i == 0 ? C.text : C.blue;
+                                        font-family: i == 1 ? "Consolas" : "";
+                                        wrap: no-wrap;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if root.stage == "chosen": Panel {
+                    VerticalLayout {
+                        padding-left: 24px;
+                        padding-right: 24px;
+                        padding-top: 20px;
+                        padding-bottom: 20px;
+                        T { text: L.t("file_name"); font-weight: 600; }
+                        Rectangle { height: 8px; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            LineIn {
+                                width: 400px;
+                                text <=> root.file-name;
+                                max-length: 40;
+                                edited(s) => { root.named(s); }
+                                accepted => { if (root.name-ok && root.ready) { root.build(); } }
+                            }
+                            T { text: ".nro"; font-size: 15px; color: C.dim; wrap: no-wrap; }
+                        }
+                        Rectangle { height: 8px; }
+                        T { text: L.t("file_help"); font-size: 13px; color: C.dim; }
+                        Rectangle { height: 18px; }
+                        Rectangle { height: 1px; background: C.line; }
+                        Rectangle { height: 18px; }
+                        Check {
+                            name: L.t("best");
+                            words: L.t("best_help");
+                            on <=> root.best;
+                            toggled(on) => { root.set-best(on); }
+                        }
+                    }
+                }
+                if root.stage == "chosen": Rectangle { vertical-stretch: 1; }
+                if root.stage == "chosen": HorizontalLayout {
+                    spacing: 16px;
+                    if root.ready: T {
+                        text: L.t("save_to") + " " + root.games-dir;
+                        font-size: 13px;
+                        color: C.dim;
+                        wrap: no-wrap;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    if !root.ready: Btn { text: L.t("need_setup"); kind: "link"; clicked => { root.go(2); } }
+                    if !root.ready: Rectangle { horizontal-stretch: 1; }
+                    Btn {
+                        text: L.t("build");
+                        kind: "main";
+                        min-width: 168px;
+                        enabled: root.name-ok && root.ready;
+                        clicked => { root.build(); }
+                    }
+                }
+
+                // building
+                if root.stage == "building": Panel {
+                    VerticalLayout {
+                        padding-left: 24px;
+                        padding-right: 24px;
+                        padding-top: 22px;
+                        padding-bottom: 20px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            for n[i] in [1, 2]: HorizontalLayout {
+                                spacing: 8px;
+                                property <string> state: (root.step == 2 && n == 1) ? "done" : root.step == n ? "now" : "later";
+                                if n == 2: Rectangle {
+                                    width: 56px;
+                                    Rectangle { x: 4px; y: (parent.height - 2px) / 2; width: 48px; height: 2px; background: root.step == 2 ? C.mint : C.line; }
+                                }
+                                VerticalLayout { alignment: center; Rectangle {
+                                    width: 24px;
+                                    height: 24px;
+                                    border-radius: 12px;
+                                    border-width: state == "later" ? 2px : 0;
+                                    border-color: C.line;
+                                    background: state == "now" ? C.mint : state == "done" ? C.side : transparent;
+                                    if state == "done": Icon { d: Ic.check; color: C.mint; size: 14px; weight: 3.2; }
+                                    if state != "done": Text {
+                                        text: n;
+                                        font-family: "Pixelify Sans";
+                                        font-weight: 700;
+                                        font-size: 14px;
+                                        color: state == "now" ? C.dark : C.dim;
+                                    }
+                                } }
+                                T {
+                                    text: L.t(n == 1 ? "step1" : "step2") + (n == 1 && root.step == 2 ? " · " + root.took1 : "");
+                                    font-size: 13px;
+                                    color: state == "now" ? C.text : C.dim;
+                                    font-weight: state == "now" ? 600 : 400;
+                                    wrap: no-wrap;
+                                }
+                            }
+                        }
+                        Rectangle { height: 16px; }
+                        T { text: L.t(root.step == 1 ? "step1_h" : "step2_h"); font-size: 20px; font-weight: 600; }
+                        Rectangle { height: 4px; }
+                        T { text: L.t(root.step == 1 ? "step1_p" : "step2_p"); font-size: 13px; color: C.dim; }
+                        Rectangle { height: 16px; }
+                        Bar { value: root.bar; }
+                        Rectangle { height: 14px; }
+                        HorizontalLayout {
+                            spacing: 16px;
+                            T { text: root.count-text; font-size: 13px; color: C.dim; wrap: no-wrap; horizontal-stretch: 1; }
+                            Btn {
+                                text: L.t(root.stopping ? "stopping" : "stop");
+                                icon: Ic.stop;
+                                enabled: !root.stopping;
+                                clicked => { root.stop(); }
+                            }
+                        }
+                    }
+                }
+                if root.stage == "building" && !root.log-open: Panel {
+                    HorizontalLayout {
+                        padding-left: 20px;
+                        padding-right: 12px;
+                        padding-top: 8px;
+                        padding-bottom: 8px;
+                        spacing: 16px;
+                        T { text: L.t("log"); font-weight: 600; wrap: no-wrap; }
+                        T {
+                            text: root.last-line;
+                            font-size: 12px;
+                            color: C.dim;
+                            font-family: "Consolas";
+                            wrap: no-wrap;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                        Btn { text: L.t("show"); kind: "link"; icon: Ic.down; icon-after: true; clicked => { root.log-open = true; } }
+                    }
+                }
+                if root.stage == "building" && !root.log-open: Rectangle { vertical-stretch: 1; }
+                if root.stage == "building" && root.log-open: Panel {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        padding-left: 20px;
+                        padding-right: 12px;
+                        padding-top: 8px;
+                        padding-bottom: 14px;
+                        spacing: 6px;
+                        HorizontalLayout {
+                            spacing: 4px;
+                            T { text: L.t("log"); font-weight: 600; wrap: no-wrap; }
+                            Rectangle { horizontal-stretch: 1; }
+                            Btn { text: L.t(root.copied ? "copied" : "copy"); kind: "link"; clicked => { root.copy-log(); } }
+                            Btn { text: L.t("hide"); kind: "link"; icon: Ic.up; icon-after: true; clicked => { root.log-open = false; } }
+                        }
+                        Rectangle {
+                            vertical-stretch: 1;
+                            background: C.side;
+                            border-radius: 10px;
+                            clip: true;
+                            // the last lines, the newest at the bottom
+                            Text {
+                                x: 10px;
+                                y: min(6px, parent.height - self.height - 6px);
+                                width: parent.width - 20px;
+                                text: root.log-tail;
+                                font-family: "Consolas";
+                                font-size: 12px;
+                                color: C.dim;
+                                wrap: no-wrap;
+                            }
+                        }
+                    }
+                }
+
+                // done
+                if root.stage == "done": Panel {
+                    VerticalLayout {
+                        padding: 28px;
+                        spacing: 24px;
+                        HorizontalLayout {
+                            spacing: 18px;
+                            alignment: start;
+                            Rectangle {
+                                width: 52px;
+                                height: 52px;
+                                border-radius: 14px;
+                                background: C.green;
+                                Icon { d: Ic.check; color: C.mint; size: 28px; weight: 2.8; }
+                            }
+                            VerticalLayout {
+                                spacing: 2px;
+                                Title { text: L.t1("done_h", root.took); font-size: 26px; }
+                                T { text: L.t("done_p"); color: C.dim; wrap: no-wrap; }
+                            }
+                        }
+                        Rectangle {
+                            background: C.body;
+                            border-radius: 10px;
+                            HorizontalLayout {
+                                padding: 16px;
+                                padding-left: 18px;
+                                padding-right: 18px;
+                                spacing: 16px;
+                                for f[i] in [{ k: "file", v: root.file-name + ".nro" }, { k: "size", v: root.out-size }, { k: "folder", v: root.out-folder }]:
+                                    VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 4px;
+                                    T { text: L.t(f.k); font-size: 12px; color: C.dim; wrap: no-wrap; }
+                                    T {
+                                        text: f.v;
+                                        color: i < 2 ? C.blue : C.text;
+                                        font-family: i == 0 ? "Consolas" : "";
+                                        wrap: no-wrap;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            alignment: start;
+                            Btn { text: L.t("to_console"); kind: "main"; icon: Ic.arrow; icon-after: true; clicked => { root.to-console(); } }
+                            Btn { text: L.t("open_folder"); kind: "big"; clicked => { root.open-folder(); } }
+                        }
+                    }
+                }
+                if root.stage == "done" && root.log-open: Panel {
+                    vertical-stretch: 1;
+                    ScrollView {
+                        x: 12px;
+                        y: 12px;
+                        width: parent.width - 24px;
+                        height: parent.height - 24px;
+                        content-height: lg.preferred-height + 12px;
+                        content-width: max(self.visible-width, lg.preferred-width + 20px);
+                        lg := Text {
+                            x: 10px;
+                            y: 6px;
+                            text: root.log-text;
+                            font-family: "Consolas";
+                            font-size: 12px;
+                            color: C.dim;
+                            wrap: no-wrap;
+                        }
+                    }
+                }
+                if root.stage == "done" && !root.log-open: Rectangle { vertical-stretch: 1; }
+                if root.stage == "done": HorizontalLayout {
+                    Btn {
+                        text: root.log-open ? L.t("hide_log") : L.t1("show_log", root.log-lines);
+                        kind: "link";
+                        icon: root.log-open ? Ic.up : Ic.down;
+                        icon-after: true;
+                        clicked => { root.log-open = !root.log-open; }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Btn { text: L.t("another"); kind: "link"; clicked => { root.another(); } }
+                }
+
+                // not built
+                if root.stage == "error": Rectangle {
+                    background: C.card;
+                    border-radius: 14px;
+                    border-width: 1px;
+                    border-color: C.bad;
+                    VerticalLayout {
+                        padding-left: 24px;
+                        padding-right: 24px;
+                        padding-top: 20px;
+                        padding-bottom: 20px;
+                        spacing: 18px;
+                        HorizontalLayout {
+                            spacing: 16px;
+                            Rectangle {
+                                width: 44px;
+                                height: 44px;
+                                border-radius: 12px;
+                                background: #4E3E3E;
+                                Icon { d: Ic.alert; color: C.bad; size: 24px; weight: 2.4; }
+                            }
+                            T { text: L.t1("error_h", root.step); font-size: 20px; font-weight: 600; }
+                        }
+                        VerticalLayout {
+                            spacing: 4px;
+                            T { text: L.t("why"); font-size: 12px; color: C.dim; }
+                            T { text: L.t("e_" + root.reason); font-size: 15px; }
+                        }
+                        VerticalLayout {
+                            spacing: 4px;
+                            T { text: L.t("what"); font-size: 12px; color: C.dim; }
+                            for k[n] in root.todo: T { text: (n + 1) + ".  " + L.t(k); }
+                        }
+                        Rectangle {
+                            background: C.side;
+                            border-radius: 10px;
+                            HorizontalLayout {
+                                padding: 10px;
+                                padding-left: 14px;
+                                padding-right: 14px;
+                                T { text: root.hint; font-size: 12px; color: C.bad; font-family: "Consolas"; wrap: no-wrap; overflow: elide; }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Btn { text: L.t("again"); kind: "main"; clicked => { root.build(); } }
+                            Btn { text: L.t(root.copied ? "copied" : "copy_log"); kind: "big"; clicked => { root.copy-log(); } }
+                            Rectangle { horizontal-stretch: 1; }
+                            Btn { text: L.t("options"); kind: "link"; clicked => { root.options(); } }
+                        }
+                    }
+                }
+                if root.stage == "error": Rectangle { vertical-stretch: 1; }
+            }
+
+            // the console
+            if root.page == 1: VerticalLayout {
+                padding-left: 40px;
+                padding-right: 40px;
+                padding-top: 32px;
+                padding-bottom: 32px;
+                spacing: 20px;
+                Head {
+                    key: "console";
+                    words: root.games.length == 0 ? "empty_sub" : root.sending ? "sending_sub" : "console_sub";
+                }
+                if root.games.length == 0: Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: 16px;
+                    border-width: 2px;
+                    border-color: C.line;
+                    background: C.side;
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 8px;
+                        HorizontalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 96px;
+                                height: 96px;
+                                border-radius: 20px;
+                                background: C.card;
+                                Icon { d: Ic.console; color: C.dim; size: 52px; weight: 1.6; }
+                            }
+                        }
+                        Rectangle { height: 8px; }
+                        T { text: L.t("empty_h"); font-size: 22px; font-weight: 600; horizontal-alignment: center; wrap: no-wrap; }
+                        T { text: L.t("empty_p"); color: C.dim; horizontal-alignment: center; wrap: no-wrap; }
+                        Rectangle { height: 10px; }
+                        HorizontalLayout {
+                            alignment: center;
+                            Btn { text: L.t("go_game"); kind: "main"; clicked => { root.go(0); } }
+                        }
+                    }
+                }
+                if root.games.length > 0: VerticalLayout {
+                    spacing: 10px;
+                    vertical-stretch: root.games.length > 4 ? 1 : 0;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        T { text: L.t("built").to-uppercase(); font-size: 13px; color: C.dim; font-weight: 600; wrap: no-wrap; horizontal-stretch: 0; }
+                        T { text: root.games.length; font-size: 13px; color: C.blue; wrap: no-wrap; horizontal-stretch: 0; }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    shelf := ScrollView {
+                        min-height: 166px;
+                        max-height: root.games.length > 4 ? 100000px : 166px;
+                        vertical-stretch: 1;
+                        property <length> cw: (self.visible-width - 36px) / 4;
+                        content-width: self.visible-width;
+                        content-height: ceil(root.games.length / 4) * 176px - 12px;
+                        for g[i] in root.games: Choice {
+                            x: mod(i, 4) * (shelf.cw + 12px);
+                            y: floor(i / 4) * 176px;
+                            width: shelf.cw;
+                            height: 164px;
+                            chosen: i == root.chosen-game;
+                            enabled: !root.sending;
+                            clicked => { root.pick-game(i); }
+                            VerticalLayout {
+                                padding-left: 15px;
+                                padding-right: 12px;
+                                padding-top: 13px;
+                                padding-bottom: 13px;
+                                spacing: 0;
+                                Art { source: g.icon; }
+                                Rectangle { height: 8px; }
+                                T { text: g.name; font-size: 15px; font-weight: 600; vertical-alignment: top; max-height: 42px; overflow: elide; }
+                                Rectangle { }
+                                HorizontalLayout {
+                                    T { text: g.size; font-size: 13px; color: C.blue; wrap: no-wrap; horizontal-stretch: 0; }
+                                    T { text: " · " + g.day; font-size: 13px; color: C.dim; wrap: no-wrap; horizontal-stretch: 0; }
+                                    Rectangle { horizontal-stretch: 1; }
+                                }
+                            }
+                        }
+                    }
+                }
+                if root.games.length > 0: VerticalLayout {
+                    spacing: 10px;
+                    T { text: L.t("way").to-uppercase(); font-size: 13px; color: C.dim; font-weight: 600; wrap: no-wrap; }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        for key[i] in ["usb", "card", "ftp"]: Choice {
+                            horizontal-stretch: 1;
+                            height: 68px;
+                            chosen: i == root.way;
+                            enabled: !root.sending;
+                            clicked => { root.pick-way(i); }
+                            HorizontalLayout {
+                                padding-left: 18px;
+                                padding-right: 18px;
+                                spacing: 12px;
+                                Icon { d: i == 0 ? Ic.usb : i == 1 ? Ic.card : Ic.ftp; size: 24px; }
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 1px;
+                                    horizontal-stretch: 1;
+                                    T { text: L.t(key); font-size: 15px; font-weight: 600; wrap: no-wrap; }
+                                    T { text: L.t(key + "_sub"); font-size: 12px; color: C.dim; wrap: no-wrap; }
+                                }
+                                Ring { on: i == root.way; }
+                            }
+                        }
+                    }
+                    // the way's own panel, or how the sending goes
+                    if root.sending: Rectangle {
+                        background: C.card;
+                        border-radius: 12px;
+                        VerticalLayout {
+                            padding-left: 20px;
+                            padding-right: 20px;
+                            padding-top: 16px;
+                            padding-bottom: 14px;
+                            spacing: 12px;
+                            HorizontalLayout {
+                                spacing: 16px;
+                                T { text: root.send-title; font-size: 16px; font-weight: 600; wrap: no-wrap; overflow: elide; horizontal-stretch: 1; }
+                                T { text: root.send-percent; font-size: 15px; color: C.blue; font-weight: 600; wrap: no-wrap; }
+                            }
+                            Bar { value: root.send-bar; }
+                            HorizontalLayout {
+                                spacing: 16px;
+                                T { text: root.send-count; font-size: 13px; color: C.dim; horizontal-stretch: 1; }
+                                Btn { text: L.t("cancel"); clicked => { root.cancel-send(); } }
+                            }
+                        }
+                    }
+                    if !root.sending && root.way == 0: Rectangle {
+                        background: C.card;
+                        border-radius: 12px;
+                        HorizontalLayout {
+                            padding-left: 20px;
+                            padding-right: 14px;
+                            padding-top: 14px;
+                            padding-bottom: 14px;
+                            spacing: 16px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                T { text: L.t("usb_h"); font-size: 15px; font-weight: 600; }
+                                T { text: L.t("usb_p"); font-size: 13px; color: C.dim; }
+                            }
+                            Pill { text: root.link-text; kind: root.link-kind; }
+                            Btn { text: L.t("check"); clicked => { root.check-link(); } }
+                        }
+                    }
+                    if !root.sending && root.way == 1: Rectangle {
+                        background: C.card;
+                        border-radius: 12px;
+                        VerticalLayout {
+                            padding-left: 20px;
+                            padding-right: 20px;
+                            padding-top: 14px;
+                            padding-bottom: 14px;
+                            spacing: 6px;
+                            T { text: L.t("card_h"); font-size: 13px; font-weight: 600; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                LineIn { width: 280px; text <=> root.card-path; placeholder: "E:\\"; edited(s) => { root.card-edited(s); } }
+                                Btn { text: L.t("browse"); clicked => { root.card-browse(); } }
+                                Rectangle { horizontal-stretch: 1; }
+                                Pill { text: root.link-text; kind: root.link-kind; }
+                            }
+                            T { text: L.t("card_p"); font-size: 13px; color: C.dim; }
+                        }
+                    }
+                    if !root.sending && root.way == 2: Rectangle {
+                        background: C.card;
+                        border-radius: 12px;
+                        VerticalLayout {
+                            padding-left: 20px;
+                            padding-right: 20px;
+                            padding-top: 14px;
+                            padding-bottom: 14px;
+                            spacing: 6px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                T { width: 220px; text: L.t("host"); font-size: 13px; font-weight: 600; wrap: no-wrap; }
+                                T { text: L.t("port"); font-size: 13px; font-weight: 600; wrap: no-wrap; }
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                LineIn {
+                                    width: 220px;
+                                    text <=> root.ftp-host;
+                                    placeholder: "192.168.0.27";
+                                    edited(s) => { root.ftp-edited(s, root.ftp-port); }
+                                }
+                                LineIn {
+                                    width: 84px;
+                                    text <=> root.ftp-port;
+                                    max-length: 5;
+                                    edited(s) => { root.ftp-edited(root.ftp-host, s); }
+                                }
+                                Rectangle { width: 8px; }
+                                Btn { text: L.t("check"); clicked => { root.check-link(); } }
+                                Rectangle { horizontal-stretch: 1; }
+                                Pill { text: root.link-text; kind: root.link-kind; }
+                            }
+                            T { text: L.t("ftp_p"); font-size: 13px; color: C.dim; }
+                        }
+                    }
+                }
+                if root.games.length > 0 && root.games.length <= 4: Rectangle { vertical-stretch: 1; }
+                if root.games.length > 0 && !root.sending: HorizontalLayout {
+                    spacing: 16px;
+                    if root.sent-text != "": HorizontalLayout {
+                        spacing: 10px;
+                        horizontal-stretch: 1;
+                        Icon {
+                            d: root.sent-kind == "good" ? Ic.check : Ic.alert;
+                            color: root.sent-kind == "good" ? C.mint : C.bad;
+                            weight: 2.4;
+                        }
+                        T { text: root.sent-text; font-size: 13px; color: root.sent-kind == "good" ? C.mint : C.bad; horizontal-stretch: 1; }
+                    }
+                    if root.sent-text == "": T { text: root.foot-text; font-size: 13px; color: C.dim; horizontal-stretch: 1; }
+                    Btn { text: L.t("send"); kind: "main"; icon: Ic.arrow; icon-after: true; min-width: 168px; clicked => { root.send(); } }
+                }
+            }
+
+            // the setup
+            if root.page == 2: VerticalLayout {
+                padding-left: 40px;
+                padding-right: 40px;
+                padding-top: 32px;
+                padding-bottom: 32px;
+                spacing: 24px;
+                Head { key: "setup"; words: "setup_sub"; }
+                VerticalLayout {
+                    spacing: 12px;
+                    for tool in root.tools: Rectangle {
+                        background: C.card;
+                        border-radius: 12px;
+                        HorizontalLayout {
+                            padding-left: 20px;
+                            padding-right: 20px;
+                            padding-top: 16px;
+                            padding-bottom: 16px;
+                            spacing: 16px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                T { text: tool.name; font-size: 16px; font-weight: 600; }
+                                T { text: tool.words; font-size: 13px; color: C.dim; }
+                            }
+                            Pill { text: L.t(tool.ok ? "have" : "have_not"); kind: tool.ok ? "good" : "warn"; }
+                        }
+                    }
+                }
+                if root.getting: Panel {
+                    VerticalLayout {
+                        padding-left: 24px;
+                        padding-right: 24px;
+                        padding-top: 20px;
+                        padding-bottom: 20px;
+                        spacing: 14px;
+                        T { text: L.t("getting"); font-size: 16px; font-weight: 600; }
+                        Bar { value: root.get-bar; }
+                        HorizontalLayout {
+                            T { text: root.get-words; font-size: 13px; color: C.dim; wrap: no-wrap; horizontal-stretch: 1; }
+                            Btn { text: L.t("cancel"); clicked => { root.stop-getting(); } }
+                        }
+                    }
+                }
+                if !root.getting && root.ready: Panel {
+                    HorizontalLayout {
+                        padding-left: 24px;
+                        padding-right: 24px;
+                        padding-top: 20px;
+                        padding-bottom: 20px;
+                        spacing: 18px;
+                        Rectangle {
+                            width: 52px;
+                            height: 52px;
+                            border-radius: 14px;
+                            background: C.green;
+                            Icon { d: Ic.check; color: C.mint; size: 28px; weight: 2.8; }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+                            T { text: L.t("ready_h"); font-size: 18px; font-weight: 600; }
+                            T { text: L.t("ready_p"); color: C.dim; }
+                        }
+                        Btn { text: L.t("go_game"); kind: "main"; clicked => { root.go(0); } }
+                    }
+                }
+                if !root.getting && !root.ready: Panel {
+                    VerticalLayout {
+                        padding-left: 24px;
+                        padding-right: 24px;
+                        padding-top: 20px;
+                        padding-bottom: 20px;
+                        spacing: 12px;
+                        HorizontalLayout {
+                            spacing: 16px;
+                            T { text: L.t("get_p"); color: C.dim; horizontal-stretch: 1; }
+                            Btn { text: L.t("get"); kind: "main"; clicked => { root.get-tools(); } }
+                        }
+                        if root.get-error != "": T { text: root.get-error; font-size: 13px; color: C.bad; }
+                    }
+                }
+                Rectangle { vertical-stretch: 1; }
+            }
+        }
+    }
+
+    // help, over the rest
+    if root.help-open: Rectangle {
+        background: #000000a0;
+        TouchArea { clicked => { root.help-open = false; } }
+        Rectangle {
+            width: 560px;
+            height: hl.preferred-height;
+            background: C.body;
+            border-radius: 14px;
+            border-width: 1px;
+            border-color: C.line;
+            TouchArea { }
+            hl := VerticalLayout {
+                padding-left: 28px;
+                padding-right: 28px;
+                padding-top: 24px;
+                padding-bottom: 24px;
+                spacing: 16px;
+                Title { text: L.t("help"); font-size: 26px; }
+                T { text: L.t("help_text"); }
+                HorizontalLayout {
+                    alignment: end;
+                    Btn { text: L.t("close"); kind: "main"; clicked => { root.help-open = false; } }
+                }
+            }
+        }
+    }
+    }
+}

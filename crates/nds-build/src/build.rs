@@ -1,0 +1,630 @@
+//! Your own DS dump → a Switch homebrew (what tools/build.py did): the recompiler run, the C++ compiled with
+//! the Switch's compiler (only what changed: a second build of a game is quick), the .nro written.
+//!
+//! Its lines on stdout are what the window follows: "overlay N:" while the recompiler works, "== building the .nro",
+//! then "[done/all] file" for each file compiled.
+use crate::{icon, nro, rominfo};
+use nds_core::recompile::{self, Options};
+use nds_core::rom::Rom;
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Mutex;
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+const SHADERS: [(&str, &str); 7] = [("full_vsh", "vert"), ("render_vsh", "vert"), ("render_fsh", "frag"), ("render_w_fsh", "frag"),
+                                    ("fog_fsh", "frag"), ("comp_fsh", "frag"), ("ovl_fsh", "frag")];
+const RUNTIME: &str = "core interp machine bios mmio system video gpu2d gx png cart spi sound input";
+const PLATFORM: &str = "main_switch display_dk menu audio_switch coro_a64";
+const EXE: &str = if cfg!(windows) { ".exe" } else { "" };
+
+/// Where nds-nx keeps what it fetches and builds: %LOCALAPPDATA%/nds-nx, ~/.nds-nx elsewhere.
+pub fn home() -> PathBuf {
+    if cfg!(windows) {
+        PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join("nds-nx")
+    } else {
+        PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".nds-nx")
+    }
+}
+
+/// The folder with the runtime's sources (ndskit/runtime, platform/switch): NDS_NX_ROOT, else the first folder up
+/// from the program's own (then from the current one) that has them.
+pub fn root() -> Option<PathBuf> {
+    if let Some(r) = std::env::var_os("NDS_NX_ROOT") {
+        return Some(r.into());
+    }
+    let has = |d: &Path| d.join("ndskit").join("runtime").join("arm.h").exists();
+    let from = [std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)), std::env::current_dir().ok()];
+    from.into_iter().flatten().find_map(|d| d.ancestors().find(|a| has(a)).map(Path::to_path_buf))
+}
+
+/// How to call the Switch's compiler.
+pub struct Compiler {
+    pub devkitpro: bool,
+    pub dir: PathBuf,
+    pub gxx: PathBuf,
+    pub compile: Vec<String>,
+    pub link: Vec<String>,
+    pub before: Vec<String>,
+    pub libs: Vec<String>,
+}
+
+fn s(p: &Path) -> String {
+    p.to_string_lossy().replace('\\', "/")
+}
+
+/// devkitPro's own (from $DEVKITPRO, /opt/devkitpro, C:/devkitPro or ~/devkitpro), or the set `toolchain` fetches
+/// into home()/toolchain: Arm's GCC in gcc/, devkitPro's libraries in libs/. None when there is none.
+pub fn compiler() -> Option<Compiler> {
+    let arch: Vec<String> = ["-march=armv8-a+crc+crypto", "-mtune=cortex-a57"].map(String::from).to_vec();
+    let mut places: Vec<PathBuf> = vec![];
+    if let Ok(d) = std::env::var("DEVKITPRO") {
+        if !d.is_empty() {
+            places.push(d.into());
+        }
+    }
+    places.push("/opt/devkitpro".into());
+    if cfg!(windows) {
+        places.push("C:/devkitPro".into());
+    }
+    places.push(home().join("devkitpro"));
+    for d in places {
+        let b = d.join("devkitA64").join("bin");
+        let gxx = b.join(format!("aarch64-none-elf-g++{EXE}"));
+        let nx = d.join("libnx");
+        if gxx.exists() && nx.join("switch.specs").exists() {
+            let mut compile = arch.clone();
+            compile.extend(["-mtp=soft".into(), "-ftls-model=local-exec".into(), "-isystem".into(), s(&nx.join("include"))]);
+            let mut link = arch.clone();
+            link.extend(["-mtp=soft".into(), "-fPIE".into(), format!("-specs={}", s(&nx.join("switch.specs"))), format!("-L{}", s(&nx.join("lib")))]);
+            return Some(Compiler { devkitpro: true, dir: d, gxx, compile, link, before: vec![],
+                                   libs: ["-ldeko3d", "-lnx", "-lm"].map(String::from).to_vec() });
+        }
+    }
+    let tools = home().join("toolchain");
+    let gcc = tools.join("gcc").join("bin");
+    let lib = tools.join("libs");
+    let gxx = gcc.join(format!("aarch64-none-elf-g++{EXE}"));
+    if !(gxx.exists() && lib.join("libnx").join("switch.ld").exists()) {
+        return None;
+    }
+    // Arm's build of the same GCC with devkitPro's headers and libraries in place of its own. Their startup
+    // files and the order of the libraries are written out, as devkitPro's compiler has them built in.
+    let inc = lib.join("include");
+    let cxx = std::fs::read_dir(inc.join("c++")).ok()?.flatten().next()?.path();
+    let own = std::fs::read_dir(tools.join("gcc").join("lib").join("gcc").join("aarch64-none-elf")).ok()?.flatten().next()?.path().join("include");
+    let system = [cxx.clone(), cxx.join("aarch64-none-elf").join("pic"), cxx.join("aarch64-none-elf"), cxx.join("backward"), own, inc.clone(),
+                  lib.join("libnx").join("include")];
+    let crt = lib.join("gcc");
+    let mut compile = arch.clone();
+    compile.extend(["-nostdinc".into(), "-nostdinc++".into(), "-fno-use-cxa-atexit".into()]);
+    for d in &system {
+        compile.extend(["-isystem".into(), s(d)]);
+    }
+    let mut link = arch;
+    link.extend([
+        "-nostdlib".into(),
+        format!("-Wl,-T,{}", s(&lib.join("libnx").join("switch.ld"))),
+        "-Wl,-pie,--no-dynamic-linker,--spare-dynamic-tags=0,--gc-sections,-z,text,-z,now,\
+         -z,nodynamic-undefined-weak,-z,pack-relative-relocs,--build-id=sha1,--require-defined=main".into(),
+        format!("-L{}", s(&lib.join("libnx").join("lib"))),
+        format!("-L{}", s(&lib.join("lib"))),
+        format!("-L{}", s(&crt)),
+    ]);
+    let libs = ["-ldeko3d", "-lnx", "-lstdc++", "-lm", "-Wl,--start-group", "-lgcc", "-lsysbase", "-lc", "-Wl,--end-group"]
+        .into_iter().map(String::from).chain([s(&crt.join("crtend.o")), s(&crt.join("crtn.o"))]).collect();
+    Some(Compiler { devkitpro: false, dir: tools, gxx, compile, link, before: vec![s(&crt.join("crti.o")), s(&crt.join("crtbegin.o"))], libs })
+}
+
+/// What to build, as build.py's options.
+pub struct Request {
+    pub rom: PathBuf,
+    /// the file's name (games/NAME/NAME.nro); from the dump's otherwise
+    pub name: Option<String>,
+    pub title: Option<String>,
+    pub icon: Option<PathBuf>,
+    /// -O1 (the default) or -O2: twice the compile time for some 2% of speed
+    pub opt: String,
+    pub no_rom: bool,
+    pub log: Option<PathBuf>,
+    pub conservative: bool,
+    pub plain: Option<PathBuf>,
+    pub profile: Option<PathBuf>,
+    pub jobs: usize,
+    pub out: PathBuf,
+    pub work: PathBuf,
+}
+
+impl Request {
+    pub fn new(rom: PathBuf, root: &Path) -> Request {
+        Request { rom, name: None, title: None, icon: None, opt: "-O1".into(), no_rom: false, log: None, conservative: false,
+                  plain: None, profile: None, jobs: std::thread::available_parallelism().map_or(4, |n| n.get()),
+                  out: root.join("games"), work: home().join("work") }
+    }
+}
+
+pub fn clean(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars() {
+        let c = if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' };
+        if !(c == '_' && out.ends_with('_')) {
+            out.push(c);
+        }
+    }
+    let t = out.trim_matches(|c| "_.-".contains(c));
+    if t.is_empty() { "game".into() } else { t.into() }
+}
+
+/// Whether a game's folder may take this cartridge's build: it is not there, or its cartridge.txt names this
+/// cartridge, or it holds neither a cartridge.txt nor a NAME.nro (nothing in it would be replaced).
+pub fn free_for(dir: &Path, name: &str, code: &str) -> bool {
+    if !dir.exists() {
+        return true;
+    }
+    match std::fs::read_to_string(dir.join("cartridge.txt")) {
+        Ok(t) => t.trim() == code,
+        Err(_) => !dir.join("cartridge.txt").exists() && !dir.join(format!("{name}.nro")).exists(),
+    }
+}
+
+/// The name, or one with the cartridge's code (and a number) after it when its folder is there and is not this
+/// cartridge's: one without a cartridge.txt that says so is someone else's.
+pub fn own_name(out: &Path, name: &str, code: &str) -> String {
+    let code = code.replace('\u{FFFD}', "?");
+    let mine = |n: &str| free_for(&out.join(n), n, &code);
+    if mine(name) {
+        return name.into();
+    }
+    let with = clean(&format!("{name}-{code}"));
+    (1..).map(|k| if k == 1 { with.clone() } else { format!("{with}-{k}") }).find(|n| mine(n)).unwrap()
+}
+
+/// The files' contents hashed, each with what it is and its length before it (a log is not a list of plain
+/// functions of the same text).
+fn sha_files(files: &[(&str, &Path)]) -> std::io::Result<String> {
+    let mut h = Sha256::new();
+    for (role, f) in files {
+        let b = std::fs::read(f)?;
+        h.update(format!("{role} {}\n", b.len()).as_bytes());
+        h.update(b);
+    }
+    Ok(hex(&h.finalize()))
+}
+
+/// What a file is, for a stamp: its path, length and time (a compiler or a library replaced in place is another).
+fn file_id(p: &Path) -> String {
+    let m = std::fs::metadata(p).ok();
+    let t = m.as_ref().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
+    format!("{}:{}:{t}", s(p), m.map_or(0, |m| m.len()))
+}
+
+/// The compiler as a stamp has it: the driver, the compiler proper it runs (cc1plus), and what it links of its
+/// own without being told (its startup objects and libraries).
+fn compiler_id(cc: &Compiler, launcher: &Option<PathBuf>) -> String {
+    let mut id = file_id(&cc.gxx);
+    if let Some(top) = cc.gxx.parent().and_then(Path::parent) {
+        let exec = top.join("libexec").join("gcc").join("aarch64-none-elf");
+        for v in std::fs::read_dir(&exec).into_iter().flatten().flatten() {
+            id.push(' ');
+            id.push_str(&file_id(&v.path().join(format!("cc1plus{EXE}"))));
+        }
+        // (and the -fPIC variants, in pic/, that a Switch program links)
+        let gcc = top.join("lib").join("gcc").join("aarch64-none-elf");
+        for v in std::fs::read_dir(&gcc).into_iter().flatten().flatten() {
+            for d in [v.path(), v.path().join("pic")] {
+                for f in ["crti.o", "crtbegin.o", "crtend.o", "crtn.o", "libgcc.a"] {
+                    id.push(' ');
+                    id.push_str(&file_id(&d.join(f)));
+                }
+            }
+        }
+        let lib = top.join("aarch64-none-elf").join("lib");
+        for d in [lib.clone(), lib.join("pic")] {
+            for f in ["libc.a", "libm.a", "libstdc++.a", "libsysbase.a"] {
+                id.push(' ');
+                id.push_str(&file_id(&d.join(f)));
+            }
+        }
+    }
+    if let Some(l) = launcher {
+        id.push_str(&format!(" via {}", s(l)));
+    }
+    id
+}
+
+/// The files a link reads besides the objects: the -l libraries found in the -L folders, the startup objects,
+/// the linker script and the specs, each as file_id has it.
+fn link_inputs(words: &[String]) -> String {
+    let dirs: Vec<&str> = words.iter().filter_map(|w| w.strip_prefix("-L")).collect();
+    let mut ids = vec![];
+    for (k, w) in words.iter().enumerate() {
+        let w = w.as_str();
+        if k > 0 && words[k - 1] == "-o" {
+            continue; // (what it makes)
+        }
+        if let Some(l) = w.strip_prefix("-l") {
+            for d in &dirs {
+                let p = Path::new(d).join(format!("lib{l}.a"));
+                if p.exists() {
+                    ids.push(file_id(&p));
+                    break;
+                }
+            }
+        } else if let Some(p) = w.strip_prefix("-specs=") {
+            // (the specs name the linker script beside them: switch.ld)
+            ids.push(file_id(Path::new(p)));
+            if let Some(d) = Path::new(p).parent() {
+                ids.push(file_id(&d.join("switch.ld")));
+            }
+        } else if let Some(p) = w.strip_prefix("-Wl,-T,") {
+            ids.push(file_id(Path::new(p)));
+        } else if !w.starts_with('-') && !w.starts_with('@') && Path::new(w).is_file() {
+            ids.push(file_id(Path::new(w)));
+        }
+    }
+    ids.join("\n")
+}
+
+/// A path as a gcc response file reads it: in quotes, its backslashes and quotes escaped (a space in a user's
+/// name does not cut it in two).
+fn quoted(p: &str) -> String {
+    format!("\"{}\"", p.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// {romfs path: file}. Built already in shaders/dksh; whoever changes a shader has uam (devkitPro's).
+fn shaders(cc: &Compiler, root: &Path, work: &Path) -> Result<BTreeMap<String, nro::Source>, String> {
+    let src = root.join("platform").join("switch").join("shaders");
+    let e = |x: std::io::Error| format!("the shaders: {x}");
+    let mut h = Sha256::new();
+    let mut names: Vec<&str> = SHADERS.iter().map(|x| x.0).filter(|x| *x != "render_w_fsh").collect();
+    names.sort();
+    for n in names {
+        // (its lines' ends as Python's text mode reads them: a checkout with CRLF is the same shader)
+        h.update(std::fs::read_to_string(src.join(format!("{n}.glsl"))).map_err(e)?.replace("\r\n", "\n").as_bytes());
+    }
+    let sum = hex(&h.finalize());
+    let mark = src.join("dksh").join("sources.sha256");
+    let fresh = std::fs::read_to_string(&mark).is_ok_and(|t| t.trim() == sum);
+    if !fresh {
+        let uam = cc.dir.join("tools").join("bin").join(format!("uam{EXE}"));
+        if !uam.exists() {
+            return Err("the shaders changed, and only devkitPro's uam can build them".into());
+        }
+        let w = std::fs::read_to_string(src.join("render_fsh.glsl")).map_err(e)?.replace("#version 460", "#version 460\n#define WBUFFER 1");
+        for (n, stage) in SHADERS {
+            let mut f = src.join(format!("{n}.glsl"));
+            if n == "render_w_fsh" {
+                f = work.join(format!("{n}.glsl"));
+                std::fs::write(&f, &w).map_err(e)?;
+            }
+            let ok = Command::new(&uam).args(["-s", stage, "-o"]).arg(src.join("dksh").join(format!("{n}.dksh"))).arg(&f)
+                .status().map_err(e)?.success();
+            if !ok {
+                return Err(format!("uam: {n} does not build"));
+            }
+        }
+        std::fs::write(&mark, format!("{sum}\n")).map_err(e)?;
+    }
+    Ok(SHADERS.iter().map(|(n, _)| (format!("/shaders/{n}.dksh"), nro::Source::File(src.join("dksh").join(format!("{n}.dksh"))))).collect())
+}
+
+/// One object to compile: from, to, its flags.
+struct Job {
+    src: PathBuf,
+    obj: PathBuf,
+    flags: Vec<String>,
+}
+
+/// The files a .d (make's form, as gcc -MD writes it) says the object was made of.
+fn deps(d: &str) -> Vec<PathBuf> {
+    // the target first, to its colon (a drive's colon is followed by a slash, the target's by a space or the end)
+    let body = d.replace("\\\r\n", " ").replace("\\\n", " ");
+    let b = body.as_bytes();
+    let mut start = 0;
+    for i in 0..b.len() {
+        if b[i] == b':' && (i + 1 == b.len() || b[i + 1] == b' ' || b[i + 1] == b'\n' || b[i + 1] == b'\r') {
+            start = i + 1;
+            break;
+        }
+    }
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut chars = body[start..].chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.peek() == Some(&' ') => { cur.push(' '); chars.next(); }
+            '$' if chars.peek() == Some(&'$') => { cur.push('$'); chars.next(); }
+            c if c.is_whitespace() => { if !cur.is_empty() { out.push(PathBuf::from(std::mem::take(&mut cur))); } }
+            c => cur.push(c),
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur.into());
+    }
+    out
+}
+
+fn mtime(p: &Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(p).and_then(|m| m.modified()).ok()
+}
+
+/// What a step was made by: its command line, hashed.
+fn stamp(words: &[String]) -> String {
+    let mut h = Sha256::new();
+    for w in words {
+        h.update(w.as_bytes());
+        h.update([0]);
+    }
+    hex(&h.finalize())
+}
+
+fn needed(j: &Job, line: &str) -> bool {
+    let Some(t) = mtime(&j.obj) else { return true };
+    if std::fs::read_to_string(j.obj.with_extension("o.cmd")).map_or(true, |c| c != line) {
+        return true;
+    }
+    let Ok(d) = std::fs::read_to_string(j.obj.with_extension("o.d")) else { return true };
+    // (a .d that names nothing is cut short: it tells nothing of what the object was made of)
+    let list = deps(&d);
+    list.is_empty() || mtime(&j.src).is_none_or(|m| m > t) || list.iter().any(|p| mtime(p).is_none_or(|m| m > t))
+}
+
+/// Compiles what changed on `jobs` cores; false (its message said) when one does not.
+fn compile_all(cc: &Compiler, launcher: &Option<PathBuf>, list: &[Job], jobs: usize, devkitpro_env: &Option<PathBuf>,
+               say: &(dyn Fn(&str) + Sync)) -> bool {
+    let command = |j: &Job| {
+        let mut words: Vec<String> = vec![];
+        words.extend(j.flags.iter().cloned());
+        words.extend(["-MD".into(), "-MF".into(), s(&j.obj.with_extension("o.d")), "-c".into(), s(&j.src), "-o".into(), s(&j.obj)]);
+        words
+    };
+    let id = compiler_id(cc, launcher);
+    let todo: Vec<(&Job, Vec<String>, String)> = list.iter()
+        .map(|j| { let w = command(j); let mut v = w.clone(); v.push(id.clone()); let line = stamp(&v); (j, w, line) })
+        .filter(|(j, _, line)| needed(j, line))
+        .collect();
+    let (next, done, failed) = (AtomicUsize::new(0), AtomicUsize::new(0), AtomicBool::new(false));
+    let out = Mutex::new(());
+    std::thread::scope(|sc| {
+        for _ in 0..jobs.max(1).min(todo.len().max(1)) {
+            sc.spawn(|| loop {
+                if failed.load(Ordering::Relaxed) {
+                    return;
+                }
+                let k = next.fetch_add(1, Ordering::Relaxed);
+                let Some((j, words, line)) = todo.get(k) else { return };
+                let _ = std::fs::remove_file(j.obj.with_extension("o.cmd"));
+                let mut c = match launcher {
+                    Some(l) => { let mut c = Command::new(l); c.arg(&cc.gxx); c }
+                    None => Command::new(&cc.gxx),
+                };
+                c.args(words);
+                if let Some(d) = devkitpro_env {
+                    c.env("DEVKITPRO", s(d));
+                }
+                hide(&mut c);
+                let r = c.output();
+                let _held = out.lock().unwrap();
+                match r {
+                    Ok(o) if o.status.success() => {
+                        let _ = std::fs::write(j.obj.with_extension("o.cmd"), line);
+                        let n = done.fetch_add(1, Ordering::Relaxed) + 1;
+                        say(&format!("[{n}/{}] {}", todo.len(), j.src.file_name().unwrap_or_default().to_string_lossy()));
+                        let warn = String::from_utf8_lossy(&o.stderr);
+                        if !warn.trim().is_empty() {
+                            say(warn.trim_end());
+                        }
+                    }
+                    Ok(o) => {
+                        failed.store(true, Ordering::Relaxed);
+                        say(&format!("FAILED: {}", s(&j.src)));
+                        say(String::from_utf8_lossy(&o.stderr).trim_end());
+                    }
+                    Err(e) => {
+                        failed.store(true, Ordering::Relaxed);
+                        say(&format!("{}: {e}", s(&cc.gxx)));
+                    }
+                }
+            });
+        }
+    });
+    !failed.load(Ordering::Relaxed)
+}
+
+/// No console window for each compiler run started from the window, on Windows.
+fn hide(c: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    #[cfg(not(windows))]
+    let _ = c;
+}
+
+/// The game built: its .nro. `say` gets the lines the window follows.
+pub fn build(a: &Request, say: &(dyn Fn(&str) + Sync)) -> Result<PathBuf, String> {
+    let root = root().ok_or("the runtime's sources are not found (ndskit/runtime): NDS_NX_ROOT=the folder that has them")?;
+    let info = rominfo::read(&a.rom).map_err(|e| format!("{}: {e}", a.rom.display()))?;
+    let cc = compiler().ok_or("the Switch's compiler is not here: nds-nx toolchain")?;
+    let stem = a.rom.file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
+    let mut name = clean(a.name.as_deref().unwrap_or(&stem));
+    if a.name.is_none() {
+        name = own_name(&a.out, &name, &info.code);
+    }
+    let title = a.title.clone().unwrap_or(info.title.clone()).trim().to_string();
+    let work = std::path::absolute(&a.work).map_err(|e| e.to_string())?.join(&name);
+    let (recomp, build) = (work.join("recomp"), work.join("build"));
+    let io = |e: std::io::Error| e.to_string();
+    std::fs::create_dir_all(&recomp).map_err(io)?;
+    std::fs::create_dir_all(&build).map_err(io)?;
+    // one build of a name at a time: two would share its folder (held to the end; the system lets go of it when
+    // the process ends, however it ends)
+    let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(work.join(".lock")).map_err(io)?;
+    lock.try_lock().map_err(|_| format!("another build of {name} is going on (its folder: {})", work.display()))?;
+    // ... and of its output (another work folder may build into the same one), held the same way, in home()
+    let dir = std::path::absolute(&a.out).map_err(io)?.join(&name);
+    let locks = home().join("locks");
+    std::fs::create_dir_all(&locks).map_err(io)?;
+    let mut h = Sha256::new();
+    h.update(s(&dir).to_lowercase().as_bytes());
+    let out_lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true)
+        .open(locks.join(format!("{}.lock", &hex(&h.finalize())[..16]))).map_err(io)?;
+    out_lock.try_lock().map_err(|_| format!("another build into {} is going on", dir.display()))?;
+
+    // the C++ again only when the recompiler, the dump or what it was told changed
+    let me = std::env::current_exe().map_err(io)?;
+    let mut inputs: Vec<(&str, &Path)> = vec![("recompiler", &me), ("rom", &a.rom)];
+    for (role, p) in [("log", &a.log), ("plain", &a.plain), ("profile", &a.profile)] {
+        if let Some(p) = p {
+            inputs.push((role, p));
+        }
+    }
+    let mut sum = sha_files(&inputs).map_err(io)?;
+    if a.conservative {
+        sum.push_str(" literals read");
+    }
+    let done = recomp.join(".done");
+    if std::fs::read_to_string(&done).is_ok_and(|t| t == sum) {
+        say(&format!("== {title}: already recompiled"));
+    } else {
+        say(&format!("== recompiling {title}"));
+        if done.exists() {
+            // (one that stays would say a later, other recompile's files are this one's)
+            std::fs::remove_file(&done).map_err(io)?;
+        }
+        let mut opt = Options { jobs: a.jobs, ..Options::default() };
+        if let Some(l) = &a.log {
+            recompile::entries_from_log(&std::fs::read_to_string(l).map_err(io)?, &mut opt.entries);
+        }
+        if a.conservative {
+            opt.opts = opt.opts.without("all").map_err(|e| e.to_string())?;
+        }
+        if let Some(p) = &a.plain {
+            for w in std::fs::read_to_string(p).map_err(io)?.split_whitespace() {
+                opt.plain.push(u32::from_str_radix(w, 16).map_err(|e| format!("{}: {e}", p.display()))?);
+            }
+        }
+        if let Some(p) = &a.profile {
+            opt.profile = recompile::Profile::read(&std::fs::read_to_string(p).map_err(io)?, &mut opt.entries);
+        }
+        let rom = Rom::new(std::fs::read(&a.rom).map_err(io)?).map_err(|e| e.to_string())?;
+        let mut log = |s: String| say(&s);
+        recompile::cartridge(&rom, &recomp, &opt, &mut log).map_err(|e| e.to_string())?;
+        std::fs::write(&done, &sum).map_err(io)?;
+    }
+
+    let mut pic = a.icon.clone();
+    if pic.is_none() {
+        if let Some(art) = &info.icon {
+            let p = work.join("icon.jpg");
+            std::fs::write(&p, icon::jpeg(icon::SIZE, icon::SIZE, &icon::picture(art), 92)).map_err(io)?;
+            pic = Some(p);
+        }
+    }
+    say("== building the .nro");
+    let mut files = shaders(&cc, &root, &work)?;
+
+    // what is compiled, and how (as build.py's build.ninja had it)
+    let rt = root.join("ndskit").join("runtime");
+    let here = root.join("platform").join("switch");
+    let mut base = cc.compile.clone();
+    base.extend(["-ffunction-sections", "-fdata-sections", "-D__SWITCH__", "-DNDEBUG", "-DNDS_NO_DEBUG", "-std=gnu++20"].map(String::from));
+    base.push(format!("-I{}", s(&rt)));
+    let mut game = base.clone();
+    game.extend(["-fPIC".into(), a.opt.clone(), "-g0".into(), "-Wno-unused-label".into(), "-Wno-unused-variable".into(),
+                 "-Wno-unused-but-set-variable".into()]);
+    let mut hot: Vec<String> = game.iter().filter(|x| !["-O0", "-O1", "-Os"].contains(&x.as_str())).cloned().collect();
+    hot.push("-O2".into());
+    let mut own = base.clone();
+    own.extend(["-fPIE".into(), "-O2".into()]);
+    let mut fast = own.clone();
+    fast.push("-O3".into());
+    let (nx, gm) = (build.join("nx"), build.join("game"));
+    std::fs::create_dir_all(&nx).map_err(io)?;
+    std::fs::create_dir_all(&gm).map_err(io)?;
+    let mut list = vec![];
+    for n in PLATFORM.split(' ') {
+        list.push(Job { src: here.join(format!("{n}.cpp")), obj: nx.join(format!("{n}.o")), flags: own.clone() });
+    }
+    for n in RUNTIME.split(' ') {
+        // gpu2d: its lines as vectors
+        list.push(Job { src: rt.join(format!("{n}.cpp")), obj: nx.join(format!("{n}.o")), flags: if n == "gpu2d" { fast.clone() } else { own.clone() } });
+    }
+    if !cc.devkitpro {
+        // what devkitPro's linker makes of --nx-module-name
+        let m = build.join("module_name.cpp");
+        let text = "__attribute__((section(\".nx-module-name\"), used)) static const struct { unsigned zero, size; char name[5]; } n = {0, 4, \"game\"};\n";
+        if std::fs::read_to_string(&m).map_or(true, |t| t != text) {
+            std::fs::write(&m, text).map_err(io)?;
+        }
+        list.push(Job { src: m, obj: nx.join("module_name.o"), flags: own.clone() });
+    }
+    let mut srcs: Vec<PathBuf> = std::fs::read_dir(&recomp).map_err(io)?.flatten().map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "cpp")).collect();
+    srcs.sort();
+    for p in srcs {
+        let n = p.file_stem().unwrap().to_string_lossy().to_string();
+        let flags = if n.contains("_hot_") { hot.clone() } else { game.clone() };   // (a profile's hot code: harder)
+        list.push(Job { obj: gm.join(format!("{n}.o")), src: p, flags });
+    }
+    let launcher = std::env::var_os("NDS_CCACHE").filter(|x| !x.is_empty()).map(PathBuf::from);
+    let env = if cc.devkitpro { Some(cc.dir.clone()) } else { None };
+    if !compile_all(&cc, &launcher, &list, a.jobs, &env, say) {
+        return Err("a file did not compile (the lines above say why)".into());
+    }
+
+    // linked again when an object or the command changed: its objects in a list (hundreds of names do not fit a
+    // command line of Windows)
+    let elf = build.join("game.elf");
+    let rsp = build.join("game.elf.rsp");
+    let objs: String = list.iter().map(|j| quoted(&s(&j.obj)) + "\n").collect();
+    let mut words: Vec<String> = cc.link.clone();
+    words.extend(["-o".into(), s(&elf)]);
+    words.extend(cc.before.iter().cloned());
+    words.push(format!("@{}", s(&rsp)));
+    words.extend(cc.libs.iter().cloned());
+    let line = stamp(&words) + &stamp(&[objs.clone(), link_inputs(&words), compiler_id(&cc, &None)]);
+    let stale = mtime(&elf).is_none_or(|t| list.iter().any(|j| mtime(&j.obj).is_none_or(|m| m > t)))
+        || std::fs::read_to_string(build.join("game.elf.cmd")).map_or(true, |c| c != line);
+    if stale {
+        say("linking");
+        std::fs::write(&rsp, &objs).map_err(io)?;
+        let _ = std::fs::remove_file(build.join("game.elf.cmd"));
+        let mut c = Command::new(&cc.gxx);
+        c.args(&words);
+        if let Some(d) = &env {
+            c.env("DEVKITPRO", s(d));
+        }
+        hide(&mut c);
+        let o = c.output().map_err(|e| format!("{}: {e}", s(&cc.gxx)))?;
+        if !o.status.success() {
+            say(String::from_utf8_lossy(&o.stderr).trim_end());
+            return Err("the program does not link (the lines above say why)".into());
+        }
+        std::fs::write(build.join("game.elf.cmd"), &line).map_err(io)?;
+    }
+
+    if !a.no_rom {
+        files.insert("/game.nds".into(), nro::Source::File(std::path::absolute(&a.rom).map_err(io)?));
+    }
+    // (this cartridge's, or no one's: another's game, or a .nro of no known cartridge, is not replaced, whether
+    // the name was given or chosen)
+    let code = info.code.replace('\u{FFFD}', "?");
+    if !free_for(&dir, &name, &code) {
+        return Err(format!("{} holds another game: build this one under another name", dir.display()));
+    }
+    std::fs::create_dir_all(&dir).map_err(io)?;
+    let out = dir.join(format!("{name}.nro"));
+    nro::write(&elf, &out, &title, "nds-nx", VERSION, pic.as_deref(), &files).map_err(io)?;
+    std::fs::write(dir.join("cartridge.txt"), format!("{code}\n")).map_err(io)?;
+    say(&format!("== done: {}", out.display()));
+    say(&format!("   on the SD card: sdmc:/switch/{name}.nro"));
+    Ok(out)
+}

@@ -49,18 +49,7 @@ fn recompile(args: &[String]) -> Result<(), Box<dyn Error>> {
             "--out" => out = Some(value()?.clone()),
             "--jobs" => opt.jobs = value()?.parse()?,
             "--rounds" => opt.rounds = value()?.parse()?,
-            "--entries" => {
-                // lines of the runtime's log, or of anything that names a CPU and an address: "ARM9: 021B8428 ..."
-                for line in std::fs::read_to_string(value()?)?.lines() {
-                    let Some((before, after)) = line.split_once("ARM9: ").or_else(|| line.split_once("ARM7: ")) else { continue };
-                    let cpu = if line[before.len()..].starts_with("ARM9") { Cpu::Arm9 } else { Cpu::Arm7 };
-                    let after = after.strip_prefix("a jump to ").unwrap_or(after);
-                    let Some((key, rest)) = after.split_at_checked(8) else { continue };
-                    if let (Ok(key), true) = (u32::from_str_radix(key, 16), rest.contains("interpreted")) {
-                        opt.entries.push((cpu, key));
-                    }
-                }
-            }
+            "--entries" => recompile::entries_from_log(&std::fs::read_to_string(value()?)?, &mut opt.entries),
             "--read-literals" => opt.opts.fold = false,
             "--off" => opt.opts = opt.opts.without(value()?)?,
             "--plain" => {

@@ -1,0 +1,8 @@
+# The Rust half of nds-nx: the recompiler's core, the library that makes a game's .nro of a cartridge,
+# and the program a player runs (its window and its command line), one workspace.
+[workspace]
+members = ["core", "crates/nds-build", "crates/nds-nx"]
+resolver = "2"
+
+[profile.release]
+debug = 1

@@ -1,0 +1,21 @@
+[package]
+name = "nds-nx"
+version = "0.5.0"
+edition = "2021"
+description = "nds-nx: your own DS cartridges as Switch homebrew"
+build = "build.rs"
+
+[features]
+default = ["gui"]
+# the window (Slint, GPL-3.0 as nds-nx); without it, the commands alone
+gui = ["dep:slint", "dep:slint-build", "dep:image", "dep:rfd", "dep:serde_json"]
+
+[dependencies]
+nds-build = { path = "../nds-build" }
+slint = { version = "1.19", optional = true, default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "unstable-winit-030"] }
+image = { version = "0.25", optional = true, default-features = false, features = ["jpeg"] }
+rfd = { version = "0.15", optional = true }
+serde_json = { version = "1", optional = true }
+
+[build-dependencies]
+slint-build = { version = "1.19", optional = true }

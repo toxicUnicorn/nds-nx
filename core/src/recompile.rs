@@ -115,6 +115,20 @@ pub struct Image {
     pub seeds: Vec<u32>,
 }
 
+/// The places a log of the game played says were interpreted (lines of the runtime's log, or of anything that
+/// names a CPU and an address: "ARM9: 021B8428 ..."), to be looked for as functions.
+pub fn entries_from_log(text: &str, entries: &mut Vec<(Cpu, u32)>) {
+    for line in text.lines() {
+        let Some((before, after)) = line.split_once("ARM9: ").or_else(|| line.split_once("ARM7: ")) else { continue };
+        let cpu = if line[before.len()..].starts_with("ARM9") { Cpu::Arm9 } else { Cpu::Arm7 };
+        let after = after.strip_prefix("a jump to ").unwrap_or(after);
+        let Some((key, rest)) = after.split_at_checked(8) else { continue };
+        if let (Ok(key), true) = (u32::from_str_radix(key, 16), rest.contains("interpreted")) {
+            entries.push((cpu, key));
+        }
+    }
+}
+
 pub fn crc32(parts: &[u8]) -> u32 {
     const TABLE: [u32; 256] = {
         let mut t = [0u32; 256];
@@ -627,7 +641,8 @@ fn emit(mut modules: Vec<Module>, out: &Path, opt: &Options, log: &mut dyn FnMut
     for e in std::fs::read_dir(out)?.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         if name.starts_with("p_") && (name.ends_with(".cpp") || name.ends_with(".h")) && !ours.contains(name.as_str()) {
-            let _ = std::fs::remove_file(e.path());
+            // (one that stays would be compiled with the rest)
+            std::fs::remove_file(e.path())?;
         }
     }
     if let Some(path) = &opt.coverage {

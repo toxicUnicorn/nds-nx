@@ -16,8 +16,8 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
 OutputDir={#Out}
 OutputBaseFilename=nds-nx-{#Version}-setup
-SetupIconFile={#App}\client\assets\nds-nx.ico
-UninstallDisplayIcon={app}\client\assets\nds-nx.ico
+SetupIconFile={#App}\nds-nx.ico
+UninstallDisplayIcon={app}\nds-nx.ico
 LicenseFile={#App}\NOTICE.txt
 Compression=lzma2/max
 SolidCompression=yes
@@ -66,22 +66,22 @@ Type: filesandordirs; Name: "{app}\client"; Check: Ours
 Type: filesandordirs; Name: "{app}\tools"; Check: Ours
 Type: filesandordirs; Name: "{app}\platform"; Check: Ours
 Type: filesandordirs; Name: "{app}\runtime"; Check: Ours
+Type: files; Name: "{app}\nds-nx.bat"; Check: Ours
 
 [Files]
 Source: "{#App}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
-Name: "{autoprograms}\nds-nx"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\client\app.py"""; WorkingDir: "{app}"; IconFilename: "{app}\client\assets\nds-nx.ico"; AppUserModelID: "nds-nx"
-Name: "{autodesktop}\nds-nx"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\client\app.py"""; WorkingDir: "{app}"; IconFilename: "{app}\client\assets\nds-nx.ico"; AppUserModelID: "nds-nx"; Tasks: desktopicon
+Name: "{autoprograms}\nds-nx"; Filename: "{app}\nds-nx.exe"; WorkingDir: "{app}"; IconFilename: "{app}\nds-nx.ico"; AppUserModelID: "nds-nx"
+Name: "{autodesktop}\nds-nx"; Filename: "{app}\nds-nx.exe"; WorkingDir: "{app}"; IconFilename: "{app}\nds-nx.ico"; AppUserModelID: "nds-nx"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\runtime\python.exe"; Parameters: """{app}\tools\get_toolchain.py"" --wait-on-error{code:Only}"; WorkingDir: "{app}"; StatusMsg: "{cm:Getting}"; Check: Getting; Flags: waituntilterminated
-Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\client\app.py"""; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,nds-nx}"; Flags: nowait postinstall skipifsilent
+; (its own console shows how far; a failure waits for Enter there)
+Filename: "{app}\nds-nx.exe"; Parameters: "toolchain --console --wait-on-error{code:Only}"; WorkingDir: "{app}"; StatusMsg: "{cm:Getting}"; Check: Getting; Flags: waituntilterminated
+Filename: "{app}\nds-nx.exe"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,nds-nx}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
-; what Python makes as it runs; the rest is known to the uninstaller
-Type: filesandordirs; Name: "{app}\client\__pycache__"
-Type: filesandordirs; Name: "{app}\tools\__pycache__"
+; the rest is known to the uninstaller
 Type: dirifempty; Name: "{app}"
 
 [Code]
@@ -126,10 +126,12 @@ begin
   else Result := '';
 end;
 
-// Only where an earlier version of this program lies: never in a folder of the user's own.
+// Only where an earlier version of this program lies (with its own Python, up to 0.4, or without): never in a
+// folder of the user's own.
 function Ours: Boolean;
 begin
-  Result := FileExists(ExpandConstant('{app}\NOTICE.txt')) and FileExists(ExpandConstant('{app}\runtime\pythonw.exe')) and FileExists(ExpandConstant('{app}\unins000.exe'));
+  Result := FileExists(ExpandConstant('{app}\NOTICE.txt')) and FileExists(ExpandConstant('{app}\unins000.exe')) and
+            (FileExists(ExpandConstant('{app}\runtime\pythonw.exe')) or FileExists(ExpandConstant('{app}\nds-nx.exe')));
 end;
 
 procedure CurUninstallStepChanged(Step: TUninstallStep);
@@ -139,6 +141,8 @@ begin
     begin
       DelTree(ExpandConstant('{localappdata}\nds-nx\toolchain'), True, True, True);
       DelTree(ExpandConstant('{localappdata}\nds-nx\work'), True, True, True);
+      DelTree(ExpandConstant('{localappdata}\nds-nx\locks'), True, True, True);
       DeleteFile(ExpandConstant('{localappdata}\nds-nx\settings.json'));
+      DeleteFile(ExpandConstant('{localappdata}\nds-nx\send_mtp.ps1'));
     end;
 end;
