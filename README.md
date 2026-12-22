@@ -49,9 +49,9 @@ What that gives you:
 Honest limits:
 
 - Each game has to be built once on a PC (a few minutes).
-- Emulators such as [melonDS](https://melonds.kuribo64.net) still run far more games: 35 are tested here. Code a game
-  loads or decrypts while it runs goes through the built-in interpreter, which is slower.
-- No savestates, no DS wireless and no microphone.
+- The project is a work in progress: 35 games are tested so far, and how others behave is not known until they are
+  tested. Code a game loads or decrypts while it runs goes through the built-in interpreter, which is slower.
+- Not yet: savestates, DS wireless and the microphone. They are planned.
 
 ## Building a game: Windows
 
@@ -193,6 +193,7 @@ unless measurements on the console show the interpreter taking a noticeable shar
 3. More synthetic tests and fuzzing of ARM/Thumb instructions.
 4. 2D, 3D and sound speed.
 5. Code a game loads while it runs: record it in the profile and compile it into the next build.
+6. Savestates, DS wireless and the microphone.
 
 ## Related projects
 
