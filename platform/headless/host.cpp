@@ -109,7 +109,12 @@ int main(int argc, char** argv) {
         if (!nds_run_frame()) break;
         sound_samples().clear();
         cart_autosave();
-        if (shots.find("," + std::to_string(n) + ",") != std::string::npos) shot(cfg.out + "/" + std::to_string(n) + ".png");
+        if (shots.find("," + std::to_string(n) + ",") != std::string::npos) {
+            shot(cfg.out + "/" + std::to_string(n) + ".png");
+            uint32_t vbl = 0;                       // the SDK's VBlank count: what tools/vsmelon.py matches melonDS's pictures by
+            nds_mem_read(9, 0x027FFC3Cu, &vbl, 4);
+            std::printf("shot %d vbl %u\n", n, vbl);
+        }
         if (info.find("," + std::to_string(n) + ",") != std::string::npos) frame_info(n);
         if (n % 20 == 0) {
             pic = nds_crc32((const uint8_t*)&g_2d.px, sizeof g_2d.px, pic);
