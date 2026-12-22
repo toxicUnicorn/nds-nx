@@ -1,0 +1,997 @@
+// nds-nx — the screens on the Switch with deko3d, in place of
+// ndskit's display.cpp (SDL3 + OpenGL 4.5) and render_gl.cpp.
+//
+// The work is split as ndskit splits it, and the shaders are ndskit's with
+// their uniforms in blocks (shaders/*.glsl, compiled by uam at build time):
+//   1. the 3D frame (render3d.h) is drawn on the GPU into a target of
+//      256x192 times the scale: colour, the fog flags, depth and stencil;
+//      the fog pass follows when DISP3DCNT asks for it;
+//   2. the 2D engines' words (nds.h) go up as a 256x384 RG32UI image;
+//   3. the compositor draws both screens into the swapchain's image
+//      (1280x720, or 1920x1080 in the dock), each screen in its own
+//      rectangle (the layout).
+// The device is made with OpenGL's conventions (depth -1..1, origin lower
+// left), so the shaders' maths stay exactly as in ndskit.
+//
+// Two frames can be in flight: each has its own memory for the vertices,
+// the texture slots, the words and the uniforms, and a fence.
+//
+// A picture that is made from the same things as the last one (render3d.h's serial) is not
+// drawn again: a game whose 3D runs at 30 frames a second costs the GPU half.
+//
+// Input: the Joy-Con or Pro Controller as the DS's buttons (A B X Y L R,
+// + START, - SELECT, the D-pad or the left stick), the touch screen over the
+// lower screen as the stylus (or the right stick moving a pointer, ZR to
+// touch); the left stick pressed, or ZL, changes the layout (ZL can swap the screens instead); + and - together
+// open the menu (menu.cpp), which pauses the game: its picture is laid over
+// the screen by one more pass. The start screen is the same menu, before the game.
+#include "display.h"
+#include "menu.h"
+#include "render3d.h"
+#include <deko3d.h>
+#include <switch.h>
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+void spi_set_pen(bool down, int x, int y);
+
+namespace {
+
+const uint32_t kW = 1280, kH = 720;                 // the layouts', the menu's and the touch screen's pixels
+uint32_t out_w = kW, out_h = kH;                     // the picture's: 1920x1080 in the dock
+const int kSlots = 2;
+const uint32_t kVtxBytes = 4u << 20, kTexBytes = 0x80000, kPalBytes = 0x18000, kWordBytes = 256 * 384 * 8;
+const uint32_t kUboBytes = 0x1000, kCmdBytes = 0x20000;
+
+struct Vtx {
+    float pos[4];
+    float col[3];
+    float tc[2];
+    float wraw;
+    uint32_t poly[4];
+};
+
+// ---- memory: bump allocators over a few blocks --------------------------------------------
+struct Block {
+    DkMemBlock mem = nullptr;
+    uint32_t size = 0, used = 0;
+    void create(DkDevice dev, uint32_t bytes, uint32_t flags) {
+        size = (bytes + DK_MEMBLOCK_ALIGNMENT - 1) & ~(DK_MEMBLOCK_ALIGNMENT - 1);
+        DkMemBlockMaker mk;
+        dkMemBlockMakerDefaults(&mk, dev, size);
+        mk.flags = flags;
+        mem = dkMemBlockCreate(&mk);
+    }
+    uint32_t take(uint32_t bytes, uint32_t align) {
+        uint32_t o = (used + align - 1) & ~(align - 1);
+        if (o + bytes > size) nds_fatal("display: a memory block is full (%u of %u)", o + bytes, size);
+        used = o + bytes;
+        return o;
+    }
+    void* cpu(uint32_t off) { return (uint8_t*)dkMemBlockGetCpuAddr(mem) + off; }
+    DkGpuAddr gpu(uint32_t off) { return dkMemBlockGetGpuAddr(mem) + off; }
+};
+
+DkDevice dev;
+DkQueue queue;
+Block b_data, b_img, b_code, b_read;
+
+struct Shader { DkShader sh; };
+Shader s_full, s_render_v, s_render_f, s_render_w, s_fog, s_comp, s_ovl;
+
+// the descriptors: images and samplers
+enum { IMG_WORDS, IMG_WIN_COL, IMG_WIN_ATTR, IMG_WIN_DEPTH, IMG_WIN_OUT,
+       IMG_ONE_COL, IMG_ONE_ATTR, IMG_ONE_DEPTH, IMG_ONE_OUT, IMG_OVL, IMG_COUNT };
+uint32_t desc_img_off, desc_smp_off;
+
+struct Target {
+    int scale = 0;
+    Block mem;                                      // its own: given back when another scale is chosen
+    DkImage color, attr, depth, out;
+    int id_col, id_attr, id_depth, id_out;
+    uint64_t serial = ~0ull;                        // the job whose picture it holds,
+    int pic = 0;                                    // and the descriptor of the image it is in
+};
+Target t_view, t_one;                               // the 3D at the chosen scale, and at 1x for reading
+Target* t_win;
+DkImage words_img;
+const int kImages = 3;                              // three, so that a frame a little late does not wait a whole VBlank
+DkImage fb[2][kImages];                             // 1280x720, and 1920x1080 for the dock
+DkSwapchain swapchain;
+
+struct Slot {
+    DkCmdBuf cmd;
+    DkFence fence;
+    bool busy = false;
+    uint32_t vtx, tex, pal, words, ubo, ovl;       // offsets in b_data
+    uint64_t tex_serial = 0;                       // the textures its copy holds
+};
+Slot slots[kSlots];
+int cur;
+
+uint32_t read_off;                                  // the read-back buffer, 256x192 RGBA8
+
+// layouts: each DS screen's rectangle on the 1280x720 screen (x, y top, w, h)
+// (in the order of kLayoutNames; a screen of width 0 is not shown)
+const float kLayouts[][2][4] = {
+    {{0, 120, 640, 480}, {640, 120, 640, 480}},     // side by side
+    {{400, 0, 480, 360}, {400, 360, 480, 360}},     // stacked
+    {{0, 0, 960, 720}, {960, 540, 320, 240}},       // upper large
+    {{960, 0, 320, 240}, {320, 0, 960, 720}},       // lower large
+    {{160, 0, 960, 720}, {0, 0, 0, 0}},             // upper only
+    {{0, 0, 0, 0}, {160, 0, 960, 720}},             // lower only
+};
+// the upper and the lower DS screen's rectangles, as the settings say
+void screen_rects(float out[2][4]) {
+    const float(*r)[4] = kLayouts[g_set.layout];
+    std::memcpy(out[0], r[g_set.swap ? 1 : 0], sizeof out[0]);
+    std::memcpy(out[1], r[g_set.swap ? 0 : 1], sizeof out[1]);
+}
+PadState pad;
+float cursor_x = 128, cursor_y = 96;
+u64 cursor_seen;                                    // when the right stick last moved the pointer (ticks)
+bool mask_keys;                                     // after the menu: no buttons to the game until all are up
+
+// the menu's picture: on the CPU, its copy on the GPU, and the memory between
+Canvas canvas;
+DkImage ovl_img;
+bool menu_on;
+int fps_shown = -1, fps_count;
+u64 fps_since;
+u64 shown_wait;                                     // ... and for the screen to take a picture
+u64 emu_time, draw_time;                            // the game's frames, and drawing them (waits included)
+std::string load_text;                              // what the last second said of all this
+u64 gpu_wait;                                       // the time since fps_since spent waiting for the GPU (ticks)
+int res_cap = 6, slow_seconds;                      // the scale "Lower it when slow" came down to
+
+// ---- small helpers ------------------------------------------------------------------------
+bool load_shader(Shader& s, const char* path) {
+    FILE* f = std::fopen(path, "rb");
+    if (!f) { nds_note("display: no %s", path); return false; }
+    std::fseek(f, 0, SEEK_END);
+    long n = std::ftell(f);
+    std::fseek(f, 0, SEEK_SET);
+    uint32_t off = b_code.take((uint32_t)n, DK_SHADER_CODE_ALIGNMENT);
+    bool ok = std::fread(b_code.cpu(off), 1, (size_t)n, f) == (size_t)n;
+    std::fclose(f);
+    if (!ok) return false;
+    DkShaderMaker mk;
+    dkShaderMakerDefaults(&mk, b_code.mem, off);
+    dkShaderInitialize(&s.sh, &mk);
+    return dkShaderIsValid(&s.sh);
+}
+
+void image(DkImage& img, DkImageFormat fmt, uint32_t w, uint32_t h, uint32_t flags, Block& mem = b_img) {
+    DkImageLayoutMaker mk;
+    dkImageLayoutMakerDefaults(&mk, dev);
+    mk.flags = flags;
+    mk.format = fmt;
+    mk.dimensions[0] = w;
+    mk.dimensions[1] = h;
+    DkImageLayout lay;
+    dkImageLayoutInitialize(&lay, &mk);
+    uint32_t off = mem.take((uint32_t)dkImageLayoutGetSize(&lay), dkImageLayoutGetAlignment(&lay));
+    dkImageInitialize(&img, &lay, mem.mem, off);
+}
+
+void describe(int id, DkImage& img) {
+    DkImageView v;
+    dkImageViewDefaults(&v, &img);
+    dkImageDescriptorInitialize((DkImageDescriptor*)b_data.cpu(desc_img_off + id * sizeof(DkImageDescriptor)), &v, false, false);
+}
+
+DkImageView view(DkImage& img) {
+    DkImageView v;
+    dkImageViewDefaults(&v, &img);
+    return v;
+}
+
+void describe_target(Target& t) {
+    describe(t.id_col, t.color);
+    describe(t.id_attr, t.attr);
+    describe(t.id_depth, t.depth);
+    describe(t.id_out, t.out);
+}
+
+void make_target(Target& t, int scale, int first_id) {
+    if (t.mem.mem) dkMemBlockDestroy(t.mem.mem);     // (the queue is idle)
+    t = Target{};
+    t.scale = scale;
+    uint32_t w = 256 * scale, h = 192 * scale;
+    t.mem.create(dev, w * h * 24 + (4u << 20), DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image);
+    uint32_t rt = DkImageFlags_UsageRender | DkImageFlags_Usage2DEngine;
+    image(t.color, DkImageFormat_RGBA8_Unorm, w, h, rt, t.mem);
+    image(t.attr, DkImageFormat_RGBA8_Unorm, w, h, rt, t.mem);
+    image(t.depth, DkImageFormat_ZF32_X24S8, w, h, DkImageFlags_UsageRender, t.mem);
+    image(t.out, DkImageFormat_RGBA8_Unorm, w, h, rt, t.mem);
+    t.id_col = first_id; t.id_attr = first_id + 1; t.id_depth = first_id + 2; t.id_out = first_id + 3;
+    describe_target(t);
+}
+
+DkResHandle tex(int id, uint32_t sampler = 0) { return dkMakeTextureHandle((uint32_t)id, sampler); }   // 0 nearest, 1 linear
+
+void ubo(DkCmdBuf cmd, Slot& S, uint32_t at, const void* data, uint32_t size, DkStage stage) {
+    uint32_t off = S.ubo + at;
+    std::memcpy(b_data.cpu(off), data, size);
+    dkCmdBufBindUniformBuffer(cmd, stage, 0, b_data.gpu(off), (size + 0xFF) & ~0xFFu);
+}
+
+void viewport(DkCmdBuf cmd, uint32_t w, uint32_t h) {
+    DkViewport vp{0, 0, (float)w, (float)h, 0.0f, 1.0f};
+    DkScissor sc{0, 0, w, h};
+    dkCmdBufSetViewports(cmd, 0, &vp, 1);
+    dkCmdBufSetScissors(cmd, 0, &sc, 1);
+}
+
+// ---- the 3D frame (render_gl.cpp's render_draw and draw_polys) ----------------------------
+float zdepth(int32_t z, int32_t w) { return w ? (float)((double)z / w * 0.5 + 0.5) : 0.5f; }
+
+void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
+    static std::vector<Vtx> vs;
+    struct Run { uint32_t first, n; int kind; };
+    static std::vector<Run> runs;
+    vs.clear();
+    runs.clear();
+    bool snap = T.scale == 1;                       // the DS's own size: positions on whole pixels
+    for (const GxPoly& p : J.polys) {
+        uint32_t mode = p.attr >> 4 & 3, alpha = p.attr >> 16 & 31;
+        int kind = alpha == 0 ? 3 : !p.translucent ? 0 : (p.attr & 0x800) ? 2 : 1;
+        if (mode == 3 && alpha) kind = (p.attr >> 24 & 63) == 0 ? 4 : (p.attr & 0x800) ? 6 : 5;
+        uint32_t first = (uint32_t)vs.size();
+        auto put = [&](const GxVertex& g) {
+            Vtx v;
+            v.pos[0] = snap ? (float)g.ix : g.sx;
+            v.pos[1] = snap ? (float)g.iy : g.sy;
+            v.pos[2] = zdepth(g.z, g.w);
+            v.pos[3] = std::max(g.w, 1) / 4096.0f;
+            v.col[0] = g.r; v.col[1] = g.g; v.col[2] = g.b;
+            v.tc[0] = g.s; v.tc[1] = g.t;
+            v.wraw = (float)g.w;
+            v.poly[0] = p.attr; v.poly[1] = p.tex; v.poly[2] = p.pal; v.poly[3] = 0;
+            vs.push_back(v);
+        };
+        const GxVertex* g = &J.verts[p.first];
+        if (kind == 3) {
+            for (uint32_t i = 0; i < p.n; ++i) { put(g[i]); put(g[(i + 1) % p.n]); }
+        } else {
+            for (uint32_t i = 1; i + 1 < p.n; ++i) { put(g[0]); put(g[i]); put(g[i + 1]); }
+        }
+        uint32_t n = (uint32_t)vs.size() - first;
+        if (!runs.empty() && runs.back().kind == kind) runs.back().n += n;
+        else runs.push_back({first, n, kind});
+    }
+    size_t bytes = vs.size() * sizeof(Vtx);
+    if (bytes > kVtxBytes) {
+        nds_once("display", 1, "display: a frame's 3D is larger than its vertex buffer, cut");
+        bytes = kVtxBytes / sizeof(Vtx) * sizeof(Vtx);
+    }
+    std::memcpy(b_data.cpu(S.vtx), vs.data(), bytes);
+    if (S.tex_serial != J.tex_serial) {
+        std::memcpy(b_data.cpu(S.tex), J.tex.data(), std::min<size_t>(J.tex.size(), kTexBytes));
+        std::memcpy(b_data.cpu(S.pal), J.texpal.data(), std::min<size_t>(J.texpal.size(), kPalBytes));
+        S.tex_serial = J.tex_serial;
+    }
+
+    static const DkVtxAttribState attribs[] = {
+        {0, 0, offsetof(Vtx, pos), DkVtxAttribSize_4x32, DkVtxAttribType_Float, 0},
+        {0, 0, offsetof(Vtx, col), DkVtxAttribSize_3x32, DkVtxAttribType_Float, 0},
+        {0, 0, offsetof(Vtx, tc), DkVtxAttribSize_2x32, DkVtxAttribType_Float, 0},
+        {0, 0, offsetof(Vtx, wraw), DkVtxAttribSize_1x32, DkVtxAttribType_Float, 0},
+        {0, 0, offsetof(Vtx, poly), DkVtxAttribSize_4x32, DkVtxAttribType_Uint, 0},
+    };
+    static const DkVtxBufferState vbuf = {sizeof(Vtx), 0};
+    const DkShader* sh[] = {&s_render_v.sh, J.wbuffer ? &s_render_w.sh : &s_render_f.sh};
+    dkCmdBufBindShaders(cmd, DkStageFlag_GraphicsMask, sh, 2);
+    dkCmdBufBindVtxAttribState(cmd, attribs, 5);
+    dkCmdBufBindVtxBufferState(cmd, &vbuf, 1);
+    dkCmdBufBindVtxBuffer(cmd, 0, b_data.gpu(S.vtx), (uint32_t)bytes);
+    dkCmdBufBindStorageBuffer(cmd, DkStage_Fragment, 0, b_data.gpu(S.tex), kTexBytes);
+    dkCmdBufBindStorageBuffer(cmd, DkStage_Fragment, 1, b_data.gpu(S.pal), kPalBytes);
+    struct { uint32_t disp, alpharef, wbuf, pad; uint32_t toon[32]; } u{};
+    u.disp = J.disp3dcnt; u.alpharef = J.alpha_ref; u.wbuf = J.wbuffer ? 1 : 0;
+    for (int i = 0; i < 32; ++i) u.toon[i] = J.toon[i];
+    ubo(cmd, S, &T == &t_one ? 0x200 : 0, &u, sizeof u, DkStage_Fragment);
+
+    DkRasterizerState rs;
+    dkRasterizerStateDefaults(&rs);
+    rs.cullMode = DkFace_None;
+    rs.depthClampEnable = 1;                         // the lists are clipped already: nothing more is cut near or far
+    dkCmdBufBindRasterizerState(cmd, &rs);
+    dkCmdBufClearDepthStencil(cmd, false, 0, 0xFF, 0);       // the stencil (the depth was cleared before)
+
+    int last = -1;
+    size_t limit = bytes / sizeof(Vtx);
+    for (const Run& r : runs) {
+        if (r.first >= limit) break;
+        uint32_t count = (uint32_t)std::min<size_t>(r.n, limit - r.first);
+        DkDepthStencilState ds;
+        dkDepthStencilStateDefaults(&ds);
+        ds.depthTestEnable = 1;
+        ds.depthCompareOp = DkCompareOp_Less;
+        DkColorState cs;
+        dkColorStateDefaults(&cs);
+        DkColorWriteState cw;
+        dkColorWriteStateDefaults(&cw);
+        if (r.kind == 4) {
+            // a shadow's mask (polygon ID 0): the stencil marked where it fails the depth test, nothing drawn
+            if (last == 5 || last == 6) dkCmdBufClearDepthStencil(cmd, false, 0, 0xFF, 0);
+            ds.depthWriteEnable = 0;
+            ds.stencilTestEnable = 1;
+            ds.stencilFrontCompareOp = ds.stencilBackCompareOp = DkCompareOp_Always;
+            ds.stencilFrontFailOp = ds.stencilBackFailOp = DkStencilOp_Keep;
+            ds.stencilFrontDepthFailOp = ds.stencilBackDepthFailOp = DkStencilOp_Replace;
+            ds.stencilFrontPassOp = ds.stencilBackPassOp = DkStencilOp_Keep;
+            dkCmdBufSetStencil(cmd, DkFace_FrontAndBack, 0xFF, 1, 0xFF);
+            dkColorWriteStateSetMask(&cw, 0, 0);
+            dkColorWriteStateSetMask(&cw, 1, 0);
+            dkCmdBufBindDepthStencilState(cmd, &ds);
+            dkCmdBufBindColorState(cmd, &cs);
+            dkCmdBufBindColorWriteState(cmd, &cw);
+            dkCmdBufDraw(cmd, DkPrimitive_Triangles, count, 1, r.first, 0);
+            last = 4;
+            continue;
+        }
+        if (r.kind == 5 || r.kind == 6) {
+            ds.stencilTestEnable = 1;
+            ds.stencilFrontCompareOp = ds.stencilBackCompareOp = DkCompareOp_Equal;
+            ds.stencilFrontFailOp = ds.stencilBackFailOp = DkStencilOp_Keep;
+            ds.stencilFrontDepthFailOp = ds.stencilBackDepthFailOp = DkStencilOp_Keep;
+            ds.stencilFrontPassOp = ds.stencilBackPassOp = DkStencilOp_Keep;
+            dkCmdBufSetStencil(cmd, DkFace_FrontAndBack, 0xFF, 1, 0xFF);
+        }
+        last = r.kind;
+        bool blend = (r.kind == 1 || r.kind == 2 || r.kind == 5 || r.kind == 6) && (J.disp3dcnt & 8);
+        if (blend) {
+            // the colour blended, its alpha the greater; the fog flag kept only where both have it
+            DkBlendState bs[2];
+            dkBlendStateDefaults(&bs[0]);
+            dkBlendStateSetOps(&bs[0], DkBlendOp_Add, DkBlendOp_Max);
+            dkBlendStateSetFactors(&bs[0], DkBlendFactor_SrcAlpha, DkBlendFactor_InvSrcAlpha, DkBlendFactor_One, DkBlendFactor_One);
+            dkBlendStateDefaults(&bs[1]);
+            dkBlendStateSetOps(&bs[1], DkBlendOp_Min, DkBlendOp_Min);
+            dkBlendStateSetFactors(&bs[1], DkBlendFactor_One, DkBlendFactor_One, DkBlendFactor_One, DkBlendFactor_One);
+            dkCmdBufBindBlendStates(cmd, 0, bs, 2);
+            dkColorStateSetBlendEnable(&cs, 0, true);
+            dkColorStateSetBlendEnable(&cs, 1, true);
+        }
+        ds.depthWriteEnable = (r.kind == 1 || r.kind == 5) ? 0 : 1;
+        dkCmdBufBindDepthStencilState(cmd, &ds);
+        dkCmdBufBindColorState(cmd, &cs);
+        dkCmdBufBindColorWriteState(cmd, &cw);
+        dkCmdBufDraw(cmd, r.kind == 3 ? DkPrimitive_Lines : DkPrimitive_Triangles, count, 1, r.first, 0);
+    }
+    DkDepthStencilState off;
+    dkDepthStencilStateDefaults(&off);
+    off.depthTestEnable = 0;
+    off.depthWriteEnable = 0;
+    dkCmdBufBindDepthStencilState(cmd, &off);
+    DkColorState cs;
+    dkColorStateDefaults(&cs);
+    dkCmdBufBindColorState(cmd, &cs);
+    DkColorWriteState cw;
+    dkColorWriteStateDefaults(&cw);
+    dkCmdBufBindColorWriteState(cmd, &cw);
+}
+
+// Records the job's picture into T; returns the descriptor id of the image that holds it.
+int render_draw(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
+    if (T.serial == J.serial) return T.pic;         // it is there already
+    T.serial = J.serial;
+    T.pic = (J.disp3dcnt & 0x80) ? T.id_out : T.id_col;
+    dkCmdBufBarrier(cmd, DkBarrier_Fragments, 0);   // the last frame may still be reading the target
+    uint32_t w = 256 * T.scale, h = 192 * T.scale;
+    DkImageView vc = view(T.color), va = view(T.attr), vd = view(T.depth);
+    const DkImageView* cts[] = {&vc, &va};
+    dkCmdBufBindRenderTargets(cmd, cts, 2, &vd);
+    viewport(cmd, w, h);
+    uint32_t cc = J.clear_color;
+    auto c5 = [](uint32_t c) { return c == 0 ? 0.0f : (float)(c * 2 + 1) / 63.0f; };
+    double z24 = J.clear_depth * 512.0 + 511.0;
+    float depth = (float)(J.wbuffer ? z24 / 16777215.0 : ((z24 / 512.0 - 0x3FFF) / 16384.0) * 0.5 + 0.5);
+    dkCmdBufClearColorFloat(cmd, 0, DkColorMask_RGBA, c5(cc & 31), c5(cc >> 5 & 31), c5(cc >> 10 & 31), (float)(cc >> 16 & 31) / 31.0f);
+    dkCmdBufClearColorFloat(cmd, 1, DkColorMask_RGBA, (cc & 0x8000) ? 1.0f : 0.0f, 0, 0, 1);
+    dkCmdBufClearDepthStencil(cmd, true, depth, 0xFF, 0);
+    if (J.valid && !J.polys.empty()) draw_polys(cmd, S, J, T);
+    if (J.disp3dcnt & 0x20) nds_once("render", 1, "3D: edge marking asked for (not drawn)");
+    if (!(J.disp3dcnt & 0x80)) return T.id_col;
+
+    // fog: a pass over the picture into T.out
+    dkCmdBufBarrier(cmd, DkBarrier_Fragments, DkInvalidateFlags_Image);
+    DkImageView vo = view(T.out);
+    const DkImageView* ot[] = {&vo};
+    dkCmdBufBindRenderTargets(cmd, ot, 1, nullptr);
+    const DkShader* sh[] = {&s_full.sh, &s_fog.sh};
+    dkCmdBufBindShaders(cmd, DkStageFlag_GraphicsMask, sh, 2);
+    struct { uint32_t disp, wbuf, fogcol, fogoff; uint32_t table[32]; } u{};
+    u.disp = J.disp3dcnt; u.wbuf = J.wbuffer ? 1 : 0; u.fogcol = J.fog_color; u.fogoff = J.fog_offset & 0x7FFF;
+    for (int i = 0; i < 32; ++i) u.table[i] = J.fog_table[i] & 0x7F;
+    ubo(cmd, S, &T == &t_one ? 0x600 : 0x400, &u, sizeof u, DkStage_Fragment);
+    DkResHandle hs[] = {tex(T.id_col), tex(T.id_attr), tex(T.id_depth)};
+    dkCmdBufBindTextures(cmd, DkStage_Fragment, 0, hs, 3);
+    dkCmdBufBindVtxAttribState(cmd, nullptr, 0);
+    dkCmdBufBindVtxBufferState(cmd, nullptr, 0);
+    dkCmdBufDraw(cmd, DkPrimitive_Triangles, 3, 1, 0, 0);
+    return T.id_out;
+}
+
+DkImage& image_of(Target& T, int id) { return id == T.id_out ? T.out : T.color; }
+
+// ---- the frame's command buffer -----------------------------------------------------------
+Slot& begin() {
+    Slot& S = slots[cur];
+    if (S.busy) {
+        u64 t = armGetSystemTick();
+        dkFenceWait(&S.fence, -1);
+        gpu_wait += armGetSystemTick() - t;
+    }
+    S.busy = false;
+    return S;
+}
+
+void submit(Slot& S, bool wait) {
+    dkCmdBufSignalFence(S.cmd, &S.fence, false);
+    dkQueueSubmitCommands(queue, dkCmdBufFinishList(S.cmd));
+    S.busy = true;
+    if (wait) { dkQueueWaitIdle(queue); S.busy = false; }
+}
+
+// The 3D at the DS's size, read back: ndskit's 6-bit colour and 5-bit alpha words.
+void read3d(uint32_t* out) {
+    static std::vector<uint32_t> kept;              // the last answer, for as long as the picture is the same
+    static uint64_t serial = ~0ull;
+    if (serial == gx_job().serial && !kept.empty()) { std::memcpy(out, kept.data(), kept.size() * 4); return; }
+    Slot& S = begin();
+    dkCmdBufClear(S.cmd);
+    dkCmdBufAddMemory(S.cmd, b_data.mem, S.ubo + kUboBytes, kCmdBytes);
+    int id = render_draw(S.cmd, S, gx_job(), t_one);
+    dkCmdBufBarrier(S.cmd, DkBarrier_Full, DkInvalidateFlags_Image);
+    DkImageView v = view(image_of(t_one, id));
+    DkImageRect rect{0, 0, 0, 256, 192, 1};
+    DkCopyBuf dst{b_read.gpu(read_off), 0, 0};
+    dkCmdBufCopyImageToBuffer(S.cmd, &v, &rect, &dst, 0);
+    submit(S, true);
+    const uint8_t* px = (const uint8_t*)b_read.cpu(read_off);
+    auto u6 = [](uint8_t v) { return (uint32_t)((v * 63 + 127) / 255); };
+    for (int y = 0; y < 192; ++y)
+        for (int x = 0; x < 256; ++x) {
+            const uint8_t* q = &px[((size_t)(191 - y) * 256 + x) * 4];   // rows bottom first, as in OpenGL
+            out[y * 256 + x] = u6(q[0]) | u6(q[1]) << 6 | u6(q[2]) << 12 | (uint32_t)((q[3] * 31 + 127) / 255) << 18;
+        }
+    kept.assign(out, out + 256 * 192);
+    serial = gx_job().serial;
+}
+
+// ---- input ------------------------------------------------------------------------------------
+enum class In { Play, Menu };
+
+In read_input() {
+    padUpdate(&pad);
+    u64 held = padGetButtons(&pad), down = padGetButtonsDown(&pad);
+    const u64 both = HidNpadButton_Plus | HidNpadButton_Minus;
+    if ((held & both) == both && (down & both)) return In::Menu;
+    if (mask_keys) {
+        if (held & ~(u64)(HidNpadButton_StickL | HidNpadButton_StickR) & 0xFFFFFFFFull) held = 0, down = 0;
+        else mask_keys = false;
+    }
+    if ((held & both) == both) held &= ~both;        // the combo is not START and SELECT for the game
+    if (down & (HidNpadButton_ZL | HidNpadButton_StickL)) {
+        bool stick = down & HidNpadButton_StickL;    // the left stick pressed: always the next layout
+        if (stick || g_set.zl_action == 0) g_set.layout = (g_set.layout + 1) % kLayoutCount;
+        else if (g_set.zl_action == 1) g_set.swap = !g_set.swap;
+        if (stick || g_set.zl_action != 2) {
+            nds_note("display: layout %s%s", kLayoutNames[g_set.layout], g_set.swap ? ", swapped" : "");
+            settings_save();
+        }
+    }
+    static const struct { u64 sw; uint32_t bit; } map[] = {
+        {HidNpadButton_A, 1u << 0}, {HidNpadButton_B, 1u << 1}, {HidNpadButton_Minus, 1u << 2},
+        {HidNpadButton_Plus, 1u << 3}, {HidNpadButton_Right | HidNpadButton_StickLRight, 1u << 4},
+        {HidNpadButton_Left | HidNpadButton_StickLLeft, 1u << 5}, {HidNpadButton_Up | HidNpadButton_StickLUp, 1u << 6},
+        {HidNpadButton_Down | HidNpadButton_StickLDown, 1u << 7}, {HidNpadButton_R, 1u << 8},
+        {HidNpadButton_L, 1u << 9}, {HidNpadButton_X, 1u << 10}, {HidNpadButton_Y, 1u << 11}};
+    uint32_t keys = 0;
+    for (auto& m : map)
+        if (held & m.sw) keys |= m.bit;
+
+    // the stylus: a finger on the touch screen over the lower screen, else the right stick's pointer and ZR
+    float rc[2][4];
+    screen_rects(rc);
+    const float* r = rc[1];
+    bool pen = false;
+    int dx = 0, dy = 0;
+    HidTouchScreenState ts = {};
+    if (r[2] > 0 && r[3] > 0 && hidGetTouchScreenStates(&ts, 1) && ts.count > 0 && !mask_keys) {
+        float fx = ((float)ts.touches[0].x - r[0]) / r[2] * 256, fy = ((float)ts.touches[0].y - r[1]) / r[3] * 192;
+        if (fx >= 0 && fx < 256 && fy >= 0 && fy < 192) { pen = true; dx = (int)fx; dy = (int)fy; }
+    }
+    if (!pen && g_set.stick_pointer) {
+        HidAnalogStickState st = padGetStickPos(&pad, 1);
+        if (std::abs(st.x) > 3000 || std::abs(st.y) > 3000) {
+            cursor_x = std::clamp(cursor_x + st.x / 32767.0f * 4.0f, 0.0f, 255.0f);
+            cursor_y = std::clamp(cursor_y - st.y / 32767.0f * 4.0f, 0.0f, 191.0f);
+            cursor_seen = armGetSystemTick();
+        }
+        if (held & HidNpadButton_ZR) { pen = true; dx = (int)cursor_x; dy = (int)cursor_y; cursor_seen = armGetSystemTick(); }
+    }
+    uint16_t kin = (uint16_t)(~keys & 0x3FF);
+    uint16_t ext = (uint16_t)(0x7F & ~((keys >> 10) & 3) & ~(pen ? 0x40 : 0));
+    mmio_set_keys(kin, ext);
+    spi_set_pen(pen, dx, dy);
+    return In::Play;
+}
+
+// ---- the settings that act on the GPU and the CPU -------------------------------------------
+bool desc_dirty;
+
+bool docked() { return appletGetOperationMode() == AppletOperationMode_Console; }
+
+// The clocks, set one by one. (Not by appletSetCpuBoostMode: its FastLoad raises the CPU
+// and brings the GPU down to its minimum, which is what a loading screen wants and a game
+// drawn at 3x does not.)
+struct Clock {
+    PcvModuleId id;
+    ClkrstSession session{};
+    u32 first = 0;                                  // the console's own rate, given back at the end
+    bool open = false;
+    void start() {
+        open = R_SUCCEEDED(clkrstOpenSession(&session, id, 3));
+        if (open && R_FAILED(clkrstGetClockRate(&session, &first))) first = 0;
+    }
+    u32 rate() { u32 hz = 0; if (open) clkrstGetClockRate(&session, &hz); return hz; }
+    void set(u32 hz) {
+        if (!open || !hz || rate() == hz) return;
+        Result rc = clkrstSetClockRate(&session, hz);
+        u32 now = rate();
+        // Horizon OC and sys-clk set their own again within a second: then theirs is what counts
+        nds_once("clock", (uint32_t)id ^ hz / 1000, "clocks: %s asked for %u MHz: %u MHz, result %08X",
+                 id == PcvModuleId_CpuBus ? "CPU" : id == PcvModuleId_GPU ? "GPU" : "memory", hz / 1000000, now / 1000000, rc);
+    }
+    void stop() { if (open) clkrstCloseSession(&session); open = false; }
+};
+Clock clk_cpu{PcvModuleId_CpuBus}, clk_gpu{PcvModuleId_GPU}, clk_mem{PcvModuleId_EMC};
+bool clocks_ok, cpu_raised, gpu_raised, mem_raised;
+int clocks_docked = -1;
+
+void clocks_start() {
+    appletSetCpuBoostMode(ApmCpuBoostMode_Normal);   // the loading's boost ends here
+    clocks_ok = R_SUCCEEDED(clkrstInitialize());
+    if (!clocks_ok) { nds_note("clocks: not to be had: the boosts do nothing"); return; }
+    clk_cpu.start();
+    clk_gpu.start();
+    clk_mem.start();
+    nds_note("clocks: CPU %u, GPU %u, memory %u MHz as found", clk_cpu.rate() / 1000000, clk_gpu.rate() / 1000000, clk_mem.rate() / 1000000);
+}
+
+// Now and then too: the console sets its own again after sleep and at the dock.
+void clocks_apply() {
+    if (!clocks_ok) return;
+    if (clocks_docked != (int)docked()) {
+        if (clocks_docked >= 0) { clk_cpu.first = clk_gpu.first = clk_mem.first = 0; cpu_raised = gpu_raised = mem_raised = false; }   // new rates of the console's
+        clocks_docked = docked();
+    }
+    auto one = [](Clock& c, bool on, bool& raised, u32 hz) {
+        if (on) {
+            if (!raised && !c.first) c.first = c.rate();
+            if (!c.first) return;                    // not known what to give back: left alone
+            c.set(hz);
+        } else if (raised) {
+            c.set(c.first);
+        }
+        raised = on;
+    };
+    one(clk_cpu, g_set.cpu_boost, cpu_raised, 1785000000);
+    one(clk_gpu, g_set.gpu_boost, gpu_raised, clocks_docked ? 768000000 : 460800000);
+    one(clk_mem, g_set.gpu_boost, mem_raised, 1600000000);
+}
+
+void clocks_stop() {
+    if (!clocks_ok) return;
+    if (cpu_raised) clk_cpu.set(clk_cpu.first);
+    if (gpu_raised) clk_gpu.set(clk_gpu.first);
+    if (mem_raised) clk_mem.set(clk_mem.first);
+    clk_cpu.stop();
+    clk_gpu.stop();
+    clk_mem.stop();
+    clkrstExit();
+    clocks_ok = false;
+}
+
+void apply_settings() {
+    static int chosen, cpu = -1, gpu = -1;
+    // with the load shown, the time by part too, in log.txt every 10 s (load_tell); it costs up to some 6% of a
+    // game's speed, so only then. Turned on, it starts a new window.
+    if (g_perf != g_set.show_load) {
+        g_perf = g_set.show_load;
+        if (g_perf) {
+            g_perf_at = perf_now();
+            nds_perf_report();
+        }
+    }
+    int want = docked() ? g_set.res_docked : g_set.res_handheld;
+    if (want != chosen || !g_set.auto_res) { chosen = want; res_cap = 6; slow_seconds = 0; }
+    int res = std::min(want, res_cap);
+    if (!t_win || t_win->scale != res) {
+        dkQueueWaitIdle(queue);                       // the targets' descriptors change under the frames in flight
+        for (Slot& S : slots) S.busy = false;
+        make_target(t_view, res, IMG_WIN_COL);
+        t_win = &t_view;
+        desc_dirty = true;
+        nds_note("display: 3D at %dx (%s)", res, docked() ? "docked" : "handheld");
+    }
+    if (!swapchain || out_h != (docked() ? 1080u : 720u)) {
+        dkQueueWaitIdle(queue);
+        for (Slot& S : slots) S.busy = false;
+        if (swapchain) dkSwapchainDestroy(swapchain);
+        bool tv = docked();
+        out_w = tv ? 1920 : 1280;
+        out_h = tv ? 1080 : 720;
+        const DkImage* fbs[kImages] = {&fb[tv][0], &fb[tv][1], &fb[tv][2]};
+        DkSwapchainMaker sm;
+        dkSwapchainMakerDefaults(&sm, dev, nwindowGetDefault(), fbs, kImages);
+        swapchain = dkSwapchainCreate(&sm);
+        dkSwapchainSetSwapInterval(swapchain, 1);
+        nds_note("display: the picture at %ux%u", out_w, out_h);
+    }
+    if (cpu != (int)g_set.cpu_boost || gpu != (int)g_set.gpu_boost || clocks_docked != (int)docked()) {
+        cpu = g_set.cpu_boost;
+        gpu = g_set.gpu_boost;
+        clocks_apply();
+    }
+}
+
+// Each second: the 3D a step down when the frames are late because of the GPU.
+void watch_speed() {
+    bool late = g_set.auto_res && fps_shown < 57 && armTicksToNs(gpu_wait) > 100000000ull && t_win->scale > 1;
+    slow_seconds = late ? slow_seconds + 1 : 0;
+    if (slow_seconds < 2) return;
+    slow_seconds = 0;
+    res_cap = t_win->scale - 1;
+    nds_note("display: %d frames a second at %dx: the GPU is late, a step down", fps_shown, t_win->scale);
+}
+
+// ---- the overlay: the menu's picture and the FPS ---------------------------------------------
+void fps_draw() {
+    canvas.clear(0, 0, 820, 72);
+    if (fps_shown < 0) return;
+    int y = 8;
+    auto line = [&](const std::string& t) {
+        canvas.fill(8, y, text_width(t, 1) + 20, 28, 0xA0000000);
+        text(canvas, 18, y + 6, t, 1, 0xFFFFFFFF);
+        y += 28;
+    };
+    if (g_set.show_fps) line(std::to_string(fps_shown) + " FPS");
+    if (g_set.show_load) line(load_text);
+}
+
+// The last second in words: how much of a frame's 16.7 ms each part took, and the clocks.
+// CPU: the core the game runs on, its waits left out; 2D: of that, waiting for the 2D engines'
+// cores; GPU waited for: more than nothing means the GPU is what is slow.
+void load_tell() {
+    int n = std::max(fps_shown, 1);
+    auto ms = [&](u64 ticks) { return (double)armTicksToNs(ticks) / 1e6 / n; };
+    double game = ms(emu_time), draw = ms(draw_time > gpu_wait + shown_wait ? draw_time - gpu_wait - shown_wait : 0);
+    double two = (double)g_2d_wait_ns / 1e6 / n, wait = ms(gpu_wait);
+    char t[128];
+    std::snprintf(t, sizeof t, "CPU %d%%  GPU +%.1fms  %u/%u/%u MHz", (int)((game + draw) / 16.715 * 100 + 0.5), wait,
+                  clk_cpu.rate() / 1000000, clk_gpu.rate() / 1000000, clk_mem.rate() / 1000000);
+    load_text = t;
+    static int second, slow;
+    slow += fps_shown < 58;
+    if (++second % 10 == 0) {
+        nds_note("speed: %d FPS (%d of the last 10 s below 58); a frame: game %.1f ms (2D waited for %.1f), drawing %.1f, GPU waited for %.1f; "
+                 "3D %dx; CPU/GPU/memory %u/%u/%u MHz", fps_shown, slow, game, two, draw, wait, t_win->scale,
+                 clk_cpu.rate() / 1000000, clk_gpu.rate() / 1000000, clk_mem.rate() / 1000000);
+        std::string perf = nds_perf_report();
+        if (!perf.empty()) nds_note("%s", perf.c_str());
+        slow = 0;
+    }
+    emu_time = draw_time = shown_wait = 0;
+    g_2d_wait_ns = 0;
+}
+
+// Records the copy of what changed on the canvas into the GPU's image.
+void ovl_upload(DkCmdBuf cmd, Slot& S) {
+    if (canvas.x0 >= canvas.x1 || canvas.y0 >= canvas.y1) return;
+    int w = canvas.x1 - canvas.x0, h = canvas.y1 - canvas.y0;
+    uint8_t* dst = (uint8_t*)b_data.cpu(S.ovl);
+    for (int y = 0; y < h; ++y)
+        std::memcpy(dst + (size_t)y * w * 4, canvas.px + (size_t)(canvas.y0 + y) * Canvas::W + canvas.x0, (size_t)w * 4);
+    DkImageView v = view(ovl_img);
+    DkImageRect rect{(uint32_t)canvas.x0, (uint32_t)canvas.y0, 0, (uint32_t)w, (uint32_t)h, 1};
+    DkCopyBuf src{b_data.gpu(S.ovl), 0, 0};
+    dkCmdBufCopyBufferToImage(cmd, &src, &v, &rect, 0);
+    canvas.x0 = Canvas::W; canvas.y0 = Canvas::H; canvas.x1 = canvas.y1 = 0;
+}
+
+// One picture on the screen: the 3D, the 2D, the overlay when there is one.
+void draw_frame() {
+    Slot& S = begin();
+    dkCmdBufClear(S.cmd);
+    dkCmdBufAddMemory(S.cmd, b_data.mem, S.ubo + kUboBytes, kCmdBytes);
+    if (desc_dirty) {
+        dkCmdBufBarrier(S.cmd, DkBarrier_None, DkInvalidateFlags_Descriptors);
+        desc_dirty = false;
+    }
+
+    // 1. the 3D
+    int pic = render_draw(S.cmd, S, gx_job(), *t_win);
+
+    // 2. the 2D words, upper screen first; the overlay's changes
+    bool atop = gpu2d_top_is_a();
+    for (int s = 0; s < 2; ++s) {
+        int e = (s == 0) == atop ? 0 : 1;
+        std::memcpy((uint8_t*)b_data.cpu(S.words) + (size_t)s * 192 * 256 * 8, &g_2d.px[e][0][0][0], 192 * 256 * 8);
+    }
+    dkCmdBufBarrier(S.cmd, DkBarrier_Fragments, 0);
+    DkImageView wv = view(words_img);
+    DkImageRect wr{0, 0, 0, 256, 384, 1};
+    DkCopyBuf src{b_data.gpu(S.words), 0, 0};
+    dkCmdBufCopyBufferToImage(S.cmd, &src, &wv, &wr, 0);
+    ovl_upload(S.cmd, S);
+    dkCmdBufBarrier(S.cmd, DkBarrier_Fragments, DkInvalidateFlags_Image);
+
+    // 3. both screens into the swapchain's image
+    u64 t = armGetSystemTick();
+    int slot = dkQueueAcquireImage(queue, swapchain);
+    shown_wait += armGetSystemTick() - t;
+    DkImageView fv = view(fb[out_h == 1080][slot]);
+    const DkImageView* ft[] = {&fv};
+    dkCmdBufBindRenderTargets(S.cmd, ft, 1, nullptr);
+    viewport(S.cmd, out_w, out_h);
+    const DkShader* sh[] = {&s_full.sh, &s_comp.sh};
+    dkCmdBufBindShaders(S.cmd, DkStageFlag_GraphicsMask, sh, 2);
+    struct { float rect[2][4]; float height; int32_t atop; float pad[2]; float cursor[4]; } u{};
+    screen_rects(u.rect);
+    for (auto& rc : u.rect) for (float& v : rc) v *= (float)out_h / kH;
+    u.height = (float)out_h;
+    u.atop = atop ? 1 : 0;
+    bool show_cursor = !menu_on && g_set.stick_pointer && cursor_seen && armTicksToNs(armGetSystemTick() - cursor_seen) < 2000000000ull;
+    u.cursor[0] = cursor_x + 0.5f; u.cursor[1] = cursor_y + 0.5f; u.cursor[2] = show_cursor ? 1.0f : 0.0f;
+    ubo(S.cmd, S, 0x800, &u, sizeof u, DkStage_Fragment);
+    DkResHandle hs[] = {tex(IMG_WORDS), tex(pic)};
+    dkCmdBufBindTextures(S.cmd, DkStage_Fragment, 0, hs, 2);
+    dkCmdBufBindVtxAttribState(S.cmd, nullptr, 0);
+    dkCmdBufBindVtxBufferState(S.cmd, nullptr, 0);
+    dkCmdBufDraw(S.cmd, DkPrimitive_Triangles, 3, 1, 0, 0);
+
+    // 4. the overlay, blended over
+    if (menu_on || g_set.show_fps || g_set.show_load) {
+        const DkShader* so[] = {&s_full.sh, &s_ovl.sh};
+        dkCmdBufBindShaders(S.cmd, DkStageFlag_GraphicsMask, so, 2);
+        float oh[4] = {(float)out_w, (float)out_h, 0, 0};
+        ubo(S.cmd, S, 0xA00, oh, sizeof oh, DkStage_Fragment);
+        DkResHandle ho[] = {tex(IMG_OVL, 1)};
+        dkCmdBufBindTextures(S.cmd, DkStage_Fragment, 0, ho, 1);
+        DkBlendState bs;
+        dkBlendStateDefaults(&bs);
+        dkBlendStateSetOps(&bs, DkBlendOp_Add, DkBlendOp_Add);
+        dkBlendStateSetFactors(&bs, DkBlendFactor_SrcAlpha, DkBlendFactor_InvSrcAlpha, DkBlendFactor_Zero, DkBlendFactor_One);
+        dkCmdBufBindBlendStates(S.cmd, 0, &bs, 1);
+        DkColorState cs;
+        dkColorStateDefaults(&cs);
+        dkColorStateSetBlendEnable(&cs, 0, true);
+        dkCmdBufBindColorState(S.cmd, &cs);
+        dkCmdBufDraw(S.cmd, DkPrimitive_Triangles, 3, 1, 0, 0);
+        dkColorStateDefaults(&cs);
+        dkCmdBufBindColorState(S.cmd, &cs);
+    }
+    submit(S, false);
+    dkQueuePresentImage(queue, swapchain, slot);
+    cur = (cur + 1) % kSlots;
+}
+
+std::string mhz(const char* name, Clock& c) {
+    u32 r = c.rate();
+    return r ? std::string("   ") + name + " " + std::to_string(r / 1000000) + " MHz" : "";
+}
+
+// The menu, until it is left: the game stays paused under it; or (in_game false) the start
+// screen. False: close the game.
+bool run_menu(bool in_game) {
+    menu_on = true;
+    menu_begin(in_game);
+    u64 repeat = 0, told = 0;                        // when a held direction counts again; when the head was made
+    const u64 dirs = HidNpadButton_AnyUp | HidNpadButton_AnyDown | HidNpadButton_AnyLeft | HidNpadButton_AnyRight;
+    bool was_touching = false;
+    int tx = 0, ty = 0;
+    bool keep = true;
+    while (appletMainLoop()) {
+        padUpdate(&pad);
+        MenuInput in{padGetButtonsDown(&pad), false, 0, 0};
+        u64 now = armTicksToNs(armGetSystemTick()) / 1000000;
+        if (in.down & dirs) repeat = now + 400;
+        else if (!(padGetButtons(&pad) & dirs)) repeat = 0;
+        else if (repeat && now >= repeat) { in.down |= padGetButtons(&pad) & dirs; repeat = now + 90; }
+        if (in_game && (!told || now >= told + 500)) {
+            told = now;
+            int k = t_win->scale;
+            menu_status(fps_shown < 0 ? "" : std::to_string(fps_shown) + " FPS",
+                        "3D " + std::to_string(k) + "x (" + std::to_string(256 * k) + "x" + std::to_string(192 * k) + ")" +
+                        mhz("CPU", clk_cpu) + mhz("GPU", clk_gpu));
+        }
+        HidTouchScreenState ts = {};
+        bool touching = hidGetTouchScreenStates(&ts, 1) && ts.count > 0;
+        if (touching) { tx = (int)ts.touches[0].x; ty = (int)ts.touches[0].y; }
+        if (was_touching && !touching) { in.tap = true; in.tx = tx; in.ty = ty; }
+        was_touching = touching;
+        MenuResult r = menu_step(in);
+        if (r == MenuResult::CloseGame) { keep = false; break; }
+        if (r == MenuResult::Leave) break;
+        apply_settings();
+        if (menu_dirty()) menu_draw(canvas);
+        draw_frame();
+    }
+    if (!appletMainLoop()) keep = false;
+    if (!in_game && keep) {                          // the game loads under this picture
+        menu_loading(canvas);
+        draw_frame();
+        dkQueueWaitIdle(queue);
+        for (Slot& S : slots) S.busy = false;
+    }
+    menu_on = false;
+    canvas.clear(0, 0, Canvas::W, Canvas::H);
+    fps_draw();
+    gpu_wait = shown_wait = emu_time = draw_time = 0;
+    g_2d_wait_ns = 0;
+    mask_keys = true;
+    fps_count = 0;
+    fps_since = armGetSystemTick();
+    return keep;
+}
+
+}  // namespace
+
+bool display_open(bool vis) {
+    (void)vis;                                       // the console always has a screen
+    DkDeviceMaker dm;
+    dkDeviceMakerDefaults(&dm);
+    dm.flags = DkDeviceFlags_DepthMinusOneToOne | DkDeviceFlags_OriginLowerLeft;   // OpenGL's conventions
+    dev = dkDeviceCreate(&dm);
+    DkQueueMaker qm;
+    dkQueueMakerDefaults(&qm, dev);
+    qm.flags = DkQueueFlags_Graphics;
+    queue = dkQueueCreate(&qm);
+
+    b_code.create(dev, 256 * 1024, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_Code);
+    b_img.create(dev, 72u << 20, DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image);
+    b_data.create(dev, kSlots * (kVtxBytes + kTexBytes + kPalBytes + kWordBytes + kUboBytes + kCmdBytes + kW * kH * 4) + 0x20000,
+                  DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached);
+    b_read.create(dev, 256 * 192 * 4, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached);
+    read_off = b_read.take(256 * 192 * 4, 0x100);
+
+    if (!load_shader(s_full, "romfs:/shaders/full_vsh.dksh") || !load_shader(s_render_v, "romfs:/shaders/render_vsh.dksh") ||
+        !load_shader(s_render_f, "romfs:/shaders/render_fsh.dksh") || !load_shader(s_render_w, "romfs:/shaders/render_w_fsh.dksh") ||
+        !load_shader(s_fog, "romfs:/shaders/fog_fsh.dksh") ||
+        !load_shader(s_comp, "romfs:/shaders/comp_fsh.dksh") || !load_shader(s_ovl, "romfs:/shaders/ovl_fsh.dksh")) {
+        nds_note("display: the shaders do not load");
+        return false;
+    }
+
+    desc_img_off = b_data.take(IMG_COUNT * sizeof(DkImageDescriptor), DK_IMAGE_DESCRIPTOR_ALIGNMENT);
+    desc_smp_off = b_data.take(2 * sizeof(DkSamplerDescriptor), DK_SAMPLER_DESCRIPTOR_ALIGNMENT);
+    DkSampler smp;
+    dkSamplerDefaults(&smp);
+    smp.minFilter = smp.magFilter = DkFilter_Nearest;
+    smp.wrapMode[0] = smp.wrapMode[1] = smp.wrapMode[2] = DkWrapMode_ClampToEdge;
+    auto* smps = (DkSamplerDescriptor*)b_data.cpu(desc_smp_off);
+    dkSamplerDescriptorInitialize(&smps[0], &smp);
+    smp.minFilter = smp.magFilter = DkFilter_Linear;
+    dkSamplerDescriptorInitialize(&smps[1], &smp);
+
+    image(words_img, DkImageFormat_RG32_Uint, 256, 384, 0);
+    describe(IMG_WORDS, words_img);
+    clocks_start();
+    make_target(t_one, 1, IMG_ONE_COL);
+    image(ovl_img, DkImageFormat_RGBA8_Unorm, kW, kH, 0);
+    describe(IMG_OVL, ovl_img);
+    canvas.px = new uint32_t[(size_t)kW * kH]();
+    canvas.touch(0, 0, kW, kH);                     // all clear on the GPU too
+    if (!font_open()) nds_note("display: the console's font does not load: the menu has no text");
+
+    uint32_t fbflags = DkImageFlags_UsageRender | DkImageFlags_UsagePresent | DkImageFlags_HwCompression;
+    for (int tv = 0; tv < 2; ++tv)
+        for (DkImage& f : fb[tv]) image(f, DkImageFormat_RGBA8_Unorm, tv ? 1920 : 1280, tv ? 1080 : 720, fbflags);
+    apply_settings();                               // the 3D's target at the chosen scale, the swapchain, the clocks
+    desc_dirty = false;                             // described before the first bind below
+
+    for (Slot& S : slots) {
+        S.vtx = b_data.take(kVtxBytes, 0x100);
+        S.tex = b_data.take(kTexBytes, 0x100);
+        S.pal = b_data.take(kPalBytes, 0x100);
+        S.words = b_data.take(kWordBytes, 0x100);
+        S.ovl = b_data.take(kW * kH * 4, 0x100);
+        S.ubo = b_data.take(kUboBytes + kCmdBytes, DK_UNIFORM_BUF_ALIGNMENT);   // the command memory follows the uniforms
+        DkCmdBufMaker cm;
+        dkCmdBufMakerDefaults(&cm, dev);
+        S.cmd = dkCmdBufCreate(&cm);
+    }
+
+    // the descriptor sets, bound once
+    Slot& S = slots[0];
+    dkCmdBufAddMemory(S.cmd, b_data.mem, S.ubo + kUboBytes, kCmdBytes);
+    dkCmdBufBindImageDescriptorSet(S.cmd, b_data.gpu(desc_img_off), IMG_COUNT);
+    dkCmdBufBindSamplerDescriptorSet(S.cmd, b_data.gpu(desc_smp_off), 2);
+    dkCmdBufBarrier(S.cmd, DkBarrier_None, DkInvalidateFlags_Descriptors);
+    dkQueueSubmitCommands(queue, dkCmdBufFinishList(S.cmd));
+    dkQueueWaitIdle(queue);
+    dkCmdBufClear(S.cmd);
+
+    padConfigureInput(1, HidNpadStyleSet_NpadStandard);
+    padInitializeDefault(&pad);
+    hidInitializeTouchScreen();
+    nds_note("display: deko3d, %ux%u, layout %s, 3D at %dx; + and - open the menu", out_w, out_h, kLayoutNames[g_set.layout], t_win->scale);
+    return true;
+}
+
+// The start screen. False: back to the Homebrew Menu.
+bool display_start_screen() { return run_menu(false); }
+
+void display_game_time(uint64_t ticks) { emu_time += ticks; }
+
+bool display_frame() {
+    if (!appletMainLoop()) return false;
+    if (g_cfg.input.empty() && read_input() == In::Menu && !run_menu(true)) return false;
+    apply_settings();
+
+    ++fps_count;                                      // the game's frames in the last second
+    u64 now = armGetSystemTick();
+    if (!fps_since) fps_since = now;
+    if (armTicksToNs(now - fps_since) >= 1000000000ull) {
+        fps_shown = fps_count;
+        fps_count = 0;
+        fps_since = now;
+        watch_speed();
+        load_tell();
+        gpu_wait = 0;
+        clocks_apply();
+        if (g_set.show_fps || g_set.show_load) fps_draw();
+    }
+    u64 t = armGetSystemTick();
+    draw_frame();
+    draw_time += armGetSystemTick() - t;
+    return true;
+}
+
+bool display_read3d(uint32_t* out) {
+    if (!dev) return false;
+    read3d(out);
+    return true;
+}
+
+void display_shot(const std::string& path) {
+    std::vector<uint32_t> p3(256 * 192);
+    read3d(p3.data());
+    std::vector<uint8_t> rgb(256 * 384 * 3);
+    bool a_top = gpu2d_top_is_a();
+    for (int s = 0; s < 2; ++s) {
+        int e = (s == 0) == a_top ? 0 : 1;
+        for (int y = 0; y < 192; ++y)
+            for (int x = 0; x < 256; ++x) {
+                uint32_t c = gpu2d_compose(g_2d.px[e][y][x], e == 0 ? p3[y * 256 + x] : 0);
+                uint8_t* p = &rgb[((size_t)(s * 192 + y) * 256 + x) * 3];
+                p[0] = (uint8_t)(c >> 16); p[1] = (uint8_t)(c >> 8); p[2] = (uint8_t)c;
+            }
+    }
+    write_png(path, 256, 384, rgb.data());
+}
+
+// Everything the GPU holds, given back before the game leaves: a homebrew that
+// leaves with its swapchain and device still open takes the console down.
+void display_close() {
+    gpu2d_threads(0);                                // no thread may outlive the program
+    if (!dev) return;
+    dkQueueWaitIdle(queue);
+    if (swapchain) dkSwapchainDestroy(swapchain);
+    swapchain = nullptr;
+    for (Slot& S : slots) if (S.cmd) dkCmdBufDestroy(S.cmd);
+    dkQueueDestroy(queue);
+    for (Block* b : {&b_data, &b_img, &b_code, &b_read, &t_view.mem, &t_one.mem})
+        if (b->mem) dkMemBlockDestroy(b->mem), b->mem = nullptr;
+    dkDeviceDestroy(dev);
+    dev = nullptr;
+    clocks_stop();
+}

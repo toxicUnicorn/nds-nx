@@ -1,0 +1,652 @@
+//! The C++ backend: a function's `Body` as a C++ function against ndskit/runtime/arm.h. The compiler does the
+//! rest (registers, scheduling); every statement of more than one instruction is a block of its own, so that no
+//! `goto` crosses an initialisation.
+use crate::arm::{Mode, Op, Shift, AL};
+use crate::ir::*;
+
+pub struct Cpp<'a> {
+    /// The namespace of the program's module, for an overlay's calls into it.
+    pub program: &'a str,
+}
+
+/// Emits `$fmt` at the end of a String.
+macro_rules! put {
+    ($o:expr, $($arg:tt)*) => {{
+        use std::fmt::Write;
+        let _ = write!($o, $($arg)*);
+    }};
+}
+
+const COND: [&str; 16] = [
+    "c.z", "!c.z", "c.c", "!c.c", "c.n", "!c.n", "c.v", "!c.v", "c.c && !c.z", "!c.c || c.z", "c.n == c.v", "c.n != c.v",
+    "!c.z && c.n == c.v", "c.z || c.n != c.v", "true", "true",
+];
+
+pub fn name(key: u32) -> String {
+    format!("{}_{:08X}", if key & 1 != 0 { 't' } else { 'f' }, key & !1)
+}
+
+fn hex(v: u32) -> String {
+    if v > 0xFFFF { format!("0x{v:08X}u") } else { format!("0x{v:X}u") }
+}
+
+fn reg(r: u8) -> String {
+    format!("c.r[{r}]")
+}
+
+fn val(v: Val) -> String {
+    match v {
+        Val::Reg(r) => reg(r),
+        Val::Const(k) => hex(k),
+    }
+}
+
+fn wrapped(e: String) -> String {
+    if e.contains(' ') { format!("({e})") } else { e }
+}
+
+fn shift_name(s: Shift) -> &'static str {
+    match s {
+        Shift::Lsl => "lsl",
+        Shift::Lsr => "lsr",
+        Shift::Asr => "asr",
+        _ => "ror",
+    }
+}
+
+/// An operand without its carry.
+fn operand(o: Operand) -> String {
+    match o {
+        Operand::Const { value, .. } => hex(value),
+        Operand::ByReg { value, shift, by } => format!("arm_{}({}, ({} & 0xFFu))", shift_name(shift), val(value), reg(by)),
+        Operand::Shifted { value, shift, by } => {
+            let m = val(value);
+            match shift {
+                Shift::None => m,
+                Shift::Lsl => format!("({m} << {by})"),
+                Shift::Lsr if by < 32 => format!("({m} >> {by})"),
+                Shift::Lsr => "0u".into(),
+                Shift::Asr => format!("(uint32_t)((int32_t){m} >> {})", by.min(31)),
+                Shift::Ror => format!("arm_ror({m}, {by})"),
+                Shift::Rrx => format!("(c.c << 31 | {m} >> 1)"),
+            }
+        }
+    }
+}
+
+/// The shifter's carry out of an immediate shift or a rotated constant.
+fn carry(o: Operand) -> String {
+    match o {
+        Operand::Const { carry, .. } => ((carry == Some(true)) as u8).to_string(),
+        Operand::Shifted { value, shift, by } => {
+            let m = val(value);
+            match shift {
+                Shift::Lsl => format!("({m} >> {} & 1u)", 32 - by),
+                Shift::Lsr | Shift::Asr if by == 32 => format!("({m} >> 31)"),
+                Shift::Lsr | Shift::Asr | Shift::Ror => format!("({m} >> {} & 1u)", by - 1),
+                _ => format!("({m} & 1u)"),
+            }
+        }
+        Operand::ByReg { .. } => "sc".into(),
+    }
+}
+
+/// (statements before, the address, statements that leave the base moved)
+fn addr(a: Addr) -> (String, String, String) {
+    let base = val(a.base);
+    let offset = a.offset.map(|(add, o)| format!("{} {}", if add { '+' } else { '-' }, operand(o)));
+    let moved = |from: &str| offset.as_ref().map_or(from.to_string(), |o| format!("{from} {o}"));
+    let Some(back) = a.back else {
+        return (String::new(), if a.pre { moved(&base) } else { base }, String::new());
+    };
+    if a.pre {
+        return (format!("const uint32_t a = {}; ", moved(&base)), "a".into(), format!("{} = a; ", reg(back)));
+    }
+    (format!("const uint32_t a = {base}; "), "a".into(), format!("{} = {}; ", reg(back), moved("a")))
+}
+
+/// The same with the address in `a` in any case.
+fn addr_named(at: Addr) -> (String, String) {
+    let (pre, a, back) = addr(at);
+    (if pre.is_empty() { format!("const uint32_t a = {a}; ") } else { pre }, back)
+}
+
+/// (statements before, `a` the first word's address; the base moved)
+fn block(b: Block) -> (String, String) {
+    let n = 4 * b.list.count_ones();
+    let first = match b.mode {
+        Mode::Ia => String::new(),
+        Mode::Ib => " + 4".into(),
+        Mode::Da if n == 4 => String::new(),
+        Mode::Da => format!(" - {}", n - 4),
+        Mode::Db => format!(" - {n}"),
+    };
+    let sign = if matches!(b.mode, Mode::Ia | Mode::Ib) { '+' } else { '-' };
+    (format!("const uint32_t b0 = {}; const uint32_t a = (b0{first}) & ~3u; ", reg(b.base)), format!("b0 {sign} {n}"))
+}
+
+/// The k-th word of a block.
+fn word(k: usize) -> String {
+    if k == 0 { "a".into() } else { format!("a + {}", 4 * k) }
+}
+
+fn listed(list: u16) -> impl Iterator<Item = u8> {
+    (0..16).filter(move |r| list >> r & 1 != 0)
+}
+
+fn half(h: Half) -> String {
+    if h.top { format!("(int32_t)(int16_t)({} >> 16)", reg(h.reg)) } else { format!("(int32_t)(int16_t){}", reg(h.reg)) }
+}
+
+fn logic(op: Logic, a: &str, b: &str) -> String {
+    match op {
+        Logic::And => format!("{a} & {b}"),
+        Logic::Eor => format!("{a} ^ {b}"),
+        Logic::Orr => format!("{a} | {b}"),
+        Logic::Bic => format!("{a} & ~{b}"),
+        Logic::Mov => b.into(),
+        Logic::Mvn => format!("~{b}"),
+    }
+}
+
+fn do_logic(o: &mut String, op: Logic, rd: Option<u8>, a: Option<Val>, b: Operand, flags: u8) {
+    let unary = matches!(op, Logic::Mov | Logic::Mvn);
+    if let (0, Some(rd)) = (flags, rd) {
+        let b = operand(b);
+        let b = if op == Logic::Mov { b } else { format!("({b})") };
+        put!(o, "{} = {};", reg(rd), logic(op, &a.map(val).unwrap_or_default(), &b));
+        return;
+    }
+    let by_reg = matches!(b, Operand::ByReg { .. });
+    let with_carry = flags & C != 0;
+    o.push_str("{ ");
+    if with_carry && by_reg {
+        o.push_str("uint32_t sc = c.c; ");
+    }
+    if let (Some(a), false) = (a, unary) {
+        put!(o, "const uint32_t a = {}; ", val(a));
+    }
+    match b {
+        Operand::ByReg { value, shift, by } if with_carry => {
+            put!(o, "const uint32_t b = arm_{}_c({}, ({} & 0xFFu), sc); ", shift_name(shift), val(value), reg(by));
+        }
+        _ => put!(o, "const uint32_t b = {}; ", operand(b)),
+    }
+    if with_carry && !by_reg {
+        put!(o, "const uint32_t cf = {}; ", carry(b));
+    }
+    put!(o, "const uint32_t r = {}; ", logic(op, "a", "b"));
+    if let Some(rd) = rd {
+        put!(o, "{} = r; ", reg(rd));
+    }
+    let c = if by_reg { "c.c = sc;" } else { "c.c = cf;" };
+    let parts = [(N, "c.n = r >> 31;"), (Z, "c.z = r == 0;"), (C, c)];
+    o.push_str(&parts.iter().filter(|p| flags & p.0 != 0).map(|p| p.1).collect::<Vec<_>>().join(" "));
+    o.push_str(" }");
+}
+
+fn do_arith(o: &mut String, op: Arith, rd: Option<u8>, a: Operand, b: Operand, flags: u8) {
+    let (a, b) = (operand(a), operand(b));
+    let add = matches!(op, Arith::Add | Arith::Adc);
+    let with_carry = matches!(op, Arith::Adc | Arith::Sbc);
+    let sign = if add { '+' } else { '-' };
+    if let (0, Some(rd)) = (flags, rd) {
+        let c = match op {
+            Arith::Adc => " + c.c",
+            Arith::Sbc => " - !c.c",
+            _ => "",
+        };
+        put!(o, "{} = {a} {sign} {}{c};", reg(rd), wrapped(b));
+        return;
+    }
+    put!(o, "{{ const uint32_t a = {a}, b = {b}; ");
+    match op {
+        Arith::Adc => o.push_str("const uint64_t s = (uint64_t)a + b + c.c; const uint32_t r = (uint32_t)s; "),
+        Arith::Sbc => o.push_str("const uint64_t s = (uint64_t)a + (uint32_t)~b + c.c; const uint32_t r = (uint32_t)s; "),
+        _ => put!(o, "const uint32_t r = a {sign} b; "),
+    }
+    if let Some(rd) = rd {
+        put!(o, "{} = r; ", reg(rd));
+    }
+    let c = match op {
+        _ if with_carry => "c.c = (uint32_t)(s >> 32);",
+        Arith::Add => "c.c = r < a;",
+        _ => "c.c = a >= b;",
+    };
+    let v = if add { "c.v = (~(a ^ b) & (a ^ r)) >> 31;" } else { "c.v = ((a ^ b) & (a ^ r)) >> 31;" };
+    let parts = [(N, "c.n = r >> 31;"), (Z, "c.z = r == 0;"), (C, c), (V, v)];
+    o.push_str(&parts.iter().filter(|p| flags & p.0 != 0).map(|p| p.1).collect::<Vec<_>>().join(" "));
+    o.push_str(" }");
+}
+
+impl Cpp<'_> {
+    fn function(&self, t: Target) -> Option<String> {
+        match t {
+            Target::Own(k) => Some(name(k)),
+            Target::Program(k) => Some(format!("{}::{}", self.program, name(k))),
+            Target::Unknown(_) => None,
+        }
+    }
+
+    /// After a jump: control that comes back to one of the function's own lr addresses goes on there.
+    fn back(&self, b: &Body) -> String {
+        if b.own_returns.is_empty() {
+            return "return;".into();
+        }
+        format!("switch (c.pc) {{ {} }} return;", self.cases(b, &b.own_returns))
+    }
+
+    fn cases(&self, b: &Body, to: &[u32]) -> String {
+        let one = |&t: &u32| format!("case {}: goto L_{t:08X};", hex(t | b.thumb as u32));
+        to.iter().map(one).collect::<Vec<_>>().join(" ")
+    }
+
+    fn leave(&self, b: &Body, to: Target) -> String {
+        match (self.function(to), to) {
+            (Some(f), _) => format!("{f}(c); {}", self.back(b)),
+            (None, Target::Own(k) | Target::Program(k) | Target::Unknown(k)) => format!("arm_jump(c, {}); {}", hex(k), self.back(b)),
+        }
+    }
+
+    fn goto(&self, b: &Body, to: u32, poll: bool) -> String {
+        if poll {
+            return format!("ARM_LOOP(c, {}, {}); goto L_{to:08X};", b.index, hex(to | b.thumb as u32));
+        }
+        format!("goto L_{to:08X};")
+    }
+
+    /// A call and the check of its return, in a function a loaded context may come back to: by an ArmUnwind thrown, or,
+    /// nearly always, through this very call, seen here without a throw.
+    fn call(&self, b: &Body, call: &str, back: u32) -> String {
+        let ret = format!("ARM_RET(c, {}, {});", hex(back), b.index);
+        if b.landings.is_empty() {
+            return format!("{call} {ret}");
+        }
+        let bit = b.thumb as u32;
+        // (a landing past the function's end, where it goes on in another: left for there)
+        let own = |t: u32| b.steps.iter().any(|s| s.pc == t && s.label);
+        let to = |what: &str, t: u32| {
+            if own(t) { format!("if ({what}) goto L_{t:08X}; ") } else { format!("if ({what}) {{ arm_jump(c, {}); {} }} ", hex(t | bit), self.back(b)) }
+        };
+        let others = b.landings.iter().filter(|&&t| t | bit != back);
+        let here: String = others.map(|&t| to(&format!("ARM_UNLIKELY(c.pc == {})", hex(t | bit)), t)).collect();
+        let thrown: String = b.landings.iter().map(|&t| to(&format!("u.pc == {}", hex(t | bit)), t)).collect();
+        let list: Vec<String> = b.landings.iter().map(|&t| hex(t | bit)).collect();
+        format!(
+            "try {{ static const uint32_t land_[] = {{{}}}; ArmLanding held_(c, land_, {}); {call} {here}{ret} }} catch (const ArmUnwind& u) {{ {thrown}throw; }}",
+            list.join(", "),
+            list.len()
+        )
+    }
+
+    /// (statements before, the value) of a write to pc.
+    fn pc_value(&self, v: &PcValue, fast: bool) -> (String, String) {
+        match v {
+            PcValue::Val(v) => (String::new(), val(*v)),
+            PcValue::Alu { op, a, b } => {
+                let raw = operand(*b);
+                let b = format!("({raw})");
+                let a = a.map(val).unwrap_or_default();
+                let e = match op {
+                    Op::And => format!("{a} & {b}"),
+                    Op::Eor => format!("{a} ^ {b}"),
+                    Op::Orr => format!("{a} | {b}"),
+                    Op::Bic => format!("{a} & ~{b}"),
+                    Op::Mov => raw,
+                    Op::Mvn => format!("~{b}"),
+                    Op::Add => format!("{a} + {b}"),
+                    Op::Sub => format!("{a} - {b}"),
+                    Op::Adc => format!("{a} + {b} + c.c"),
+                    Op::Sbc => format!("{a} - {b} - !c.c"),
+                    Op::Rsb => format!("{raw} - ({a})"),
+                    _ => format!("{raw} - ({a}) - !c.c"),
+                };
+                (String::new(), format!("(uint32_t)({e})"))
+            }
+            PcValue::Load(at) => {
+                let (pre, a, back) = addr(*at);
+                (format!("{pre}{back}const uint32_t v = ldr32({a}); "), "v".into())
+            }
+            PcValue::Block(b) => {
+                let (mut o, moved) = block(*b);
+                let n = b.list.count_ones() as usize - 1;
+                if n == 0 || !fast {
+                    for (k, r) in listed(b.list & 0x7FFF).enumerate() {
+                        put!(o, "{} = ld32({}); ", reg(r), word(k));
+                    }
+                    put!(o, "const uint32_t v = ld32({}); ", word(n));
+                } else {
+                    put!(o, "uint32_t w_[{}]; ldm(a, w_, {}); ", n + 1, n + 1);
+                    for (k, r) in listed(b.list & 0x7FFF).enumerate() {
+                        put!(o, "{} = w_[{k}]; ", reg(r));
+                    }
+                    put!(o, "const uint32_t v = w_[{n}]; ");
+                }
+                if b.writeback {
+                    put!(o, "{} = {moved}; ", reg(b.base));
+                }
+                (o, "v".into())
+            }
+        }
+    }
+
+    fn pc(&self, o: &mut String, b: &Body, value: &PcValue, interwork: bool, then: &Then) {
+        let (pre, v) = self.pc_value(value, b.blocks);
+        let key = if interwork {
+            format!("arm_iw({v})")
+        } else if b.thumb {
+            format!("({v} & ~1u) | 1u")
+        } else {
+            format!("{v} & ~3u")
+        };
+        put!(o, "{{ {pre}");
+        match then {
+            Then::Exception => put!(o, "arm_exception_return(c, {v}); return; }}"),
+            Then::Return if b.own_returns.is_empty() => put!(o, "c.pc = {key}; return; }}"),
+            Then::Return => {
+                put!(o, "const uint32_t x = {key}; switch (x) {{ {} }} c.pc = x; return; }}", self.cases(b, &b.own_returns));
+            }
+            Then::Switch { cases, poll } => {
+                let poll = if *poll { "ARM_POLL(c); " } else { "" };
+                put!(o, "const uint32_t x = {key}; {poll}switch (x) {{ {} default: arm_jump(c, x); {} }} }}", self.cases(b, cases), self.back(b));
+            }
+            Then::Goto { to, poll } => put!(o, "{} }}", self.goto(b, *to, *poll)),
+            Then::Jump(t) => match t.and_then(|t| self.function(t).zip(Some(t))) {
+                Some((f, Target::Own(k) | Target::Program(k) | Target::Unknown(k))) => {
+                    put!(o, "const uint32_t x = {key}; if (x == {}) {f}(c); else arm_jump(c, x); {} }}", hex(k), self.back(b));
+                }
+                None => put!(o, "arm_jump(c, {key}); {} }}", self.back(b)),
+            },
+            Then::Call { lr, expect, back, by_hand, fresh, after } => {
+                let mut call = match expect.and_then(|t| self.function(t).zip(Some(t))) {
+                    _ if *fresh => "arm_interpret(c, x);".to_string(),
+                    Some((f, Target::Own(k) | Target::Program(k) | Target::Unknown(k))) => {
+                        format!("if (x == {}) {f}(c); else arm_call(c, x);", hex(k))
+                    }
+                    None => "arm_call(c, x);".to_string(),
+                };
+                if *by_hand {
+                    call.push_str(" ARM_LEFT(c);");
+                }
+                let lr = if *lr { format!("{} = {}; ", reg(14), hex(*back)) } else { String::new() };
+                put!(o, "const uint32_t x = {key}; {lr}ARM_POLL(c); {}", self.call(b, &call, *back));
+                match after {
+                    After::Next => {}
+                    After::Goto(to) => put!(o, " goto L_{to:08X};"),
+                    After::Leave(t) => put!(o, " {}", self.leave(b, *t)),
+                }
+                o.push_str(" }");
+            }
+        }
+    }
+
+    fn act(&self, o: &mut String, b: &Body, s: &Step) {
+        let fast = b.blocks;
+        let lr_first = |o: &mut String, lr: &Option<u32>| {
+            if let Some(v) = lr {
+                put!(o, "{} = {}; ", reg(14), hex(*v));
+            }
+        };
+        match &s.act {
+            Act::Nothing => o.push(';'),
+            Act::Set { rd, value } => put!(o, "{} = {};", reg(*rd), hex(*value)),
+            Act::Logic { op, rd, a, b, flags } => do_logic(o, *op, *rd, *a, *b, *flags),
+            Act::Arith { op, rd, a, b, flags } => do_arith(o, *op, *rd, *a, *b, *flags),
+            Act::Mul { rd, m, s, add, flags } => {
+                let add = add.map_or(String::new(), |r| format!(" + {}", reg(r)));
+                let e = format!("{} * {}{add}", reg(*m), reg(*s));
+                if *flags == 0 {
+                    put!(o, "{} = {e};", reg(*rd));
+                } else {
+                    put!(o, "{{ const uint32_t r = {e}; {} = r; ", reg(*rd));
+                    o.push_str(if flags & N != 0 { "c.n = r >> 31; " } else { "" });
+                    o.push_str(if flags & Z != 0 { "c.z = r == 0; " } else { "" });
+                    o.push('}');
+                }
+            }
+            Act::MulLong { signed, add, lo, hi, m, s, flags } => {
+                let (m, s, lo, hi) = (reg(*m), reg(*s), reg(*lo), reg(*hi));
+                let mut e = if *signed {
+                    format!("(uint64_t)((int64_t)(int32_t){m} * (int32_t){s})")
+                } else {
+                    format!("(uint64_t){m} * {s}")
+                };
+                if *add {
+                    put!(e, " + ((uint64_t){hi} << 32 | {lo})");
+                }
+                put!(o, "{{ const uint64_t p = {e}; {lo} = (uint32_t)p; {hi} = (uint32_t)(p >> 32); ");
+                o.push_str(if flags & N != 0 { "c.n = (uint32_t)(p >> 63); " } else { "" });
+                o.push_str(if flags & Z != 0 { "c.z = p == 0; " } else { "" });
+                o.push('}');
+            }
+            Act::MulHalvesLong { lo, hi, m, s } => {
+                let (lo, hi) = (reg(*lo), reg(*hi));
+                put!(o, "{{ const int64_t p = (int64_t){} * {}; ", half(*m), half(*s));
+                put!(o, "const uint64_t s = ((uint64_t){hi} << 32 | {lo}) + (uint64_t)p; ");
+                put!(o, "{lo} = (uint32_t)s; {hi} = (uint32_t)(s >> 32); }}");
+            }
+            Act::MulHalves { rd, m, s, add } => self.add_saturating(o, *rd, format!("({} * {})", half(*m), half(*s)), *add),
+            Act::MulWordHalf { rd, m, s, add } => {
+                self.add_saturating(o, *rd, format!("(int32_t)(((int64_t)(int32_t){} * {}) >> 16)", reg(*m), half(*s)), *add);
+            }
+            Act::Saturating { op, rd, m, n } => put!(o, "{} = arm_{}(c, {}, {});", reg(*rd), op.name(), reg(*m), reg(*n)),
+            Act::Clz { rd, m } => put!(o, "{} = {m} ? (uint32_t)__builtin_clz({m}) : 32u;", reg(*rd), m = reg(*m)),
+            Act::Load { rd, width, at } => {
+                let (pre, a, back) = addr(*at);
+                let v = match width {
+                    Width::Word => format!("ldr32({a})"),
+                    Width::Half => format!("ldrh({a})"),
+                    Width::Byte => format!("ld8({a})"),
+                    Width::SignedHalf => format!("ldrsh({a})"),
+                    Width::SignedByte => format!("(uint32_t)(int8_t)ld8({a})"),
+                };
+                if pre.is_empty() {
+                    put!(o, "{} = {v};", reg(*rd));
+                } else {
+                    put!(o, "{{ {pre}{back}{} = {v}; }}", reg(*rd));
+                }
+            }
+            Act::LoadPair { rd, at } => {
+                let (pre, back) = addr_named(*at);
+                put!(o, "{{ {pre}{back}{} = ld32(a & ~3u); {} = ld32((a & ~3u) + 4); }}", reg(*rd), reg(rd + 1));
+            }
+            Act::Store { value, width, at } => {
+                let (pre, a, back) = addr(*at);
+                let store = match width {
+                    Width::Word => format!("st32({} & ~3u, v)", wrapped(a)),
+                    Width::Half | Width::SignedHalf => format!("st16({} & ~1u, v)", wrapped(a)),
+                    _ => format!("st8({}, v)", wrapped(a)),
+                };
+                put!(o, "{{ {pre}const uint32_t v = {}; {store}; {back}}}", val(*value));
+            }
+            Act::StorePair { values, at } => {
+                let (pre, back) = addr_named(*at);
+                put!(o, "{{ {pre}const uint32_t v0 = {}, v1 = {}; ", val(values[0]), val(values[1]));
+                put!(o, "st32(a & ~3u, v0); st32((a & ~3u) + 4, v1); {back}}}");
+            }
+            Act::Swap { byte: true, rd, m, at } => {
+                put!(o, "{{ const uint32_t a = {}, v = ld8(a); st8(a, {}); {} = v; }}", reg(*at), reg(*m), reg(*rd));
+            }
+            Act::Swap { rd, m, at, .. } => {
+                put!(o, "{{ const uint32_t a = {}, v = ldr32(a); st32(a & ~3u, {}); {} = v; }}", reg(*at), reg(*m), reg(*rd));
+            }
+            Act::LoadBlock { user, block: b } => {
+                let (pre, moved) = block(*b);
+                put!(o, "{{ {pre}");
+                let n = b.list.count_ones();
+                if fast && !*user && n > 1 {
+                    // (all at once where it can)
+                    put!(o, "uint32_t w_[{n}]; ldm(a, w_, {n}); ");
+                    for (k, r) in listed(b.list).enumerate() {
+                        put!(o, "{} = w_[{k}]; ", reg(r));
+                    }
+                }
+                for (k, r) in listed(b.list).enumerate().filter(|_| !fast || *user || n == 1) {
+                    if *user {
+                        put!(o, "arm_set_user_reg(c, {r}, ld32({})); ", word(k));
+                    } else {
+                        put!(o, "{} = ld32({}); ", reg(r), word(k));
+                    }
+                }
+                if b.writeback {
+                    put!(o, "{} = {moved}; ", reg(b.base));
+                }
+                o.push('}');
+            }
+            Act::StoreBlock { values, block: b } => {
+                let (pre, moved) = block(*b);
+                put!(o, "{{ {pre}");
+                let text: Vec<String> = values
+                    .iter()
+                    .map(|v| match v {
+                        Stored::Reg(r) => reg(*r),
+                        Stored::User(r) => format!("arm_user_reg(c, {r})"),
+                        Stored::Const(v) => hex(*v),
+                        Stored::Moved => format!("({moved})"),
+                    })
+                    .collect();
+                if fast && text.len() > 1 && !values.iter().any(|v| matches!(v, Stored::User(_))) {
+                    put!(o, "const uint32_t w_[{}] = {{{}}}; stm(a, w_, {}); ", text.len(), text.join(", "), text.len());
+                } else {
+                    for (k, v) in text.iter().enumerate() {
+                        put!(o, "st32({}, {v}); ", word(k));
+                    }
+                }
+                if b.writeback {
+                    put!(o, "{} = {moved}; ", reg(b.base));
+                }
+                o.push('}');
+            }
+            Act::ReadPsr { rd, spsr } => put!(o, "{} = arm_get_{}(c);", reg(*rd), if *spsr { "spsr" } else { "cpsr" }),
+            Act::WritePsr { value, spsr, mask } => {
+                put!(o, "arm_set_{}(c, {}, {mask});", if *spsr { "spsr" } else { "cpsr" }, val(*value));
+                if !spsr && mask & 1 != 0 {
+                    o.push_str(" ARM_POLL(c);"); // it may let interrupts in
+                }
+            }
+            Act::ReadCp15 { rd, at: [op1, n, m, op2] } => {
+                let read = format!("arm_cp15_read(c, {op1}, {n}, {m}, {op2})");
+                match rd {
+                    Some(rd) => put!(o, "{} = {read};", reg(*rd)),
+                    None => put!(o, "arm_set_nzcv(c, {read});"),
+                }
+            }
+            Act::WriteCp15 { value, at: [op1, n, m, op2], still } => {
+                put!(o, "arm_cp15_write(c, {op1}, {n}, {m}, {op2}, {});", val(*value));
+                if let Some(a) = still {
+                    put!(o, " ARM_STILL(c, {}, {});", b.index, hex(*a));
+                }
+            }
+            Act::Swi { number, back } => put!(o, "arm_swi(c, {number}, {});", hex(*back)),
+            Act::Undefined => put!(o, "arm_undefined(c, {});", hex(s.pc | b.thumb as u32)),
+            Act::Goto { lr, to, poll } => {
+                lr_first(o, lr);
+                o.push_str(&self.goto(b, *to, *poll));
+            }
+            Act::Leave { lr, to } => {
+                lr_first(o, lr);
+                o.push_str(&self.leave(b, *to));
+            }
+            Act::Call { to, back, saves } => {
+                let call = match (self.function(*to), to) {
+                    (Some(f), _) => format!("{f}(c);"),
+                    (None, Target::Own(k) | Target::Program(k) | Target::Unknown(k)) => format!("arm_call(c, {});", hex(*k)),
+                };
+                put!(o, "{} = {}; ARM_POLL(c); {}", reg(14), hex(*back), self.call(b, &call, *back));
+                o.push_str(if *saves { " arm_context_saved(c);" } else { "" });
+            }
+            Act::Pc { value, interwork, then } => self.pc(o, b, value, *interwork, then),
+        }
+    }
+
+    /// rd = p, or p + a register with Q set when that overflows.
+    fn add_saturating(&self, o: &mut String, rd: u8, p: String, add: Option<u8>) {
+        match add {
+            None => put!(o, "{} = (uint32_t){p};", reg(rd)),
+            Some(n) => {
+                put!(o, "{{ const int64_t s = (int64_t){p} + (int32_t){}; if (s != (int32_t)s) c.q = 1; {} = (uint32_t)s; }}", reg(n), reg(rd));
+            }
+        }
+    }
+
+    /// The whole function.
+    pub fn emit(&self, o: &mut String, b: &Body) {
+        let key = b.entry | b.thumb as u32;
+        put!(o, "void {}(ArmContext& c) {{\n    ARM_ENTER(c, {});\n    ARM_GUARD(c, {});\n", name(key), hex(key), b.index);
+        if b.steps[0].pc != b.entry {
+            put!(o, "    goto L_{:08X};\n", b.entry);
+        }
+        let mut act = String::new();
+        for s in &b.steps {
+            if s.label {
+                put!(o, "L_{:08X}:\n", s.pc);
+            }
+            if s.check {
+                put!(o, "    ARM_STILL(c, {}, {});\n", b.index, hex(s.pc | b.thumb as u32));
+            }
+            act.clear();
+            self.act(&mut act, b, s);
+            let transfer = matches!(s.act, Act::Goto { .. } | Act::Leave { .. } | Act::Call { .. } | Act::Pc { .. });
+            if s.cond == AL || act == ";" {
+                put!(o, "    {act}\n");
+            } else if !transfer && act.starts_with('{') {
+                put!(o, "    if ({}) {act}\n", COND[s.cond as usize]);
+            } else {
+                put!(o, "    if ({}) {{ {act} }}\n", COND[s.cond as usize]);
+            }
+            match s.next {
+                Next::Step => {}
+                Next::Goto(a) => put!(o, "    goto L_{a:08X};\n"),
+                Next::Leave(t) => put!(o, "    {}\n", self.leave(b, t)),
+            }
+        }
+        o.push('}');
+    }
+
+    /// A function left to the interpreter: it runs whatever is there when it is called.
+    pub fn interpreted(&self, o: &mut String, key: u32, why: &str) {
+        put!(o, "// {}: interpreted ({why})\nvoid {}(ArmContext& c) {{\n", name(key), name(key));
+        put!(o, "    ARM_ENTER(c, {});\n    arm_interpret(c, {});\n}}", hex(key), hex(key));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ir::tests::body;
+
+    fn text(words: &[u32], fold: bool) -> String {
+        let mut o = String::new();
+        Cpp { program: "p" }.emit(&mut o, &body(words, fold));
+        o
+    }
+
+    #[test]
+    fn a_function_is_guarded_and_returns() {
+        let t = text(&[0xE3A0_0001, 0xE12F_FF1E], true);
+        assert!(t.starts_with("void f_02000000(ArmContext& c) {\n    ARM_ENTER(c, 0x02000000u);\n    ARM_GUARD(c, 0);\n"), "{t}");
+        assert!(t.contains("c.r[0] = 0x1u;") && t.contains("c.pc = arm_iw(c.r[14]); return;"), "{t}");
+    }
+
+    #[test]
+    fn a_check_comes_right_before_the_constant() {
+        let t = text(&[0xE582_1000, 0xE59F_0000, 0xE12F_FF1E, 7], true);
+        assert!(t.contains("    ARM_STILL(c, 0, 0x02000004u);\n    c.r[0] = 0x7u;"), "{t}");
+        let t = text(&[0xE582_1000, 0xE59F_0000, 0xE12F_FF1E, 7], false);
+        assert!(!t.contains("ARM_STILL") && t.contains("c.r[0] = ldr32(0x0200000Cu);"), "{t}");
+    }
+
+    #[test]
+    fn conditions_and_loops() {
+        // l: subs r0, r0, #1; bne l; moveq r1, #2; bx lr
+        let t = text(&[0xE250_0001, 0x1AFF_FFFD, 0x03A0_1002, 0xE12F_FF1E], true);
+        assert!(t.contains("L_02000000:") && t.contains("ARM_LOOP(c, 0, 0x02000000u)") && t.contains("goto L_02000000;"), "{t}");
+        assert!(t.contains("if (c.z)"), "{t}");
+    }
+
+    #[test]
+    fn names() {
+        assert_eq!((name(0x0200_0001).as_str(), name(0x0200_0000).as_str()), ("t_02000000", "f_02000000"));
+        assert_eq!((hex(0xFFFF), hex(0x10000)), ("0xFFFFu".into(), "0x00010000u".into()));
+    }
+}

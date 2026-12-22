@@ -1,0 +1,81 @@
+vs-sr-dev/ndskit 0be1a7027acff00b20cbb15f8b87440d4a142abe (2026-12-06), MIT
+
+Local patches (nds-nx), to offer upstream:
+1. recomp/emit.py, emit(): a function with no decoded code is emitted as interpreted
+   (Castlevania: Dawn of Sorrow crashed the recompiler with IndexError).
+2. recomp/discover.py, recomp/__main__.py: a function's descent is remembered with all
+   it depended on (Walk) and done again only when some of that changed; the program is
+   discovered once, and each overlay's run takes over its descents; the overlays, the
+   C++ files and the tables are made in parallel (fork, --jobs N). The C++ is identical
+   to the sequential original's (checked byte for byte on three games).
+3. runtime/gx.cpp, video.cpp, render3d.h: Render3dJob::serial and tex_serial change only
+   when what the 3D picture is made from does.
+4. runtime/gpu2d.cpp: text backgrounds tile by tile, layers and plain lines without
+   branches, unrotated affine backgrounds by tile; each engine may draw on a thread
+   of its own (gpu2d_threads; gpu2d_sync before a write to what they read): same pixels.
+5. runtime/cart.cpp: cart_autosave(), and a save written beside the old one, then renamed.
+6. runtime/arm.h: NDS_NO_DEBUG leaves out the store watch and the call trace.
+7. runtime/machine.cpp: g_exit_hook, called by nds_fatal.
+8. recomp/emit.py, _unwind: a loaded context that comes back through the very call is
+   taken by a goto, not by a throw (18% of the ARM9's core in Final Fantasy III).
+9. recomp/discover.py: more computed jumps: Thumb's two-step switch (add rI, pc; bx rI),
+   jumps into unrolled copies (sub pc, pc, rN{, lsl #2}; add pc, ip, rN, lsl #2 after
+   mov ip, pc) and an old linker's veneers (ldr ip; add ip, pc, ip; bx ip).
+10. recomp/__main__.py: overlays that decipher their own code are left to the interpreter;
+   worker processes on Windows too (spawn: what they share goes through a file).
+11. runtime/machine.cpp, arm_bad_return: a jump whose target nobody knew is interpreted
+   until it returns, where it used to end the program.
+12. recomp/emit.py: ARM_LEFT, a routine called by hand that returns for its caller (an
+   interrupt handler); a tail jump that comes back to the function's own lr address.
+13. runtime/spi.cpp: the firmware's one-byte commands, and its three access point settings.
+14. runtime/cart.cpp: the save chip's type found out from the game's writes; erases.
+15. runtime/core.cpp, overlay_fn: where several overlays of one address hold the same function,
+   the overlay that is in memory as a whole is taken (its other calls are the right ones).
+16. recomp/discover.py, run: a program whose guesses did not settle in four tries lost all its
+   functions (Dragon Quest IX); five tries, and what the last one found is kept.
+17. recomp/__main__.py, _not_code: a "function" that is not code as it lies is interpreted.
+18. runtime/core.cpp, itcm_there: other code put into the ITCM for a time (a film's player) is
+   interpreted, not taken for the program's (Kingdom Hearts Re:coded).
+19. rom.py: the module tables of the SDK's fifth version (cartridges enhanced for the DSi).
+20. runtime/cart.cpp: the infrared cartridges' controller before the save chip (Pokemon).
+21. runtime/machine.cpp, core.cpp: the start of a program: the DTCM where the BIOS leaves it, code
+   written on the stack, and code that lies for a moment where the ITCM's comes afterwards.
+22. runtime/arm.h, core.cpp, recomp: every function checks as it is entered (ARM_GUARD) that the bytes
+   it was built from, folded literals included, are what memory holds: the main program's and the
+   ITCM's too, not only the overlays', and however it is reached (15, 17 and 18 rested on less). All
+   memories lie in one array; a store marks by the place in it, so either CPU's counts, through any
+   repetition. A function written over as it runs is left at its next return, loop or cache flush
+   (ARM_STILL, ARM_LOOP); arm_code_changed brings the safe point forward without moving time.
+23. runtime/interp.cpp: a recursive function's inner return, or a plain branch to the return address,
+   was taken for the end of the interpreted call. A whole game may run interpreted.
+24. runtime/core.cpp, arm_checked (NDS_CHECKED): the recompiled functions against the interpreter as a
+   game runs; tools/validate.py, tests/code_changes.py.
+25. recomp: a word read across its alignment beside the pc is no constant, and where memory may have
+   changed since a function was last asked, a folded literal is read only after asking again (ARM_STILL).
+26. runtime/core.cpp: code in VRAM, whose stores are not watched, is compared each time it is entered
+   (it was taken for valid). A call that differed is kept (case-*.bin) and can be run again alone.
+27. recomp/discover.py: after `bne ...`, a call (or an msr, an swi) changes the flags: a `beq` after it falls
+   through again (the code after it was taken for unreachable). Found by tests/fuzz.py.
+28. runtime/bios.cpp: the ARM9's decompressors through the game's own functions (swi 0x12, 0x13, 0x15) and
+   BitUnPack (0x10): Yoshi's Island DS stopped at its start without them.
+29. runtime/core.cpp, interp.cpp, machine.cpp (NDS_CHECKED): a call that loads a saved context, or goes over to
+   another stack (a thread switch of the game's own), is not compared: one call cannot say what it does.
+30. runtime/input.cpp: drag:X:Y:X2:Y2, a stroke of the stylus. mmio.cpp, system.cpp, machine.cpp: the I/O
+   registers, DMA modes and interrupts a run used, counted (nds_coverage; headless NDS_COVERAGE).
+31. recomp/discover.py: a Thumb bl to code that gives back stack it did not take (the caller's continuation,
+   out of line) is a branch: it returns for the caller (Star Fox Command).
+32. runtime (ArmLanding), recomp/emit.py: an unwind to a landing goes only to a call on the running thread that waits
+   for it; a context saved by code no longer running (a coroutine's) is interpreted. NDS_PROFILE: the profile.
+33. runtime/arm.h (nds_ldm, nds_stm), recomp/emit.py: a block of words (ldm, stm, push, pop) that lies in one
+   memory held here moves with one copy and one look for code there; otherwise word by word as before.
+34. runtime/gpu2d.cpp: a sprite that is neither affine nor a bitmap is drawn a tile's row at a time, the row read
+   once (the same pixels: the 2D checksums of 35 games alike).
+35. runtime/system.cpp, video.cpp, gpu2d.cpp, mmio.cpp: ARM9 DMA mode 3 (start of display, lines 2-193, then it
+   stops) and 4 (main memory display: DISP_MMEM_FIFO, drawn, and a capture's source B); ARM9 6 and ARM7 3 wait
+   (no GBA cartridge, no wireless). A count-up timer read brings the timers below it up to now first; a disabled
+   IPC FIFO read gives the first word there.
+36. runtime/gpu2d.cpp: the palettes' colours made once after each palette write (not each pixel); sprite passes
+   only for the priorities a line's sprites have.
+37. recomp/discover.py: a Thumb function's padding to a word (0000 or a nop) before a start does not hide the end
+   of the function before it: tiny virtual methods (`bx lr`, `movs r0, #0; bx lr`) in tables are entries (Zelda:
+   Phantom Hourglass called 14 of them through the interpreter).

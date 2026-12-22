@@ -1,0 +1,20 @@
+// ndskit's render_gl.cpp vertex shader, for deko3d (uam). The depth is the position's own z
+// (linear on the screen, as the DS's z is), so the GPU tests it before the fragment shader.
+#version 460
+layout(location = 0) in vec4 a_pos;     // screen x, y (pixels, y down), z/w depth (0-1), w (> 0)
+layout(location = 1) in vec3 a_col;     // 0-31
+layout(location = 2) in vec2 a_tc;      // texels
+layout(location = 3) in float a_wraw;   // w as the DS keeps it (20.12, as an integer)
+layout(location = 4) in uvec4 a_poly;   // POLYGON_ATTR, TEXIMAGE_PARAM, PLTT_BASE, flags
+layout(location = 0) out vec3 v_col;
+layout(location = 1) out vec2 v_tc;
+layout(location = 2) out float v_wraw;
+layout(location = 4) flat out uvec4 v_poly;
+void main() {
+    float w = a_pos.w;
+    gl_Position = vec4((a_pos.x / 128.0 - 1.0) * w, (1.0 - a_pos.y / 96.0) * w, (a_pos.z * 2.0 - 1.0) * w, w);
+    v_col = a_col;
+    v_tc = a_tc;
+    v_wraw = a_wraw;
+    v_poly = a_poly;
+}

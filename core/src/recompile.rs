@@ -1,0 +1,705 @@
+//! A cartridge to C++: one module for each program and one for each of its overlays.
+//!
+//! An overlay is discovered with its program, loaded at its address; its module holds its own functions and
+//! calls the program's directly. The program's module holds every function of its own that some run found.
+//! What an overlay's code reaches in another overlay is looked for there, again and again until nothing new is
+//! found: a call may lead from one overlay to the next, and from there to a third.
+use crate::arm::Arch;
+use crate::cpp::{name as function_name, Cpp};
+use crate::discover::{Function, Program};
+use crate::ir::{self, Around};
+use crate::memory::{Loaded, Map, Memory, Set};
+use crate::rom::{Cpu, Overlay, Rom, Segment};
+use std::collections::{BTreeMap, BTreeSet};
+use std::error::Error;
+use std::fmt::Write as _;
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
+pub struct Options {
+    pub jobs: usize,
+    /// How many instructions go in a file, about.
+    pub per_file: usize,
+    /// How many times what overlays reach in each other is looked for.
+    pub rounds: usize,
+    /// Places the game went to that no analysis found, told by the runtime (bit 0 for Thumb).
+    pub entries: Vec<(Cpu, u32)>,
+    /// The optimisations, and the functions (keys, bit 0 for Thumb) built with none of them.
+    pub opts: ir::Opts,
+    pub plain: Vec<u32>,
+    /// Where to write how often each instruction form and each kind of IR step occurs.
+    pub coverage: Option<std::path::PathBuf>,
+    pub profile: Profile,
+}
+
+/// What a run of the game showed (tools/profile.py): it only adds to what the analysis finds.
+#[derive(Default)]
+pub struct Profile {
+    /// Returns that went to these places, not where their call expected: a saved context loaded, which comes back
+    /// there as a call's return.
+    pub landings: Vec<(Cpu, u32)>,
+    /// (CPU, return address of a call through a register) -> the function it nearly always went to.
+    pub promote: Map<(u32, u32), u32>,
+    /// The functions most of the time went in: (CPU, overlay or -1, key).
+    pub hot: Set<(u32, i32, u32)>,
+}
+
+impl Profile {
+    /// From the lines profile.py writes; the places interpreted go to `entries`.
+    pub fn read(text: &str, entries: &mut Vec<(Cpu, u32)>) -> Profile {
+        let mut p = Profile::default();
+        let (mut samples, mut total, mut calls) = (Vec::new(), 0u64, Map::<(u32, u32), Vec<(u32, u64)>>::default());
+        let hex = |s: &str| u32::from_str_radix(s, 16).ok();
+        for line in text.lines() {
+            let f: Vec<&str> = line.split_whitespace().collect();
+            let cpu = |s: &str| if s == "7" { Cpu::Arm7 } else { Cpu::Arm9 };
+            let n = f.last().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0);
+            match f[..] {
+                ["sample", c, ov, key, _] => {
+                    if let (Some(k), Ok(o)) = (hex(key), ov.parse::<i32>()) {
+                        samples.push((c.parse::<u32>().unwrap_or(9), o, k, n));
+                    }
+                    total += n;
+                }
+                ["interp-sample", ..] => total += n,
+                ["interp-call", c, key, _] => entries.extend(hex(key).map(|k| (cpu(c), k))),
+                ["bad-return", c, pc, _, _] => p.landings.extend(hex(pc).map(|k| (cpu(c), k))),
+                ["indirect", c, site, key, _] => {
+                    if let (Some(s), Some(k)) = (hex(site), hex(key)) {
+                        calls.entry((c.parse().unwrap_or(9), s & !1)).or_default().push((k, n));
+                    }
+                }
+                _ => {}
+            }
+        }
+        // a call site whose target is one function 9 times in 10 or more, often enough to matter
+        for (site, to) in calls {
+            let all: u64 = to.iter().map(|t| t.1).sum();
+            if let Some(&(k, n)) = to.iter().max_by_key(|t| t.1) {
+                if site.1 != 0 && n >= 64 && n * 10 >= all * 9 {
+                    p.promote.insert(site, k);
+                }
+            }
+        }
+        // the functions that hold 90% of the time, the most first, 400 at most
+        samples.sort_by_key(|s| std::cmp::Reverse(s.3));
+        let mut sum = 0;
+        for (c, o, k, n) in samples.into_iter().take(400) {
+            if sum * 10 >= total * 9 {
+                break;
+            }
+            sum += n;
+            p.hot.insert((c, o, k));
+        }
+        p
+    }
+}
+
+impl Default for Options {
+    fn default() -> Options {
+        let jobs = std::thread::available_parallelism().map_or(4, |n| n.get());
+        Options { jobs, per_file: 8000, rounds: 12, entries: Vec::new(), opts: ir::Opts::ALL, plain: Vec::new(), coverage: None, profile: Profile::default() }
+    }
+}
+
+/// A program outside a cartridge: bytes at an address, for tests.
+pub struct Image {
+    pub name: String,
+    pub cpu: Cpu,
+    pub base: u32,
+    pub data: Vec<u8>,
+    pub seeds: Vec<u32>,
+}
+
+pub fn crc32(parts: &[u8]) -> u32 {
+    const TABLE: [u32; 256] = {
+        let mut t = [0u32; 256];
+        let mut i = 0;
+        while i < 256 {
+            let mut c = i as u32;
+            let mut k = 0;
+            while k < 8 {
+                c = c >> 1 ^ if c & 1 != 0 { 0xEDB8_8320 } else { 0 };
+                k += 1;
+            }
+            t[i] = c;
+            i += 1;
+        }
+        t
+    };
+    !parts.iter().fold(!0u32, |c, &b| c >> 8 ^ TABLE[((c ^ b as u32) & 0xFF) as usize])
+}
+
+/// f of each job, by `jobs` threads, in the jobs' order.
+fn parallel<J: Sync, T: Send>(jobs: usize, list: &[J], f: impl Fn(&J) -> T + Sync) -> Vec<T> {
+    let next = AtomicUsize::new(0);
+    let done: Vec<Mutex<Option<T>>> = list.iter().map(|_| Mutex::new(None)).collect();
+    std::thread::scope(|s| {
+        for _ in 0..jobs.clamp(1, list.len().max(1)) {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some(job) = list.get(i) else { break };
+                *done[i].lock().unwrap() = Some(f(job));
+            });
+        }
+    });
+    done.into_iter().map(|d| d.into_inner().unwrap().expect("a job was left")).collect()
+}
+
+/// What a module is made from: a run's functions within it, and what they need of the rest.
+struct Module {
+    name: String,
+    cpu: Cpu,
+    /// The overlay's id and its segment.
+    overlay: Option<(u32, Arc<Loaded>)>,
+    segs: Vec<Arc<Loaded>>,
+    /// The program as the cartridge loads it, when it decompresses itself.
+    stored: Option<(u32, Vec<u8>)>,
+    mem: Memory,
+    funcs: Vec<Arc<Function>>,
+    index: Map<u32, usize>,
+    switches: Map<u32, Vec<u32>>,
+    landings: Map<u32, Vec<u32>>,
+    returns_twice: Set<u32>,
+    volatile: Set<u32>,
+    opts: ir::Opts,
+    plain: Set<u32>,
+    promote: Map<u32, u32>,
+    hot: Set<u32>,
+    start: Option<u32>,
+    /// For an overlay: its program's functions.
+    program: Option<Arc<(String, Set<u32>)>>,
+}
+
+fn arch(cpu: Cpu) -> Arch {
+    if cpu == Cpu::Arm9 { Arch::V5TE } else { Arch::V4T }
+}
+
+fn number(cpu: Cpu) -> u32 {
+    if cpu == Cpu::Arm9 { 9 } else { 7 }
+}
+
+impl Module {
+    /// Of a finished run, the functions in `within` (all, when None).
+    fn new(name: String, cpu: Cpu, segs: Vec<Arc<Loaded>>, run: Program, within: Option<Arc<Loaded>>) -> Module {
+        let inside = |a: u32| within.as_ref().is_none_or(|s| s.seg.base <= a && a < s.end());
+        let mut funcs: Vec<Arc<Function>> = run.functions().iter().filter(|f| inside(f.entry)).cloned().collect();
+        funcs.sort_by_key(|f| f.key());
+        Module {
+            index: funcs.iter().enumerate().map(|(i, f)| (f.key(), i)).collect(),
+            volatile: run.volatile_literals(),
+            opts: ir::Opts::ALL,
+            plain: Set::default(),
+            promote: Map::default(),
+            hot: Set::default(),
+            start: if within.is_none() { run.start() } else { None },
+            overlay: within.map(|s| (s.seg.overlay.unwrap_or(0), s)),
+            mem: run.mem,
+            switches: run.switches,
+            landings: run.landings,
+            returns_twice: run.returns_twice,
+            name,
+            cpu,
+            segs,
+            stored: None,
+            funcs,
+            program: None,
+        }
+    }
+
+    fn ns(&self) -> String {
+        format!("p_{}", self.name.to_lowercase())
+    }
+
+    /// The functions by address, a file ended once it has about `per_file` instructions.
+    /// The functions by address, a file ended once it has about `per_file` instructions; the hot ones of a profile
+    /// first, in files of their own (`_hot_`), which the build compiles harder.
+    fn files(&self, per_file: usize) -> Vec<(String, Vec<Arc<Function>>)> {
+        let mut out = Vec::new();
+        for hot in [true, false] {
+            let (mut file, mut count, mut n) = (Vec::new(), 0, 0);
+            let funcs: Vec<&Arc<Function>> = self.funcs.iter().filter(|f| self.hot.contains(&f.key()) == hot).collect();
+            for (i, f) in funcs.iter().enumerate() {
+                count += f.code.len();
+                file.push(Arc::clone(f));
+                if count >= per_file || i + 1 == funcs.len() {
+                    let name = format!("{}_{}{:03}.cpp", self.ns(), if hot { "hot_" } else { "" }, n);
+                    out.push((name, std::mem::take(&mut file)));
+                    (count, n) = (0, n + 1);
+                }
+            }
+        }
+        out
+    }
+
+    /// A file of functions, and those left to the interpreter with why.
+    /// What its functions' translation asks of the module.
+    fn around(&self, opts: ir::Opts) -> Around<'_> {
+        Around {
+            mem: &self.mem,
+            switches: &self.switches,
+            landings: &self.landings,
+            returns_twice: &self.returns_twice,
+            volatile: &self.volatile,
+            opts,
+            promote: &self.promote,
+            start: self.start,
+            own: &self.index,
+            program: self.program.as_ref().map(|p| &p.1),
+        }
+    }
+
+    fn opts(&self, f: &Function) -> ir::Opts {
+        if self.plain.contains(&f.key()) { ir::Opts::NONE } else { self.opts }
+    }
+
+    fn source(&self, funcs: &[Arc<Function>]) -> (String, Vec<(u32, &'static str)>) {
+        let cpp = Cpp { program: self.program.as_ref().map_or("", |p| &p.0) };
+        let (ns, mut left) = (self.ns(), Vec::new());
+        let mut o = format!("#include \"{ns}_funcs.h\"\n\nnamespace {ns} {{\nusing namespace nds{};\n\n", number(self.cpu));
+        for (k, f) in funcs.iter().enumerate() {
+            if k > 0 {
+                o.push_str("\n\n");
+            }
+            let body = if ir::is_not_code(&self.mem, f) {
+                Err(ir::Unsupported("not code as it lies: deciphered as the program runs, it seems"))
+            } else {
+                ir::lower(&self.around(self.opts(f)), f)
+            };
+            match body {
+                Ok(b) => cpp.emit(&mut o, &b),
+                Err(why) => {
+                    cpp.interpreted(&mut o, f.key(), why.0);
+                    left.push((f.key(), why.0));
+                }
+            }
+        }
+        let _ = write!(o, "\n\n}}  // namespace {ns}\n");
+        (o, left)
+    }
+
+    /// Its instruction forms and the kinds of its IR steps, counted into `into`.
+    fn coverage(&self, into: &mut BTreeMap<String, u64>) {
+        for f in &self.funcs {
+            for i in f.code.iter().filter_map(|&a| self.mem.insn(a, f.thumb)) {
+                *into.entry(format!("form {}", i.form())).or_default() += 1;
+            }
+            match ir::lower(&self.around(self.opts(f)), f) {
+                Ok(b) => b.steps.iter().for_each(|s| *into.entry(format!("ir {}", s.kind())).or_default() += 1),
+                Err(why) => *into.entry(format!("interpreted {}", why.0)).or_default() += 1,
+            }
+        }
+    }
+
+    /// The bytes a function is built from: its instructions and the constants folded into them.
+    fn ranges(&self, f: &Function) -> Vec<(u32, u32)> {
+        let mut parts = Vec::with_capacity(f.code.len());
+        for &a in &f.code {
+            let Some(i) = self.mem.insn(a, f.thumb) else { continue };
+            parts.push((a, a + i.size as u32));
+            if let Some((at, n)) = ir::foldable(&i, &self.volatile).filter(|_| self.opts(f).fold) {
+                parts.push((at, at + n));
+            }
+        }
+        parts.sort_unstable();
+        let mut out: Vec<(u32, u32)> = Vec::new();
+        for (lo, hi) in parts {
+            let Some(s) = self.mem.seg(lo) else { continue };
+            let hi = hi.min(s.end());
+            match out.last_mut() {
+                Some(last) if lo <= last.1 => last.1 = last.1.max(hi),
+                _ => out.push((lo, hi)),
+            }
+        }
+        out
+    }
+
+    fn header(&self) -> String {
+        let ns = self.ns();
+        let mut o = String::from("#pragma once\n#include \"arm.h\"\n");
+        if let Some(p) = &self.program {
+            let _ = writeln!(o, "#include \"{}_funcs.h\"", p.0);
+        }
+        let _ = writeln!(o, "\nnamespace {ns} {{");
+        for f in &self.funcs {
+            let _ = writeln!(o, "void {}(ArmContext& c);", function_name(f.key()));
+        }
+        // (arm.h: what `ARM_GUARD` and the like tell the runtime this module by)
+        let here = self.overlay.as_ref().map_or(0, |o| o.0 + 1) << 20;
+        let _ = write!(o, "extern const ArmModule module;\nextern uint8_t valid[];\nenum : uint32_t {{ here = 0x{here:08X}u }};\n}}  // namespace {ns}\n");
+        o
+    }
+
+    fn table(&self) -> String {
+        let ns = self.ns();
+        let mut o = format!("#include \"{ns}_funcs.h\"\n\nnamespace {ns} {{\n\nstatic const ArmSegment segs[] = {{\n");
+        let mut segments = 0;
+        let mut segment = |o: &mut String, base: u32, data: &[u8], kind: u32| {
+            let _ = writeln!(o, "    {{0x{base:08X}u, 0x{:X}u, 0x{:08X}u, {kind}}},", data.len(), crc32(data));
+            segments += 1;
+        };
+        match &self.overlay {
+            Some((_, s)) => segment(&mut o, s.seg.base, &s.seg.data, 2),
+            None => self.segs.iter().for_each(|s| segment(&mut o, s.seg.base, &s.seg.data, 0)),
+        }
+        if let Some((base, data)) = &self.stored {
+            segment(&mut o, *base, data, 3);
+        }
+        o.push_str("};\n\nstatic const ArmFuncEntry funcs[] = {\n");
+        for f in &self.funcs {
+            let _ = writeln!(o, "    {{0x{:08X}u, {}}},", f.key(), function_name(f.key()));
+        }
+        o.push_str("};\n\n");
+        let mut land = BTreeSet::new();
+        for f in &self.funcs {
+            land.extend(self.landings.get(&f.entry).into_iter().flatten().map(|r| r | f.thumb as u32));
+        }
+        let list = |v: Vec<String>| v.join(", ");
+        if !land.is_empty() {
+            let land = list(land.iter().map(|t| format!("0x{t:08X}u")).collect());
+            let _ = write!(o, "static const uint32_t landings[] = {{{land}}};\n\n");
+        }
+        let (mut ranges, mut first, mut crcs) = (String::new(), vec![0], String::new());
+        let mut bytes = Vec::new();
+        for f in &self.funcs {
+            bytes.clear();
+            let r = self.ranges(f);
+            for &(lo, hi) in &r {
+                let _ = writeln!(ranges, "    {{0x{lo:08X}u, 0x{:X}u}},", hi - lo);
+                self.mem.slice(lo, hi, &mut bytes);
+            }
+            first.push(first.last().unwrap() + r.len());
+            let _ = writeln!(crcs, "    0x{:08X}u,", crc32(&bytes));
+        }
+        let first = list(first.iter().map(|n| n.to_string()).collect());
+        let _ = write!(o, "static const ArmRange ranges[] = {{\n{ranges}    {{0, 0}}}};\n\n");
+        let _ = write!(o, "static const uint32_t first[] = {{{first}}};\n\n");
+        let _ = write!(o, "static const uint32_t crcs[] = {{\n{crcs}    0}};\n\n");
+        let _ = write!(o, "uint8_t valid[{}];\n\n", self.funcs.len().max(1));
+        let _ = writeln!(
+            o,
+            "extern const ArmModule module = {{\"{}\", {}, segs, {segments}, funcs, {}, {}, {}, {}, ranges, first, crcs, valid}};",
+            self.name,
+            number(self.cpu),
+            self.funcs.len(),
+            if land.is_empty() { "nullptr" } else { "landings" },
+            land.len(),
+            self.overlay.as_ref().map_or(-1, |o| o.0 as i64),
+        );
+        let _ = write!(o, "\n}}  // namespace {ns}\n");
+        o
+    }
+}
+
+/// A function hands its own next instructions to a routine that deciphers them (mov r0, #6; add r0, pc, r0, lsl
+/// #1; bl X; pop {r0-r9}; b on: Bowser's Inside Story's checks of the card): not to be known beforehand.
+fn deciphers_itself(code: &[u8]) -> bool {
+    let w: Vec<u32> = code.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b)).collect();
+    w.windows(4).any(|w| w[0] == 0xE08F_0080 && w[1] >> 24 == 0xEB && w[2] >> 16 == 0xE8BD && w[3] >> 24 == 0xEA)
+}
+
+type Reached = BTreeSet<(u32, bool)>;
+
+/// An overlay's run: its module (without the program's functions yet), what it reaches outside its memory, and the
+/// program's functions it found.
+struct Run {
+    module: Module,
+    outside: Vec<(u32, bool)>,
+    program: Vec<u32>,
+}
+
+/// One CPU's program and its overlays.
+struct Whole<'a> {
+    rom: &'a Rom,
+    cpu: Cpu,
+    segs: Vec<Arc<Loaded>>,
+    seeds: Vec<u32>,
+    overlays: Vec<(&'a Overlay, Arc<Loaded>)>,
+    /// Places in the overlays' areas the game is known to go to.
+    known: Vec<(u32, bool)>,
+}
+
+impl Whole<'_> {
+    fn name(&self) -> String {
+        format!("ARM{}", number(self.cpu))
+    }
+
+    fn overlay_run(&self, o: &Overlay, seg: &Arc<Loaded>, foreign: &Reached, base: &Program) -> Run {
+        let mut segs = self.segs.clone();
+        segs.push(seg.clone());
+        let hides = self.segs.iter().any(|s| seg.seg.base < s.end() && s.seg.base < seg.end());
+        let mut seeds = self.seeds.clone();
+        let mem = Memory::new(&segs, arch(self.cpu));
+        // its static initialisers
+        let sinit = (o.sinit_start..o.sinit_end).step_by(4).filter_map(|a| mem.u32(a));
+        seeds.extend(sinit.filter(|&v| v != 0 && mem.inside(v & !1, 2)));
+        // when it hides some of the program, nothing of the program's run holds
+        let mut p = Program::new(&segs, arch(self.cpu), &seeds, (!hides).then_some(base));
+        p.foreign.extend(foreign);
+        let (lo, hi) = (o.ram, o.ram.wrapping_add(o.ram_size));
+        let areas = self.rom.overlays(self.cpu).iter().map(|p| (p.ram, p.ram.wrapping_add(p.ram_size)));
+        p.areas = areas.filter(|&(a, b)| b <= lo || a >= hi).collect();
+        let p = p.run();
+        let inside = |a: u32| seg.seg.base <= a && a < seg.end();
+        let mut outside: BTreeSet<(u32, bool)> = BTreeSet::new();
+        let mut program = Vec::new();
+        let mut code: Set<u32> = Set::default();
+        for f in p.functions() {
+            code.extend(&f.code);
+            if inside(f.entry) {
+                outside.extend(f.calls.iter().chain(&f.tails).filter(|t| !p.mem.inside(t.0, 1)));
+            } else {
+                program.push(f.key());
+            }
+        }
+        // pointers in its data and literal pools (a vtable of a class whose methods another overlay holds)
+        for (a, v) in (seg.seg.base..seg.end().saturating_sub(3)).step_by(4).filter_map(|a| Some((a, p.mem.u32(a)?))) {
+            if !code.contains(&a) && v != 0 && (v & 1 != 0 || v & 3 == 0) && !p.mem.inside(v & !1, 1) {
+                outside.insert((v & !1, v & 1 != 0));
+            }
+        }
+        let name = format!("{}_OV{}", self.name(), o.id);
+        Run { module: Module::new(name, self.cpu, segs, p, Some(seg.clone())), outside: outside.into_iter().collect(), program }
+    }
+
+    fn modules(&self, opt: &Options, log: &mut dyn FnMut(String)) -> Vec<Module> {
+        let t = Instant::now();
+        let base = Program::new(&self.segs, arch(self.cpu), &self.seeds, None).run();
+        log(format!("{}: {} functions discovered without overlays  {:.1} s", self.name(), base.functions().len(), t.elapsed().as_secs_f64()));
+        let mut runs: BTreeMap<usize, Run> = BTreeMap::new();
+        let mut reached: Vec<Reached> = vec![self.known.iter().copied().collect(); self.overlays.len()];
+        let mut todo: Vec<usize> = (0..self.overlays.len()).collect();
+        for round in 0..=opt.rounds {
+            let list: Vec<(usize, Reached)> = todo.iter().map(|&i| (i, reached[i].clone())).collect();
+            let done = parallel(opt.jobs, &list, |(i, foreign)| {
+                let t = Instant::now();
+                let (o, seg) = &self.overlays[*i];
+                (self.overlay_run(o, seg, foreign, &base), t.elapsed().as_secs_f64())
+            });
+            for (&(i, _), (run, secs)) in list.iter().zip(done) {
+                let what = if round == 0 { "with the program".into() } else { format!("again, with {} places other overlays reach", reached[i].len()) };
+                log(format!("overlay {}: {} functions discovered {what}  {secs:.1} s", self.overlays[i].0.id, run.module.funcs.len()));
+                runs.insert(i, run);
+            }
+            // what these reach in the others: those that learn of a new place go again
+            todo.clear();
+            for (i, _) in &list {
+                for &(to, thumb) in &runs[i].outside {
+                    for (k, (_, seg)) in self.overlays.iter().enumerate() {
+                        if k != *i && seg.seg.base <= to && to < seg.end() && reached[k].insert((to, thumb)) && !todo.contains(&k) {
+                            todo.push(k);
+                        }
+                    }
+                }
+            }
+            todo.sort_unstable();
+            if todo.is_empty() {
+                break;
+            }
+            if round == opt.rounds {
+                let n: usize = todo.iter().map(|&k| reached[k].len()).sum();
+                log(format!("{}: not all looked for: {} overlays with {n} places others reach, after {} rounds", self.name(), todo.len(), round + 1));
+                break;
+            }
+        }
+        let mut seeds: BTreeSet<u32> = runs.values().flat_map(|r| r.program.iter().copied()).collect();
+        let found: Set<u32> = seeds.iter().copied().collect();
+        seeds.extend(&self.seeds);
+        let mut main = if self.overlays.is_empty() {
+            Module::new(self.name(), self.cpu, self.segs.clone(), base, None)
+        } else {
+            let seeds: Vec<u32> = seeds.into_iter().collect();
+            let start = base.start();
+            let whole = Program::new(&self.segs, arch(self.cpu), &seeds, Some(&base)).run();
+            Module { start, ..Module::new(self.name(), self.cpu, self.segs.clone(), whole, None) }
+        };
+        let code = self.rom.program(self.cpu);
+        main.stored = code.compressed().then(|| (code.ram, code.data.clone()));
+        let program = Arc::new((main.ns(), found));
+        let mut out = vec![main];
+        for r in runs.into_values().filter(|r| !r.module.funcs.is_empty()) {
+            out.push(Module { program: Some(program.clone()), ..r.module });
+        }
+        out
+    }
+}
+
+fn programs(rom: &Rom, opt: &Options, log: &mut dyn FnMut(String)) -> Result<Vec<Module>> {
+    let mut out = Vec::new();
+    for cpu in [Cpu::Arm9, Cpu::Arm7] {
+        let segs = rom.segments(cpu)?.into_iter().map(Loaded::new).collect();
+        let mut overlays = Vec::new();
+        for o in rom.overlays(cpu) {
+            let s = rom.overlay(o)?;
+            if deciphers_itself(&s.data) {
+                log(format!("overlay {}: deciphers its own code, left to the interpreter", o.id));
+            } else {
+                overlays.push((o, Loaded::new(s)));
+            }
+        }
+        let known = opt.entries.iter().filter(|e| e.0 == cpu).map(|e| e.1);
+        let mut whole = Whole { rom, cpu, segs, seeds: vec![rom.program(cpu).entry], overlays, known: Vec::new() };
+        for key in known {
+            // an overlay's place is only tried: another overlay may have been there
+            if whole.overlays.iter().any(|(_, s)| s.seg.base <= key && key < s.end()) {
+                whole.known.push((key & !1, key & 1 != 0));
+            } else if whole.segs.iter().any(|s| s.seg.base <= key && key < s.end()) {
+                whole.seeds.push(key);
+            }
+        }
+        out.extend(whole.modules(opt, log));
+    }
+    Ok(out)
+}
+
+/// Written only when it changes: a build after a small change compiles only what that touched.
+fn write(path: &Path, text: &str) -> Result<()> {
+    if std::fs::read(path).is_ok_and(|old| old == text.as_bytes()) {
+        return Ok(());
+    }
+    std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()).into())
+}
+
+fn emit(mut modules: Vec<Module>, out: &Path, opt: &Options, log: &mut dyn FnMut(String)) -> Result<()> {
+    let t = Instant::now();
+    std::fs::create_dir_all(out)?;
+    for m in modules.iter_mut() {
+        m.opts = opt.opts;
+        m.plain = opt.plain.iter().copied().collect();
+        let (cpu, ov) = (number(m.cpu), m.overlay.as_ref().map_or(-1, |o| o.0 as i32));
+        m.hot = opt.profile.hot.iter().filter(|h| h.0 == cpu && h.1 == ov).map(|h| h.2).collect();
+        m.promote = opt.profile.promote.iter().filter(|(s, _)| s.0 == cpu).map(|(s, &k)| (s.1, k)).collect();
+        // a profile's returns to a place no call expected: the return address of a call there, which a loaded
+        // context comes back to
+        for &(_, at) in opt.profile.landings.iter().filter(|l| l.0 == m.cpu) {
+            let call = |f: &Function| [4, 2].into_iter().find(|&n| {
+                f.has(at.wrapping_sub(n)) && m.mem.insn(at.wrapping_sub(n), f.thumb).is_some_and(|i| i.is_call() && i.size as u32 == n)
+            });
+            let found = m.funcs.iter().find(|f| call(f).is_some()).map(|f| f.entry);
+            if let Some(e) = found {
+                let l = m.landings.entry(e).or_default();
+                if !l.contains(&(at & !1)) {
+                    l.push(at & !1);
+                    l.sort_unstable();
+                }
+            }
+        }
+    }
+    let modules = &modules;
+    let mut files: Vec<(usize, String, Vec<Arc<Function>>)> = Vec::new();
+    for (i, m) in modules.iter().enumerate() {
+        files.extend(m.files(opt.per_file).into_iter().map(|(name, funcs)| (i, name, funcs)));
+        files.push((i, format!("{}_funcs.h", m.ns()), Vec::new()));
+        files.push((i, format!("{}_table.cpp", m.ns()), Vec::new()));
+    }
+    log(format!("generating {} files", files.len()));
+    let done = parallel(opt.jobs, &files, |(i, name, funcs)| {
+        let m = &modules[*i];
+        let (text, left) = match name.rsplit('_').next() {
+            Some("funcs.h") => (m.header(), Vec::new()),
+            Some("table.cpp") => (m.table(), Vec::new()),
+            _ => m.source(funcs),
+        };
+        write(&out.join(name), &text).map(|_| left).map_err(|e| e.to_string())
+    });
+    let mut report = String::new();
+    for ((i, _, _), left) in files.iter().zip(done) {
+        for (key, why) in left? {
+            let _ = writeln!(report, "{}: {key:08X} left to the interpreter ({why})", modules[*i].name);
+        }
+    }
+    let mut all = String::new();
+    for m in modules {
+        let _ = writeln!(all, "#include \"{}_funcs.h\"", m.ns());
+    }
+    all.push_str("\nextern const ArmModule* const g_arm_modules[] = {\n");
+    for m in modules {
+        let _ = writeln!(all, "    &{}::module,", m.ns());
+    }
+    let _ = write!(all, "}};\nextern const int g_arm_nmodules = {};\n", modules.len());
+    write(&out.join("modules.cpp"), &all)?;
+    // what another version left there, or another dump
+    let ours: BTreeSet<&str> = files.iter().map(|f| f.1.as_str()).collect();
+    for e in std::fs::read_dir(out)?.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.starts_with("p_") && (name.ends_with(".cpp") || name.ends_with(".h")) && !ours.contains(name.as_str()) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+    if let Some(path) = &opt.coverage {
+        let mut all = BTreeMap::new();
+        modules.iter().for_each(|m| m.coverage(&mut all));
+        write(path, &all.iter().map(|(k, n)| format!("{n} {k}\n")).collect::<String>())?;
+    }
+    let functions: usize = modules.iter().map(|m| m.funcs.len()).sum();
+    let instructions: usize = modules.iter().flat_map(|m| &m.funcs).map(|f| f.code.len()).sum();
+    let total = format!("total: {} modules, {functions} functions, {instructions} instructions, {} files, {:.1} s", modules.len(), files.len() + 1, t.elapsed().as_secs_f64());
+    write(&out.join("report.txt"), &format!("{total}\n{report}"))?;
+    log(total);
+    Ok(())
+}
+
+/// The cartridge's code, into `out`.
+pub fn cartridge(rom: &Rom, out: &Path, opt: &Options, log: &mut dyn FnMut(String)) -> Result<()> {
+    emit(programs(rom, opt, log)?, out, opt, log)
+}
+
+/// Programs that are no cartridge's, into `out`.
+pub fn images(list: Vec<Image>, out: &Path, opt: &Options, log: &mut dyn FnMut(String)) -> Result<()> {
+    let one = |i: Image| {
+        let segs = vec![Loaded::new(Segment { base: i.base, data: i.data, overlay: None })];
+        let run = Program::new(&segs, arch(i.cpu), &i.seeds, None).run();
+        Module::new(i.name, i.cpu, segs, run, None)
+    };
+    emit(list.into_iter().map(one).collect(), out, opt, log)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rom::Segment;
+
+    fn module(words: &[u32], fold: bool) -> Module {
+        let data = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let segs = vec![Loaded::new(Segment { base: 0x0200_0000, data, overlay: None })];
+        let run = Program::new(&segs, Arch::V5TE, &[0x0200_0000], None).run();
+        let mut m = Module::new("ARM9".into(), Cpu::Arm9, segs, run, None);
+        m.opts.fold = fold;
+        m
+    }
+
+    fn ranges(words: &[u32], fold: bool) -> Vec<(u32, u32)> {
+        let m = module(words, fold);
+        m.ranges(&m.funcs[0]).into_iter().map(|(a, b)| (a & 0xFFF, b & 0xFFF)).collect()
+    }
+
+    #[test]
+    fn crc32_is_the_usual_one() {
+        assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
+        assert_eq!(crc32(b""), 0);
+    }
+
+    #[test]
+    fn ranges_are_the_code_and_the_constants_taken() {
+        // ldr r0, [pc, #4]; bx lr; (not its own); 7
+        let far = [0xE59F_0004, 0xE12F_FF1E, 0xE1A0_0000, 7];
+        assert_eq!(ranges(&far, true), [(0, 8), (12, 16)]);
+        assert_eq!(ranges(&far, false), [(0, 8)]);
+        assert_eq!(ranges(&[0xE59F_0000, 0xE12F_FF1E, 7], true), [(0, 12)]);
+        // read across a word: no constant, so not among them
+        assert_eq!(ranges(&[0xE59F_0001, 0xE12F_FF1E, 7, 8], true), [(0, 8)]);
+        // an ldrd's: read as it runs
+        assert_eq!(ranges(&[0xE1CF_00D0, 0xE12F_FF1E, 7, 8], true), [(0, 8)]);
+    }
+
+    #[test]
+    fn results_come_in_the_jobs_order() {
+        let list: Vec<usize> = (0..200).collect();
+        assert_eq!(parallel(8, &list, |&i| i * 2), (0..200).map(|i| i * 2).collect::<Vec<_>>());
+        assert_eq!(parallel(8, &[] as &[usize], |&i| i), [0usize; 0]);
+    }
+}

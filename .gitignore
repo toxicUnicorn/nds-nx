@@ -1,0 +1,16 @@
+# your games and everything made from them: never commit these
+games/*
+!games/README.md
+*.nds
+*.nro
+*.elf
+*.nacp
+*.sav
+build/
+bios*.bin
+firmware.bin
+__pycache__/
+dist/
+core/target/
+core/bin/
+.claude/

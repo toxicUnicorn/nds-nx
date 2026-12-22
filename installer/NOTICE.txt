@@ -1,0 +1,26 @@
+nds-nx
+
+Turns your own Nintendo DS cartridges' dumps into Switch homebrew. It holds no games, no BIOS and nothing
+else of Nintendo's, and downloads none. Use it only with dumps of games you own. Unofficial software, provided
+"as is", without warranty of any kind. Nintendo DS and Nintendo Switch are trademarks of Nintendo, which has
+nothing to do with this program.
+
+Перетворює дампи ваших власних картриджів Nintendo DS на програми для Switch. Не містить і не завантажує ігор,
+BIOS чи інших файлів Nintendo. Використовуйте лише дампи ігор, якими ви володієте. Неофіційне програмне
+забезпечення, надається «як є», без жодних гарантій.
+
+nds-nx is free software under the GNU General Public License, version 3 (LICENSE); its source:
+https://github.com/toxicUnicorn/nds-nx
+
+It includes:
+  ndskit                 MIT             ndskit\LICENSE (its recompiler, rewritten, is core\bin\nds-core.exe)
+  Rust's standard library MIT, Apache-2.0  https://github.com/rust-lang/rust (in nds-core.exe)
+  Python                 PSF License     runtime\LICENSE.txt
+  Qt, PySide6, shiboken6 LGPL-3.0        https://www.gnu.org/licenses/lgpl-3.0.html ; the source: https://download.qt.io/official_releases/
+                                         (the libraries lie beside the program as separate files and may be replaced)
+  Ninja                  Apache-2.0      https://github.com/ninja-build/ninja
+  Pixelify Sans, Press Start 2P  OFL-1.1 client\fonts\*-OFL.txt
+
+It downloads, when you ask it to on the Setup screen:
+  GCC for AArch64 from Arm (GPL-3.0 with the runtime exception), https://developer.arm.com
+  libnx (ISC), deko3d (zlib), newlib and libstdc++ from devkitPro's image, https://devkitpro.org

@@ -1,0 +1,8 @@
+[package]
+name = "nds-core"
+version = "0.1.0"
+edition = "2021"
+description = "The recompiler core: a DS cartridge decoded, analysed and translated"
+
+[profile.release]
+debug = 1

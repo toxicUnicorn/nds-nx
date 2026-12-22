@@ -1,0 +1,651 @@
+// ndskit runtime — the part every build shares: the memories the CPUs reach
+// directly, the processor modes and their banked registers, and the
+// key -> function dispatch over the active modules (one per CPU).
+#include "arm.h"
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+alignas(64) uint8_t g_mem[NDS_MEM];
+uint8_t g_code_page[NDS_MEM >> 8];
+uint32_t g_dtcm_base = 0x027E0000u;            // where the SDK's crt0 puts it (CP15 c9,c1,0)
+uint32_t g_dtcm_size = 0x4000u;
+uint32_t g_watch_lo, g_watch_len;              // no watch                // on (the runtime follows CP15's control register)
+
+// ---- the address map outside the fast paths ------------------------------------------
+uint32_t nds_io_read(int cpu, uint32_t a, int size) { ARM_NO_TRIAL(); return nds_mmio_read(cpu, a, size); }
+void nds_io_write(int cpu, uint32_t a, uint32_t v, int size) { ARM_NO_TRIAL(); nds_mmio_write(cpu, a, v, size); }
+
+static uint8_t* host(int cpu, uint32_t a) {
+    return cpu == 9 ? nds_fast<9>(a) : nds_fast<7>(a);
+}
+
+bool nds_mem_write(int cpu, uint32_t addr, const void* src, size_t n) {
+    const uint8_t* s = (const uint8_t*)src;
+    for (size_t i = 0; i < n; ++i) {
+        uint32_t a = addr + (uint32_t)i;
+        uint8_t* p = host(cpu, a);
+        if (!p) return false;
+        *p = s[i];
+        nds_stored(p, 1);
+    }
+    return true;
+}
+
+bool nds_mem_read(int cpu, uint32_t addr, void* dst, size_t n) {
+    uint8_t* d = (uint8_t*)dst;
+    for (size_t i = 0; i < n; ++i) {
+        uint8_t* p = host(cpu, addr + (uint32_t)i);
+        if (!p) return false;
+        d[i] = *p;
+    }
+    return true;
+}
+
+// ---- modes ---------------------------------------------------------------------------
+static int bank_of(uint32_t mode) {
+    switch (mode) {
+    case 0x11: return ARM_BANK_FIQ;
+    case 0x12: return ARM_BANK_IRQ;
+    case 0x13: return ARM_BANK_SVC;
+    case 0x17: return ARM_BANK_ABT;
+    case 0x1B: return ARM_BANK_UND;
+    default: return ARM_BANK_USR;              // user, system (and the reserved modes)
+    }
+}
+
+void arm_set_mode(ArmContext& c, uint32_t mode) {
+    int ob = bank_of(c.mode), nb = bank_of(mode);
+    if (ob != nb) {
+        c.bank[ob][0] = c.r[13]; c.bank[ob][1] = c.r[14];
+        if ((ob == ARM_BANK_FIQ) != (nb == ARM_BANK_FIQ))
+            for (int i = 0; i < 5; ++i) { uint32_t t = c.r[8 + i]; c.r[8 + i] = c.fiq_other[i]; c.fiq_other[i] = t; }
+        c.r[13] = c.bank[nb][0]; c.r[14] = c.bank[nb][1];
+    }
+    c.mode = mode;
+}
+
+uint32_t arm_get_spsr(const ArmContext& c) {
+    int b = bank_of(c.mode);
+    return b == ARM_BANK_USR ? arm_get_cpsr(c) : c.spsr[b];
+}
+
+void arm_set_spsr(ArmContext& c, uint32_t v, uint32_t mask) {
+    int b = bank_of(c.mode);
+    if (b == ARM_BANK_USR) return;
+    uint32_t m = (mask & 1 ? 0xFFu : 0) | (mask & 2 ? 0xFF00u : 0) | (mask & 4 ? 0xFF0000u : 0) |
+                 (mask & 8 ? 0xFF000000u : 0);
+    c.spsr[b] = (c.spsr[b] & ~m) | (v & m);
+}
+
+void arm_restore_cpsr(ArmContext& c, uint32_t target) {
+    uint32_t t = 0;
+    if (bank_of(c.mode) != ARM_BANK_USR) {
+        uint32_t s = c.spsr[bank_of(c.mode)];
+        arm_set_cpsr(c, s, 0xF);
+        t = s >> 5 & 1;
+    }
+    c.pc = t ? (target & ~1u) | 1u : target & ~3u;
+}
+
+uint32_t arm_user_reg(const ArmContext& c, int n) {
+    int b = bank_of(c.mode);
+    if (n >= 13 && b != ARM_BANK_USR) return c.bank[ARM_BANK_USR][n - 13];
+    if (n >= 8 && n <= 12 && b == ARM_BANK_FIQ) return c.fiq_other[n - 8];
+    return c.r[n];
+}
+
+void arm_set_user_reg(ArmContext& c, int n, uint32_t v) {
+    int b = bank_of(c.mode);
+    if (n >= 13 && b != ARM_BANK_USR) c.bank[ARM_BANK_USR][n - 13] = v;
+    else if (n >= 8 && n <= 12 && b == ARM_BANK_FIQ) c.fiq_other[n - 8] = v;
+    else c.r[n] = v;
+}
+
+// ---- modules ---------------------------------------------------------------------------
+uint32_t nds_crc32(const uint8_t* p, size_t n, uint32_t crc) {
+#ifdef __ARM_FEATURE_CRC32
+    crc = ~crc;
+    for (; n >= 8; p += 8, n -= 8) { uint64_t v; std::memcpy(&v, p, 8); crc = __builtin_aarch64_crc32x(crc, v); }
+    for (; n; --n) crc = __builtin_aarch64_crc32b(crc, *p++);
+    return ~crc;
+#endif
+    static uint32_t table[256];
+    if (!table[1])
+        for (uint32_t i = 0; i < 256; ++i) {
+            uint32_t k = i;
+            for (int j = 0; j < 8; ++j) k = k & 1 ? 0xEDB88320u ^ (k >> 1) : k >> 1;
+            table[i] = k;
+        }
+    crc = ~crc;
+    for (size_t i = 0; i < n; ++i) crc = table[(crc ^ p[i]) & 0xFF] ^ (crc >> 8);
+    return ~crc;
+}
+
+const ArmModule* arm_module(const char* name) {
+    for (int i = 0; i < g_arm_nmodules; ++i)
+        if (!std::strcmp(g_arm_modules[i]->name, name)) return g_arm_modules[i];
+    return nullptr;
+}
+
+bool arm_identify(const ArmModule* m) {
+    for (uint32_t s = 0; s < m->nsegs; ++s) {
+        const ArmSegment& g = m->segs[s];
+        if (g.kind != ARM_SEG_PROGRAM) continue;   // not there until the program copies or loads it
+        if (!host(m->cpu, g.base)) continue;       // not memory the core holds (VRAM): not checked
+        std::vector<uint8_t> buf(g.size);          // a segment may span two memories (the ARM7's WRAMs)
+        if (!nds_mem_read(m->cpu, g.base, buf.data(), g.size)) return false;
+        if (nds_crc32(buf.data(), g.size) != g.crc) return false;
+    }
+    return true;
+}
+
+static const ArmModule* g_active[2];             // [0] the ARM9's, [1] the ARM7's
+
+void arm_activate(const ArmModule* m) { g_active[m->cpu == 9 ? 0 : 1] = m; }
+
+static int find_func(const ArmModule* m, uint32_t key) {
+    uint32_t lo = 0, hi = m->nfuncs;
+    while (lo < hi) {
+        uint32_t mid = (lo + hi) / 2;
+        if (m->funcs[mid].key < key) lo = mid + 1; else hi = mid;
+    }
+    return lo < m->nfuncs && m->funcs[lo].key == key ? (int)lo : -1;
+}
+
+// ---- which functions are in memory as built ----------------------------------------------
+// A function's state is unknown until a call reaches it; then its bytes are checked against the
+// crc32 of those it was built from, and the pages they lie in are watched. A store into those
+// very bytes makes it unknown again. All of it by the place in g_mem: either CPU's store counts,
+// and through any repetition of a memory.
+namespace {
+struct Watched { uint32_t lo, hi; const ArmModule* m; uint32_t i; };       // bytes of g_mem, within a page
+std::vector<Watched> g_watched[NDS_MEM >> 8];
+
+// Where the CPU fetches an instruction from (it does not see the DTCM), or null: not memory held here.
+const uint8_t* fetched(int cpu, uint32_t a) {
+    if (a >> 24 == 2) return g_main + (a & 0x3FFFFFu);
+    if (cpu == 9) return a < 0x02000000u ? g_itcm + (a & 0x7FFFu) : nullptr;
+    return a >> 23 == 7 ? g_wram7 + (a & 0xFFFFu) : a >> 23 == 6 ? g_swram + (a & 0x7FFFu) : nullptr;
+}
+
+// f(place in g_mem, size) for the function's bytes, page by page and in order; false when some are not there.
+template <class F> bool each_part(const ArmModule* m, uint32_t i, F f) {
+    for (uint32_t r = m->first[i]; r < m->first[i + 1]; ++r)
+        for (uint32_t a = m->ranges[r].base, end = a + m->ranges[r].size; a < end;) {
+            uint32_t n = std::min(end - a, 0x100u - (a & 0xFFu));
+            const uint8_t* p = fetched(m->cpu, a);
+            if (!p) return false;
+            f((uint32_t)(p - g_mem), n);
+            a += n;
+        }
+    return true;
+}
+
+// Whether all of a function lies in g_mem. One that does not (in VRAM) has no stores that could be
+// watched: its state stays unknown, and its bytes are read again each time it is asked.
+bool held(const ArmModule* m, uint32_t i) { return each_part(m, i, [](uint32_t, uint32_t) {}); }
+
+bool bytes_there(const ArmModule* m, uint32_t i) {
+    uint32_t crc = 0;
+    if (each_part(m, i, [&](uint32_t at, uint32_t n) { crc = nds_crc32(g_mem + at, n, crc); })) return crc == m->crcs[i];
+    crc = 0;
+    for (uint32_t r = m->first[i]; r < m->first[i + 1]; ++r)
+        for (uint32_t a = m->ranges[r].base, end = a + m->ranges[r].size; a < end; ++a) {
+            const uint8_t* p = fetched(m->cpu, a);
+            const uint8_t b = p ? *p : (uint8_t)nds_mmio_read(m->cpu, a, 1);
+            crc = nds_crc32(&b, 1, crc);
+        }
+    return crc == m->crcs[i];
+}
+
+void set_state(const ArmModule* m, uint32_t i, uint8_t to) {
+    if (g_arm_interp_only && to != ARM_UNKNOWN) return;      // stays unknown: its guard never lets it run
+    uint8_t& v = m->valid[i];
+    if (v == to || !held(m, i)) return;
+    if (v == ARM_UNKNOWN)
+        each_part(m, i, [&](uint32_t at, uint32_t n) {
+            g_watched[at >> 8].push_back({at, at + n, m, i});
+            g_code_page[at >> 8] = 1;
+        });
+    else if (to == ARM_UNKNOWN)
+        each_part(m, i, [&](uint32_t at, uint32_t) {
+            auto& w = g_watched[at >> 8];
+            for (size_t k = 0; k < w.size();)
+                if (w[k].m == m && w[k].i == i) { w[k] = w.back(); w.pop_back(); } else ++k;
+            if (w.empty()) g_code_page[at >> 8] = 0;
+        });
+    v = to;
+}
+}  // namespace
+
+// where the host's time goes (arm.h; the reports: machine.cpp)
+bool g_perf;
+int g_perf_part = PERF_HOST;
+uint64_t g_perf_at, g_perf_ticks[PERF_N], g_perf_count[4];
+
+void nds_code_written(uint32_t at, uint32_t n) {
+    ++g_perf_count[2];
+    auto& w = g_watched[at >> 8];
+    for (size_t k = 0; k < w.size();)
+        if (at < w[k].hi && at + n > w[k].lo) {
+            if (w[k].m->valid[w[k].i] == ARM_THERE) arm_code_changed();
+            set_state(w[k].m, w[k].i, ARM_UNKNOWN);             // (takes it out of w)
+        } else ++k;
+}
+
+void arm_all_unknown() {
+    for (int k = 0; k < g_arm_nmodules; ++k)
+        for (uint32_t i = 0; i < g_arm_modules[k]->nfuncs; ++i) set_state(g_arm_modules[k], i, ARM_UNKNOWN);
+}
+
+// ---- overlays ---------------------------------------------------------------------------
+// Every overlay function of the build, by key: overlays of one address may each have one there.
+namespace {
+struct OvFn { uint32_t key; const ArmModule* m; uint32_t i; };
+struct List {
+    std::vector<OvFn> fns;                       // sorted by key
+    std::vector<uint32_t> twins;                 // the fns that share their key with another
+    std::vector<const ArmModule*> found;         // modules with a function found since their last miss
+};
+List g_list[2];
+bool g_lists_made;
+
+void make_lists() {
+    g_lists_made = true;
+    for (int ci = 0; ci < 2; ++ci) {
+        List& A = g_list[ci];
+        for (int k = 0; k < g_arm_nmodules; ++k) {
+            const ArmModule* m = g_arm_modules[k];
+            if (m->cpu != (ci ? 7 : 9) || m->overlay < 0) continue;
+            for (uint32_t i = 0; i < m->nfuncs; ++i) A.fns.push_back({m->funcs[i].key, m, i});
+        }
+        std::stable_sort(A.fns.begin(), A.fns.end(), [](const OvFn& a, const OvFn& b) { return a.key < b.key; });
+        for (uint32_t j = 0; j < A.fns.size(); ++j)
+            if ((j && A.fns[j - 1].key == A.fns[j].key) || (j + 1 < A.fns.size() && A.fns[j + 1].key == A.fns[j].key)) A.twins.push_back(j);
+    }
+}
+
+// How much of an overlay is in memory: of up to 48 of its functions, spread over it.
+uint32_t how_much_there(const ArmModule* m) {
+    uint32_t n = std::min<uint32_t>(48, m->nfuncs), hits = 0;
+    for (uint32_t k = 0; k < n; ++k) hits += bytes_there(m, (uint32_t)((uint64_t)k * m->nfuncs / n));
+    return n ? hits * 1024 / n : 0;
+}
+
+// The overlay function at key whose bytes are in memory, or null.
+const OvFn* overlay_fn(int cpu, uint32_t key) {
+    if (!g_lists_made) make_lists();
+    List& A = g_list[cpu == 9 ? 0 : 1];
+    auto first = std::lower_bound(A.fns.begin(), A.fns.end(), key, [](const OvFn& f, uint32_t k) { return f.key < k; });
+    auto last = first;
+    bool fresh = false;
+    for (; last != A.fns.end() && last->key == key; ++last) {
+        if (last->m->valid[last->i] == ARM_THERE) return &*last;
+        fresh |= last->m->valid[last->i] == ARM_UNKNOWN;
+    }
+    if (!fresh) return nullptr;
+    // Overlays of one address may hold the very same function there, but what it calls differs:
+    // the one that is in memory as a whole is meant.
+    const OvFn* best = nullptr;
+    uint32_t most = 0;
+    bool only = true;
+    for (auto k = first; k != last; ++k) {
+        if (!bytes_there(k->m, k->i)) {
+            if (k->m->valid[k->i] == ARM_UNKNOWN) A.found.erase(std::remove(A.found.begin(), A.found.end(), k->m), A.found.end());
+        } else if (!best) {
+            best = &*k;
+        } else {
+            if (only) { only = false; most = how_much_there(best->m); }
+            uint32_t s = how_much_there(k->m);
+            if (s > most) { most = s; best = &*k; }
+        }
+    }
+    for (auto k = first; k != last; ++k) set_state(k->m, k->i, &*k == best ? ARM_THERE : ARM_GONE);
+    if (best && std::find(A.found.begin(), A.found.end(), best->m) == A.found.end()) {
+        // the overlays whose area meets its area are taken for gone (found again
+        // when one of their functions is): each change of hands is told
+        const ArmSegment& s = best->m->segs[0];
+        A.found.erase(std::remove_if(A.found.begin(), A.found.end(), [&](const ArmModule* o) {
+            return s.base < o->segs[0].base + o->segs[0].size && o->segs[0].base < s.base + s.size;
+        }), A.found.end());
+        A.found.push_back(best->m);
+        arm_overlay_found(cpu, best->m);
+        // which of two overlays' equal functions is meant may have changed with it
+        for (uint32_t k : A.twins) if (A.fns[k].key != key) set_state(A.fns[k].m, A.fns[k].i, ARM_UNKNOWN);
+    }
+    return best;
+}
+
+// Whether the function i of m is in memory as built (and the one meant, of two overlays' equal ones).
+bool is_there(const ArmModule* m, uint32_t i) {
+    if (m->valid[i] == ARM_UNKNOWN) {
+        if (m->overlay >= 0) { const OvFn* f = overlay_fn(m->cpu, m->funcs[i].key); return f && f->m == m; }
+        bool there = bytes_there(m, i);
+        set_state(m, i, there ? ARM_THERE : ARM_GONE);
+        return there;
+    }
+    return m->valid[i] == ARM_THERE;
+}
+}  // namespace
+
+ArmFunc arm_lookup(int cpu, uint32_t key) {
+    const ArmModule* m = g_active[cpu == 9 ? 0 : 1];
+    if (!m) return nullptr;
+    int i = find_func(m, key);
+    if (i >= 0 && is_there(m, (uint32_t)i)) return m->funcs[i].fn;
+    const OvFn* f = overlay_fn(cpu, key);
+    return f ? f->m->funcs[f->i].fn : nullptr;
+}
+
+// The function a module's code means by `here | i`: its CPU's overlay (0: the program), and its place there.
+enum : uint32_t { kPlace = (1u << 20) - 1 };
+static const ArmModule& module_of(const ArmContext& c, uint32_t which) {
+    const int ci = c.cpu == 9 ? 0 : 1;
+    if (which >> 20 == 0) return *g_active[ci];
+    static const ArmModule* of[2][4096];
+    const ArmModule*& m = of[ci][which >> 20];
+    for (int k = 0; !m; ++k)
+        if (g_arm_modules[k]->cpu == c.cpu && g_arm_modules[k]->overlay == (int)(which >> 20) - 1) m = g_arm_modules[k];
+    return *m;
+}
+
+// What lies in function i's place, from `key` on.
+static void interpret_there(ArmContext& c, const ArmModule& m, uint32_t i, uint32_t key) {
+    arm_stale(c, key);
+    uint32_t lo = ~0u, hi = 0;
+    for (uint32_t r = m.first[i]; r < m.first[i + 1]; ++r) {
+        lo = std::min(lo, m.ranges[r].base);
+        hi = std::max(hi, m.ranges[r].base + m.ranges[r].size);
+    }
+    arm_interpret_in(c, key, lo, hi);
+}
+
+// The guard of a function: other code took its place, or its bytes changed.
+bool arm_replaced(ArmContext& c, uint32_t which) {
+    const ArmModule& m = module_of(c, which);
+    const uint32_t i = which & kPlace;
+    const uint32_t key = m.funcs[i].key;
+    if (g_arm_interp_only) { arm_interpret(c, key); return true; }
+    if (is_there(&m, i)) return false;
+    ArmFunc f = arm_lookup(c.cpu, key);
+    if (f && f != m.funcs[i].fn) { f(c); return true; }
+    interpret_there(c, m, i, key);
+    return true;
+}
+
+// The same in the middle of it: on from `key`, one of its addresses.
+bool arm_resumed(ArmContext& c, uint32_t which, uint32_t key) {
+    const ArmModule& m = module_of(c, which);
+    const uint32_t i = which & kPlace;
+    if (g_arm_interp_only || is_there(&m, i)) return false;
+    if (m.valid[i] == ARM_GONE && bytes_there(&m, i)) return false;     // an equal function of another overlay
+    interpret_there(c, m, i, key);
+    return true;
+}
+
+bool arm_returned(ArmContext& c, uint32_t which) { return arm_resumed(c, which, c.pc); }
+
+// ---- recompiled against interpreted (NDS_CHECKED) -----------------------------------------
+#ifdef NDS_CHECKED
+int g_arm_trial, g_arm_checking;
+bool g_arm_own_return, g_arm_unwound;
+namespace {
+struct Old { uint32_t at; uint8_t n, b[4]; };
+std::vector<Old> g_journal;
+struct { long functions, calls, alike, left, differ; } g_check;
+// A call that differed, kept to be run again (arm_check_replay): the state before it and all of g_mem.
+struct Case { char magic[8]; uint32_t context, mem, which, key, nth, dtcm_base, dtcm_size; ArmContext c; };
+const char kCase[9] = "NDSCASE1";
+std::unordered_map<const ArmModule*, std::vector<uint32_t>> g_calls_of;
+const int32_t kTrial = 4096;                     // safe points a trial may take
+
+void undo() {
+    for (size_t k = g_journal.size(); k--;) {
+        const Old& o = g_journal[k];
+        std::memcpy(g_mem + o.at, o.b, o.n);
+        nds_stored(g_mem + o.at, o.n);
+    }
+    g_journal.clear();
+}
+}  // namespace
+
+std::string g_arm_cases;                        // the folder they go to; none kept without it
+static void keep_case(const ArmContext& before, uint32_t which, uint32_t key, uint32_t nth) {
+    static int kept;
+    if (g_arm_cases.empty() || kept == 16) return;
+    std::vector<uint8_t> mem(g_mem, g_mem + NDS_MEM);
+    for (size_t k = g_journal.size(); k--;) std::memcpy(&mem[g_journal[k].at], g_journal[k].b, g_journal[k].n);
+    Case s{{}, sizeof(ArmContext), NDS_MEM, which, key, nth, g_dtcm_base, g_dtcm_size, before};
+    std::memcpy(s.magic, kCase, 8);
+    char name[48];
+    std::snprintf(name, sizeof name, "/case-arm%d-%08X-%u.bin", before.cpu, key, nth);
+    FILE* f = std::fopen((g_arm_cases + name).c_str(), "wb");
+    if (!f) return;
+    const bool ok = std::fwrite(&s, sizeof s, 1, f) == 1 && std::fwrite(mem.data(), mem.size(), 1, f) == 1;
+    if (std::fclose(f) || !ok) std::fprintf(stderr, "[check] %s: not written\n", name + 1);
+    else ++kept;
+}
+
+void nds_journal(const uint8_t* p, uint32_t n) {
+    Old o{(uint32_t)(p - g_mem), (uint8_t)n, {}};
+    std::memcpy(o.b, p, n);
+    g_journal.push_back(o);
+}
+
+bool arm_checked(ArmContext& c, uint32_t which) {
+    if (!g_arm_checking || g_arm_trial || g_arm_interp_only) return false;
+    const ArmModule& m = module_of(c, which);
+    const uint32_t i = which & kPlace;
+    auto& calls = g_calls_of[&m];
+    if (calls.empty()) calls.resize(m.nfuncs);
+    const uint32_t nth = ++calls[i];
+    if (nth > 1 && nth != 10 && nth != 100 && nth != 1000) return false;
+    g_check.functions += nth == 1;
+    ++g_check.calls;
+    const ArmContext before = c;
+    const uint32_t key = m.funcs[i].key;
+    g_arm_trial = 1;
+    g_arm_own_return = g_arm_unwound = false;
+    c.budget = kTrial;
+    bool done = false;
+    g_arm_interp_only = 1;
+    try { arm_interpret_to(c, key, before.r[14]); done = true; } catch (const ArmTrial&) { }
+    g_arm_interp_only = 0;
+    const ArmContext want = c;
+    std::vector<Old> wrote;                      // what the interpreter left where it wrote
+    if (done)
+        for (const Old& j : g_journal) { Old o = j; std::memcpy(o.b, g_mem + o.at, o.n); wrote.push_back(o); }
+    undo();
+    c = before;
+    // (more of the stack taken down than it put there, or lr set again by a loop's call to what it was: a part of
+    // a function, jumped into; lr is not its return, and where the interpreter ended means nothing)
+    if (!done || want.r[13] > before.r[13] || g_arm_own_return) { g_arm_trial = 0; ++g_check.left; return false; }
+    c.budget = kTrial;
+    try { m.funcs[i].fn(c); } catch (const ArmTrial&) { done = false; }
+    g_arm_trial = 0;
+    if (!done && g_arm_unwound) {                // a saved context loaded on the way: not comparable
+        undo();
+        c = before;
+        ++g_check.left;
+        return false;
+    }
+    if (!done) {                                 // recompiled, it went where the interpreter did not
+        keep_case(before, which, key, nth);
+        undo();
+        c = before;
+        ++g_check.differ;
+        std::fprintf(stderr, "[check] ARM%d %s %08X: recompiled, it reaches the hardware or runs on\n", c.cpu, m.name, key);
+        return false;
+    }
+    if (c.pc != before.r[14]) {                  // it returns elsewhere than to lr (a shared tail): not comparable
+        ++g_check.left;
+    } else {
+        char what[256];
+        int n = 0;
+        auto say = [&](const char* name, uint32_t got, uint32_t w) {
+            if (got != w && n < 200) n += std::snprintf(what + n, sizeof what - (size_t)n, " %s=%08X (want %08X)", name, got, w);
+        };
+        static const char* const names[15] = {"r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12", "sp", "lr"};
+        for (int r = 0; r < 15; ++r) say(names[r], c.r[r], want.r[r]);
+        say("cpsr", arm_get_cpsr(c), arm_get_cpsr(want));
+        char at_[24];
+        auto say_mem = [&](uint32_t at, uint8_t w) { std::snprintf(at_, sizeof at_, "g_mem[%X]", at); say(at_, g_mem[at], w); };
+        for (const Old& o : wrote)
+            if (std::memcmp(g_mem + o.at, o.b, o.n)) {
+                for (uint32_t b = 0; b < o.n; ++b) say_mem(o.at + b, o.b[b]);
+                break;
+            }
+        std::unordered_map<uint32_t, uint8_t> first;                   // what it alone wrote must be as it was
+        for (const Old& j : g_journal) for (uint32_t b = 0; b < j.n; ++b) first.emplace(j.at + b, j.b[b]);
+        for (const Old& o : wrote) for (uint32_t b = 0; b < o.n; ++b) first.erase(o.at + b);
+        for (auto& [at, b] : first) if (g_mem[at] != b) { say_mem(at, b); break; }
+        if (n) {
+            ++g_check.differ;
+            std::fprintf(stderr, "[check] ARM%d %s %08X, call %u:%s\n", c.cpu, m.name, key, nth, what);
+            keep_case(before, which, key, nth);
+        } else {
+            ++g_check.alike;
+        }
+    }
+    g_journal.clear();
+    c.budget = before.budget - (kTrial - c.budget);
+    return true;
+}
+
+bool arm_check_replay(const char* path) {
+    Case s;
+    std::vector<uint8_t> mem(NDS_MEM);
+    FILE* f = std::fopen(path, "rb");
+    const bool ok = f && std::fread(&s, sizeof s, 1, f) == 1 && !std::memcmp(s.magic, kCase, 8) &&
+                    s.context == sizeof(ArmContext) && s.mem == NDS_MEM && std::fread(mem.data(), NDS_MEM, 1, f) == 1 &&
+                    (s.c.cpu == 9 || s.c.cpu == 7);
+    if (f) std::fclose(f);
+    if (!ok) { std::fprintf(stderr, "%s: not a case of this version\n", path); return false; }
+    arm_all_unknown();
+    std::memcpy(g_mem, mem.data(), NDS_MEM);
+    g_dtcm_base = s.dtcm_base;
+    g_dtcm_size = s.dtcm_size;
+    // (looked for by its address: another build of the game may count its functions otherwise)
+    const ArmModule* m = nullptr;
+    if (s.which >> 20 == 0) m = g_active[s.c.cpu == 9 ? 0 : 1];
+    else for (int k = 0; k < g_arm_nmodules; ++k)
+        if (g_arm_modules[k]->cpu == s.c.cpu && g_arm_modules[k]->overlay == (int)(s.which >> 20) - 1) m = g_arm_modules[k];
+    const int i = m ? find_func(m, s.key) : -1;
+    if (i < 0) { std::fprintf(stderr, "%08X: no function of this build\n", s.key); return false; }
+    g_calls_of.clear();
+    g_check = {};
+    g_arm_checking = 1;
+    std::fprintf(stderr, "ARM%d %s %08X, call %u\n", s.c.cpu, m->name, s.key, s.nth);
+    ArmContext c = s.c;
+    arm_checked(c, (s.which & ~kPlace) | (uint32_t)i);
+    return true;
+}
+
+int arm_check_report() {
+    std::printf("interpreted: %llu instructions\n", (unsigned long long)g_arm_interpreted);
+    if (!g_arm_checking) return 0;
+    std::printf("checked: %ld functions, %ld calls: %ld alike, %ld different, %ld not comparable (hardware, waits)\n",
+                g_check.functions, g_check.calls, g_check.alike, g_check.differ, g_check.left);
+    return g_check.differ != 0;
+}
+#else
+int arm_check_report() { return 0; }
+#endif
+
+static bool has_landing(const ArmModule* m, uint32_t key) {
+    if (!m || !m->nlandings) return false;
+    const uint32_t* e = m->landings + m->nlandings;
+    const uint32_t* p = std::lower_bound(m->landings, e, key);
+    return p != e && *p == key;
+}
+
+bool arm_is_landing(int cpu, uint32_t key) {
+    if (has_landing(g_active[cpu == 9 ? 0 : 1], key)) return true;
+    if (!g_lists_made) make_lists();
+    for (const ArmModule* m : g_list[cpu == 9 ? 0 : 1].found)     // a landing in an overlay found in memory
+        if ((key & ~1u) - m->segs[0].base < m->segs[0].size && has_landing(m, key)) return true;
+    return false;
+}
+
+// ---- the profile (NDS_PROFILE) ---------------------------------------------------------------
+#ifdef NDS_PROFILE
+uint32_t g_prof_at[2];
+int64_t g_prof_interp[2] = {-1, -1};
+namespace {
+std::unordered_map<uint32_t, uint64_t> g_prof_calls, g_prof_samples;
+std::unordered_map<uint64_t, uint64_t> g_prof_interp_samples, g_prof_interp_calls, g_prof_stale;   // (CPU, key)
+std::unordered_map<uint64_t, uint64_t> g_prof_indirect;            // (site, target)
+std::unordered_map<uint64_t, uint64_t> g_prof_bad[2];              // (where it went, where it was expected), by CPU
+}  // namespace
+
+void nds_prof_call(uint32_t which) { ++g_prof_calls[which]; }
+void nds_prof_sample(int cpu, uint32_t weight) {
+    const int k = cpu == 7;
+    if (g_prof_interp[k] >= 0) g_prof_interp_samples[(uint64_t)cpu << 32 | (uint64_t)g_prof_interp[k]] += weight;
+    else g_prof_samples[g_prof_at[k]] += weight;
+}
+void nds_prof_interpreted(int cpu, uint32_t key) { ++g_prof_interp_calls[(uint64_t)cpu << 32 | key]; }
+void nds_prof_bad_return(int cpu, uint32_t pc, uint32_t expected) { ++g_prof_bad[cpu == 7][(uint64_t)pc << 32 | expected]; }
+void nds_prof_stale(int cpu, uint32_t key) { ++g_prof_stale[(uint64_t)cpu << 32 | key]; }
+
+// Lines of "what CPU MODULE KEY COUNT" (MODULE: -1 the program, else the overlay), the most first in each kind.
+void nds_profile_write(const char* path) {
+    FILE* f = std::fopen(path, "w");
+    if (!f) return;
+    auto key_of = [](uint32_t which, int& cpu, int& ov) -> uint32_t {
+        cpu = which >> 31 ? 7 : 9;
+        ov = (int)((which >> 20) & 0x7FF) - 1;
+        for (int k = 0; k < g_arm_nmodules; ++k) {
+            const ArmModule* m = g_arm_modules[k];
+            if (m->cpu == cpu && m->overlay == ov && (which & kPlace) < m->nfuncs) return m->funcs[which & kPlace].key;
+        }
+        return 0;
+    };
+    auto sorted = [](const auto& map) {
+        std::vector<std::pair<uint64_t, uint64_t>> v(map.begin(), map.end());
+        std::sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.second > b.second; });
+        return v;
+    };
+    for (const char* what : {"sample", "call"})
+        for (auto& [w, n] : sorted(what[0] == 's' ? g_prof_samples : g_prof_calls)) {
+            int cpu, ov;
+            const uint32_t key = key_of((uint32_t)w, cpu, ov);
+            if (key || w) std::fprintf(f, "%s %d %d %08X %llu\n", what, cpu, ov, key, (unsigned long long)n);
+        }
+    const std::pair<const char*, const std::unordered_map<uint64_t, uint64_t>*> places[] = {
+        {"interp-sample", &g_prof_interp_samples}, {"interp-call", &g_prof_interp_calls}, {"stale", &g_prof_stale}};
+    for (auto& [what, map] : places)
+        for (auto& [k, n] : sorted(*map))
+            std::fprintf(f, "%s %d %08X %llu\n", what, (int)(k >> 32), (uint32_t)k, (unsigned long long)n);
+    for (int k = 0; k < 2; ++k)
+        for (auto& [w, n] : sorted(g_prof_bad[k]))
+            std::fprintf(f, "bad-return %d %08X %08X %llu\n", k ? 7 : 9, (uint32_t)(w >> 32), (uint32_t)w, (unsigned long long)n);
+    for (auto& [k, n] : sorted(g_prof_indirect))
+        std::fprintf(f, "indirect %d %08X %08X %llu\n", (int)(k >> 63) ? 7 : 9, (uint32_t)(k >> 32) & 0x7FFFFFFFu, (uint32_t)k, (unsigned long long)n);
+    std::fclose(f);
+}
+#define NDS_PROF_INDIRECT(c, site, key) (++g_prof_indirect[(uint64_t)((c).cpu == 7) << 63 | (uint64_t)((site) & 0x7FFFFFFFu) << 32 | (key)])
+#else
+void nds_profile_write(const char*) {}
+#define NDS_PROF_INDIRECT(c, site, key) ((void)0)
+#endif
+
+void arm_call(ArmContext& c, uint32_t key) {
+    NDS_PROF_INDIRECT(c, c.r[14], key);
+    if (ArmFunc f = arm_lookup(c.cpu, key)) f(c);
+    else arm_call_unknown(c, key);
+}
+
+// A jump through a register whose target analysis did not know: an entry is
+// a tail call; anything else is taken for a return (a copy of lr, a saved
+// return address) and checked by the caller's ARM_RET.
+void arm_jump(ArmContext& c, uint32_t key) {
+    NDS_PROF_INDIRECT(c, 0, key);
+    if (ArmFunc f = arm_lookup(c.cpu, key)) f(c);
+    else c.pc = key;
+}

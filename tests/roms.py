@@ -1,0 +1,588 @@
+"""Small cartridges, each of one thing a DS does, that say themselves whether it went right:
+
+    python tests/roms.py [NAME ...] [--out DIR] [--frames 120]
+
+Needs g++ and core/bin/nds-core (Linux or WSL). Each cartridge is made here (ARM9 at 0x02000000, ARM7 at
+0x02380000), converted by the core, built with the headless host and run three ways: recompiled, interpreted
+(NDS_INTERP) and checked against the interpreter (NDS_CHECK). Its ARM9 writes PASS or FAIL at 0x02300000 and
+what it saw after it; the run reads them back (NDS_PEEK). A cartridge that does not finish in time fails too.
+
+  literal_write   a literal written by the program and read again by the same function
+  unaligned       ldr, ldrh and ldrsh across their alignment, from the code and from data
+  code_copy       a function written over by a copy of another one, then put back
+  dma_code        the same by DMA
+  cache_flush     an instruction written, the instruction cache invalidated, the function called
+  timer_irq       a timer's interrupts counted by a handler of the program's own
+  intr_wait       the same, each waited for with the BIOS's IntrWait
+  ipc_sync        the ARM9 and the ARM7 answering each other through IPCSYNC
+  ipc_fifo        ... through the IPC FIFO
+  shared_ram      ... through a word of main RAM, 200 times: each CPU waits in a loop for the other
+  dma_vblank      a DMA of each CPU that waits for VBlank
+  timer_cascade   timer 2 counting timer 1's overflows
+  gx_matrix       the geometry engine: 4x4 and 4x3 multiplications, the clip matrix, POS_TEST, VEC_TEST
+  dma_display     a DMA in step with the start of display: a word a line, lines 2-193, then it stops
+  mmem_capture    main memory display fed by DMA, captured into VRAM"""
+import argparse
+import concurrent.futures
+import os
+import struct
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [ROOT, os.path.join(ROOT, "tools")]
+import build                                            # noqa: E402
+from ndskit.recomp.selftest import Asm                  # noqa: E402
+
+BASE9, BASE7 = 0x02000000, 0x02380000
+RES = 0x02300000                                        # PASS / FAIL, then what was seen
+SHARED = 0x02310000
+PASS, FAIL = 0x50415353, 0x4641494C
+RT = os.path.join(ROOT, "ndskit", "runtime")
+HOST = os.path.join(ROOT, "platform", "headless")
+RUNTIME = "core interp machine bios mmio system video gpu2d gx png cart spi sound input".split()
+IME, IE, IF = 0x04000208, 0x04000210, 0x04000214
+EQ, NE, GE, LT, AL = 0, 1, 10, 11, 14
+
+
+class Prog(Asm):
+    """An Asm with constants: li(rd, value) loads one from a pool that pool() puts down."""
+
+    def __init__(self, base):
+        super().__init__(base)
+        self.lits, self.n = [], 0
+
+    def li(self, rd, value, cond=AL):
+        self.n += 1
+        name = "lit%d" % self.n
+        self.lits.append((name, value))
+        self.ldr_lit(rd, name, cond)
+
+    def pool(self):
+        for name, v in self.lits:
+            self.label(name)
+            self.word(v if not isinstance(v, str) else (lambda L, pc, v=v: L[v]))
+        self.lits = []
+
+    def str_(self, rd, rn, off=0):
+        self.mem(False, rd, rn, off)
+
+    def ldr(self, rd, rn, off=0):
+        self.mem(True, rd, rn, off)
+
+    def strh(self, rd, rn):
+        self.word(0xE1C000B0 | rn << 16 | rd << 12)
+
+    def put(self, addr, value, half=False):
+        """*addr = value, with r0 and r1."""
+        self.li(0, addr)
+        self.li(1, value)
+        self.strh(1, 0) if half else self.str_(1, 0)
+
+    def wait(self, addr, mask, want, cond=EQ):
+        """Until (*addr & mask) == want (cond EQ) or >= want (GE): r0-r2."""
+        top = "w%d" % len(self.labels)
+        self.label(top)
+        self.li(0, addr)
+        self.ldr(1, 0)
+        self.li(2, mask)
+        self.dp("and", 1, 1, rm=2)
+        self.li(2, want)
+        self.dp("cmp", 0, 1, rm=2)
+        self.b(top, cond=NE if cond == EQ else LT)
+
+    def finish(self, checks):
+        """checks: (register, want, 'eq' or 'ge'): PASS when all hold. The registers go to RES + 4..."""
+        self.li(12, RES)
+        for k, (r, _, _) in enumerate(checks):
+            self.str_(r, 12, 4 + 4 * k)
+        for k, (r, want, how) in enumerate(checks):
+            self.li(11, want)
+            self.dp("cmp", 0, r, rm=11, cond=AL if k == 0 else ok)
+            ok = EQ if how == "eq" else GE
+        self.li(0, PASS, cond=ok)
+        self.li(0, FAIL, cond=ok ^ 1)
+        self.str_(0, 12)
+        self.label("end")
+        self.b("end")
+        self.pool()
+
+
+def call(a, label):
+    a.b(label, link=True)
+
+
+def idle7():
+    a = Prog(BASE7)
+    a.label("end")
+    a.b("end")
+    return a
+
+
+def ret(n):
+    return 0xE3A00000 | n                               # mov r0, #n
+
+
+# ---- the tests: (ARM9 program, ARM7 program) ---------------------------------------------------
+def literal_write():
+    a = Prog(BASE9)
+    call(a, "F")
+    a.dp("mov", 4, 0, rm=0)
+    a.li(1, "Flit")
+    a.dp("mov", 2, 0, imm=9)
+    a.str_(2, 1)
+    call(a, "F")
+    a.dp("mov", 5, 0, rm=0)
+    a.finish([(4, 7, "eq"), (5, 9, "eq")])
+    a.label("F")
+    a.word(0xE59F0000)                                  # ldr r0, [pc]: the word after bx lr
+    a.bx(14)
+    a.label("Flit")
+    a.word(7)
+    return a, idle7()
+
+
+def unaligned():
+    a = Prog(BASE9)
+    a.word(0xE59F4001)                                  # ldr r4, [pc, #1]: the word at +8, rotated by 8
+    a.b("o1")
+    a.word(0x44332211)
+    a.label("o1")
+    a.word(0xE1DF50B1)                                  # ldrh r5, [pc, #1]: the ARM9 reads the halfword at +8
+    a.b("o2")
+    a.word(0x44338011)
+    a.label("o2")
+    a.word(0xE1DF60F3)                                  # ldrsh r6, [pc, #3]: ... at +10
+    a.b("o3")
+    a.word(0x80112233)
+    a.label("o3")
+    a.li(1, "data")
+    a.dp("add", 1, 1, imm=3)
+    a.ldr(7, 1)                                          # ldr r7, [data + 3]: rotated by 24
+    a.finish([(4, 0x11443322, "eq"), (5, 0x8011, "eq"), (6, 0xFFFF8011, "eq"), (7, 0x33221144, "eq")])
+    a.label("data")
+    a.word(0x44332211)
+    return a, idle7()
+
+
+def copy_words(a, src, dst, n):
+    a.li(1, src)
+    a.li(2, dst)
+    for k in range(n):
+        a.ldr(3, 1, 4 * k)
+        a.str_(3, 2, 4 * k)
+
+
+def code_copy():
+    a = Prog(BASE9)
+    call(a, "F")
+    a.dp("mov", 4, 0, rm=0)
+    copy_words(a, "G", "F", 2)
+    call(a, "F")
+    a.dp("mov", 5, 0, rm=0)
+    copy_words(a, "H", "F", 2)
+    call(a, "F")
+    a.dp("mov", 6, 0, rm=0)
+    a.finish([(4, 1, "eq"), (5, 2, "eq"), (6, 1, "eq")])
+    for name, n in (("F", 1), ("G", 2), ("H", 1)):
+        a.label(name)
+        a.word(ret(n))
+        a.bx(14)
+    return a, idle7()
+
+
+def dma_code():
+    a = Prog(BASE9)
+    call(a, "F")
+    a.dp("mov", 4, 0, rm=0)
+    a.put(0x040000B0, "G")
+    a.put(0x040000B4, "F")
+    a.put(0x040000B8, 0x84000002)                       # 2 words, now
+    a.wait(0x040000B8, 0x80000000, 0)
+    call(a, "F")
+    a.dp("mov", 5, 0, rm=0)
+    a.finish([(4, 1, "eq"), (5, 2, "eq")])
+    for name, n in (("F", 1), ("G", 2)):
+        a.label(name)
+        a.word(ret(n))
+        a.bx(14)
+    return a, idle7()
+
+
+def cache_flush():
+    a = Prog(BASE9)
+    call(a, "F")
+    a.dp("mov", 4, 0, rm=0)
+    a.li(1, "F")
+    a.li(2, ret(3))
+    a.str_(2, 1)
+    a.dp("mov", 0, 0, imm=0)
+    a.word(0xEE070F15)                                  # mcr p15, 0, r0, c7, c5, 0: the instruction cache let go
+    call(a, "F")
+    a.dp("mov", 5, 0, rm=0)
+    a.finish([(4, 1, "eq"), (5, 3, "eq")])
+    a.label("F")
+    a.word(ret(1))
+    a.bx(14)
+    return a, idle7()
+
+
+def timers(wait):
+    a = Prog(BASE9)
+    a.put(SHARED, 0)
+    a.put(0x03003FFC, "irq")                             # the handler, where the BIOS looks for it
+    a.put(0x04000100, 0xC000, half=True)                 # timer 0: from 0xC000, every 16384 cycles
+    a.put(0x04000102, 0xC0, half=True)                   # on, with its interrupt
+    a.put(IE, 8)
+    a.put(IME, 1)
+    a.mrs(0)
+    a.dp("bic", 0, 0, imm=0x80)
+    a.msr(1, rm=0)                                       # interrupts let in
+    if wait:
+        for _ in range(20):
+            a.dp("mov", 0, 0, imm=1)
+            a.dp("mov", 1, 0, imm=8)
+            a.word(0xEF040000)                           # swi IntrWait
+    else:
+        a.wait(SHARED, 0xFFFFFFFF, 20, cond=GE)
+    a.put(IME, 0)
+    a.li(1, SHARED)
+    a.ldr(4, 1)
+    a.finish([(4, 20, "ge")])
+    a.label("irq")                                       # count; acknowledge; tell IntrWait
+    a.li(0, SHARED)
+    a.ldr(1, 0)
+    a.dp("add", 1, 1, imm=1)
+    a.str_(1, 0)
+    a.put(IF, 8)
+    a.li(0, 0x03003FF8)
+    a.ldr(1, 0)
+    a.dp("orr", 1, 1, imm=8)
+    a.str_(1, 0)
+    a.bx(14)
+    a.pool()
+    return a, idle7()
+
+
+def timer_irq():
+    return timers(False)
+
+
+def intr_wait():
+    return timers(True)
+
+
+def ipc_sync():
+    a = Prog(BASE9)
+    a.put(0x04000180, 0x500)                             # out: 5
+    a.wait(0x04000180, 0xF, 6)                           # in: 6
+    a.li(0, 0x04000180)
+    a.ldr(4, 0)
+    a.dp("and", 4, 4, imm=0xF)
+    a.finish([(4, 6, "eq")])
+    b = Prog(BASE7)
+    b.wait(0x04000180, 0xF, 5)
+    b.put(0x04000180, 0x600)
+    b.label("end")
+    b.b("end")
+    b.pool()
+    return a, b
+
+
+def ipc_fifo():
+    a = Prog(BASE9)
+    a.put(0x04000184, 0x8008)                            # on, the send side emptied
+    a.put(0x04000188, 0x1234)
+    a.wait(0x04000184, 0x100, 0)                         # until something is received
+    a.li(0, 0x04100000)
+    a.ldr(4, 0)
+    a.finish([(4, 0x1235, "eq")])
+    b = Prog(BASE7)
+    b.put(0x04000184, 0x8008)
+    b.wait(0x04000184, 0x100, 0)
+    b.li(0, 0x04100000)
+    b.ldr(1, 0)
+    b.dp("add", 1, 1, imm=1)
+    b.li(0, 0x04000188)
+    b.str_(1, 0)
+    b.label("end")
+    b.b("end")
+    b.pool()
+    return a, b
+
+
+def shared_ram():
+    """For i in 1..200: the ARM9 writes i at SHARED and waits for i at SHARED + 4, which the ARM7 writes back."""
+    a = Prog(BASE9)
+    a.put(SHARED + 4, 0)
+    a.dp("mov", 4, 0, imm=0)
+    a.label("next")
+    a.dp("add", 4, 4, imm=1)
+    a.li(5, SHARED)
+    a.str_(4, 5)
+    a.label("wait")
+    a.ldr(6, 5, 4)
+    a.dp("cmp", 0, 6, rm=4)
+    a.b("wait", cond=NE)
+    a.dp("cmp", 0, 4, imm=200)
+    a.b("next", cond=LT)
+    a.finish([(6, 200, "eq")])
+    b = Prog(BASE7)
+    b.li(5, SHARED)
+    b.label("loop")
+    b.ldr(6, 5)
+    b.ldr(7, 5, 4)
+    b.dp("cmp", 0, 6, rm=7)
+    b.word(0x15856004)                                   # strne r6, [r5, #4]
+    b.b("loop")
+    b.pool()
+    return a, b
+
+
+def dma_vblank():
+    """DMA 0 of the ARM9 waiting for VBlank: nothing copied at once, the word there after it; the ARM7's DMA 1 too,
+    which says what it saw at SHARED + 8, + 12."""
+    a = Prog(BASE9)
+    a.put(SHARED + 8, 0)
+    a.put(SHARED + 12, 0)
+    a.put(SHARED + 16, 0)
+    a.put(0x040000B0, "src")
+    a.put(0x040000B4, SHARED)
+    a.put(0x040000B8, 0x8C000001)                       # 1 word, at VBlank (mode 1)
+    a.li(0, SHARED)
+    a.ldr(4, 0)                                          # not yet
+    a.wait(SHARED, 0xFFFFFFFF, 0x12345678)
+    a.ldr(5, 0)
+    a.wait(SHARED + 16, 0xFFFFFFFF, 1)                   # the ARM7 is done
+    a.li(0, SHARED)
+    a.ldr(6, 0, 8)
+    a.ldr(7, 0, 12)
+    a.finish([(4, 0, "eq"), (5, 0x12345678, "eq"), (6, 0, "eq"), (7, 0x9ABCDEF0, "eq")])
+    a.label("src")
+    a.word(0x12345678)
+    b = Prog(BASE7)
+    b.put(SHARED + 4, 0)
+    b.put(0x040000BC, "src7")
+    b.put(0x040000C0, SHARED + 4)
+    b.put(0x040000C4, 0x94000001)                       # DMA 1: 1 word at VBlank (mode 1, bits 28-29)
+    b.li(0, SHARED + 4)
+    b.ldr(6, 0)
+    b.li(0, SHARED + 8)
+    b.str_(6, 0)
+    b.wait(SHARED + 4, 0xFFFFFFFF, 0x9ABCDEF0)
+    b.li(0, SHARED + 4)
+    b.ldr(6, 0)
+    b.li(0, SHARED + 12)
+    b.str_(6, 0)
+    b.put(SHARED + 16, 1)
+    b.label("end")
+    b.b("end")
+    b.label("src7")
+    b.word(0x9ABCDEF0)
+    b.pool()
+    return a, b
+
+
+def timer_cascade():
+    """Timer 2 counting the overflows of timer 1 (which counts from 0xFFF0): 5 of them at least."""
+    a = Prog(BASE9)
+    a.put(0x04000104, 0xFFF0, half=True)
+    a.put(0x0400010A, 0x84, half=True)                   # timer 2: on, counting timer 1's overflows
+    a.put(0x04000106, 0x80, half=True)                   # timer 1: on
+    a.label("t")
+    a.li(0, 0x04000108)
+    a.word(0xE1D040B0)                                   # ldrh r4, [r0]
+    a.dp("cmp", 0, 4, imm=5)
+    a.b("t", cond=LT)
+    a.finish([(4, 5, "ge")])
+    return a, idle7()
+
+
+def fx(v):
+    return int(round(v * 4096)) & 0xFFFFFFFF
+
+
+def gx_matrix():
+    """The geometry engine's matrices: the projection made of a 4x4 and a 4x3 multiplication of identity,
+    the position matrix identity, read back as the clip matrix; then POS_TEST and VEC_TEST on them."""
+    m44 = [[1, 0, 0, 0], [0, 2, 0, 0], [0, 0, 1, 0], [3, 0, 0, 1]]     # rows: a translation by x 3, y scaled by 2
+    m43 = [[0, 1, 0], [1, 0, 0], [0, 0, 1], [0, 0, 0.5]]             # x and y swapped, z moved by 0.5
+    full43 = [r + [0] for r in m43[:3]] + [m43[3] + [1]]
+    def mul(p, q):                                       # DS: the new matrix is parameter x current
+        return [[sum(p[i][k] * q[k][j] for k in range(4)) for j in range(4)] for i in range(4)]
+    clip = mul(full43, mul(m44, [[float(i == j) for j in range(4)] for i in range(4)]))
+    a = Prog(BASE9)
+    a.put(0x04000304, 0x820F)                            # POWCNT1: the 3D on
+    for mode in (2, 0):
+        a.put(0x04000440, mode)                          # MTX_MODE
+        a.put(0x04000454, 0)                             # MTX_IDENTITY
+    for row in m44:
+        for v in row:
+            a.put(0x04000460, fx(v))                     # MTX_MULT_4x4
+    for row in m43:
+        for v in row:
+            a.put(0x04000464, fx(v))                     # MTX_MULT_4x3
+    a.put(0x040005C4, (fx(1) & 0xFFFF) | (fx(2) & 0xFFFF) << 16)   # POS_TEST (1, 2, -1)
+    a.put(0x040005C4, fx(-1) & 0xFFFF)
+    a.wait(0x04000600, 1 << 27, 0)                       # GXSTAT: not busy
+    a.put(0x040005C8, (256 & 0x3FF) | (-128 & 0x3FF) << 10 | (64 & 0x3FF) << 20)   # VEC_TEST (0.5, -0.25, 0.125)
+    a.wait(0x04000600, 1 << 27, 0)
+    pos = [sum(v * clip[r][c] for r, v in enumerate([1, 2, -1, 1])) for c in range(4)]
+    checks = []
+    for r, (i, j) in zip((4, 5, 6, 7), ((0, 0), (0, 1), (3, 0), (3, 3))):
+        a.li(0, 0x04000640 + 4 * (4 * i + j))            # CLIPMTX_RESULT, row i, column j
+        a.ldr(r, 0)
+        checks.append((r, fx(clip[i][j]), "eq"))
+    a.li(0, 0x04000620)                                  # POS_RESULT x, y, w
+    for r, k in ((8, 0), (9, 1), (10, 3)):
+        a.ldr(r, 0, 4 * k)
+        checks.append((r, fx(pos[k]), "eq"))
+    a.li(0, 0x04000630)                                  # VEC_RESULT x, y (16 bits each): the vector matrix is identity
+    a.ldr(1, 0)
+    checks.append((1, fx(0.5) & 0xFFFF | (fx(-0.25) & 0xFFFF) << 16, "eq"))
+    a.finish(checks)
+    return a, idle7()
+
+
+def dma_display():
+    """ARM9 DMA mode 3 (start of display), repeating, one word a line from VBlank on: lines 2-193 give 192 words,
+    then it stops by itself (its enable bit clears)."""
+    buf = 0x02200000
+    a = Prog(BASE9)
+    for k in (0, 191, 192):
+        a.put(buf + 4 * k, 0)
+    a.wait(0x04000004, 0x01FF0000, 200 << 16)            # VCOUNT 200: in VBlank
+    a.put(0x040000B0, "word")
+    a.put(0x040000B4, buf)
+    a.put(0x040000B8, 0x9F000001)                        # on, mode 3, 32-bit, repeat, source fixed, 1 word
+    a.wait(0x040000B8, 0x80000000, 0)
+    a.li(0, buf)
+    a.ldr(4, 0)
+    a.ldr(5, 0, 191 * 4)
+    a.ldr(6, 0, 192 * 4)
+    a.finish([(4, 0xA5A5A5A5, "eq"), (5, 0xA5A5A5A5, "eq"), (6, 0, "eq")])
+    a.label("word")
+    a.word(0xA5A5A5A5)
+    return a, idle7()
+
+
+def mmem_capture():
+    """Main memory display: ARM9 DMA mode 4 feeding DISP_MMEM_FIFO 4 words at a time from a picture in main RAM,
+    a display capture of it (source B, the FIFO) into VRAM bank A; three words of it read back."""
+    pic, inc, n = 0x02100000, 0x00070005, 256 * 192 // 2
+    a = Prog(BASE9)
+    a.li(0, pic)                                         # the picture: word k = 0x12345 + k * inc
+    a.li(1, 0x12345)
+    a.li(2, pic + 4 * n)
+    a.li(3, inc)
+    a.label("fill")
+    a.mem(False, 1, 0, 4, pre=False)
+    a.dp("add", 1, 1, rm=3)
+    a.dp("cmp", 0, 0, rm=2)
+    a.b("fill", cond=LT)
+    a.put(0x04000304, 0x820F)                            # POWCNT1
+    a.put(0x04000240, 0x80)                              # VRAMCNT_A: bank A on, LCDC
+    a.wait(0x04000004, 0x01FF0000, 200 << 16)
+    a.put(0x04000000, 0x00030000)                        # DISPCNT: main memory display
+    a.put(0x040000B0, pic)
+    a.put(0x040000B4, 0x04000068)                        # DISP_MMEM_FIFO
+    a.put(0x040000B8, 0xA6400004)                        # on, mode 4, 32-bit, repeat, destination fixed, 4 words
+    a.put(0x04000064, 0xA2300000)                        # DISPCAPCNT: on, source B from the FIFO, 256x192, bank A
+    a.wait(0x04000064, 0x80000000, 0)
+    a.put(0x040000B8, 0)
+    checks = []
+    for r, px in zip((4, 5, 6), (0, 100 * 256 + 50, 191 * 256 + 254)):
+        a.li(0, 0x06800000 + 2 * px)
+        a.ldr(r, 0)
+        a.li(2, 0x7FFF7FFF)
+        a.dp("and", r, r, rm=2)
+        checks.append((r, (0x12345 + px // 2 * inc) & 0x7FFF7FFF, "eq"))
+    a.finish(checks)
+    return a, idle7()
+
+
+TESTS = {f.__name__: f for f in (literal_write, unaligned, code_copy, dma_code, cache_flush, timer_irq, intr_wait,
+                                 ipc_sync, ipc_fifo, shared_ram, dma_vblank, timer_cascade, gx_matrix, dma_display,
+                                 mmem_capture)}
+
+
+def cartridge(name, arm9, arm7):
+    """A cartridge of the two programs: the header, then each at a 0x200 boundary."""
+    c9, c7 = arm9.assemble(), arm7.assemble()
+    o9 = 0x200
+    o7 = o9 + (len(c9) + 0x1FF & ~0x1FF)
+    end = o7 + (len(c7) + 0x1FF & ~0x1FF)
+    h = bytearray(0x200)
+    h[:12] = name.upper().encode()[:12].ljust(12, b"\0")
+    h[12:16] = b"NXT" + bytes([0x41 + list(TESTS).index(name)])
+    h[0x20:0x40] = struct.pack("<8I", o9, BASE9, BASE9, len(c9), o7, BASE7, BASE7, len(c7))
+    h[0x80:0x84] = struct.pack("<I", end)
+    out = bytearray(h) + bytes(end - 0x200)
+    out[o9:o9 + len(c9)] = c9
+    out[o7:o7 + len(c7)] = c7
+    return bytes(out)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("names", nargs="*", default=list(TESTS))
+    ap.add_argument("--out")
+    ap.add_argument("--frames", type=int, default=120)
+    a = ap.parse_args()
+    out = os.path.abspath(a.out or tempfile.mkdtemp(prefix="nds-nx-roms-"))
+    core = build.core() or sys.exit("the recompiler is not built: bash core/build.sh")
+    objs = os.path.join(out, "obj")
+    os.makedirs(objs, exist_ok=True)
+    flags = ["-std=c++20", "-w", "-DNDS_CHECKED", "-DNDS_NO_DEBUG", "-I" + RT]
+
+    def obj(src, folder, opt="-O2"):
+        o = os.path.join(folder, os.path.basename(src)[:-4] + ".o")
+        if not os.path.exists(o) or os.path.getmtime(o) < max(os.path.getmtime(src), os.path.getmtime(os.path.join(RT, "arm.h"))):
+            subprocess.run(["g++", opt, *flags, "-c", src, "-o", o], check=True)
+        return o
+    srcs = [os.path.join(RT, s + ".cpp") for s in RUNTIME] + [os.path.join(HOST, "host.cpp"), os.path.join(HOST, "coro_x64.cpp")]
+    with concurrent.futures.ThreadPoolExecutor(os.cpu_count() or 4) as ex:
+        runtime = list(ex.map(lambda s: obj(s, objs), srcs))
+
+        def one(name):
+            d = os.path.join(out, name)
+            os.makedirs(d, exist_ok=True)
+            rom = os.path.join(d, name + ".nds")
+            with open(rom, "wb") as f:
+                f.write(cartridge(name, *TESTS[name]()))
+            code = os.path.join(d, "code")
+            subprocess.run([core, "recompile", rom, "--out", code, "--jobs", "1", "--coverage", os.path.join(d, "coverage.txt")], check=True, stdout=subprocess.DEVNULL)
+            mine = [obj(os.path.join(code, f), d, "-O1") for f in sorted(os.listdir(code)) if f.endswith(".cpp")]
+            exe = os.path.join(d, "headless")
+            subprocess.run(["g++", *mine, *runtime, "-lpthread", "-o", exe], check=True)
+            got = {}
+            for way, env in (("recompiled", {}), ("interpreted", {"NDS_INTERP": "1"}), ("checked", {"NDS_CHECK": "1"})):
+                run = os.path.join(d, way)
+                os.makedirs(run, exist_ok=True)
+                try:
+                    p = subprocess.run([exe, rom, str(a.frames)], capture_output=True, text=True, timeout=60,
+                                       env=dict(os.environ, NDS_OUT=run, NDS_COVERAGE=os.path.join(run, "coverage.txt"), NDS_PEEK="%X,%X,%X,%X,%X" % tuple(RES + 4 * k for k in range(5)), **env))
+                    words = [int(x.split()[2], 16) for x in p.stdout.splitlines() if x.startswith("peek ")]
+                    said = (p.stdout + p.stderr).strip().splitlines()
+                    if not words:
+                        got[way] = "exit code %d: %s" % (p.returncode, said[-1] if said else "")
+                    elif words[0] == PASS and p.returncode == 0:
+                        got[way] = "PASS"
+                    else:
+                        state = {PASS: "PASS", FAIL: "FAIL", 0: "not finished"}.get(words[0], "%08X" % words[0])
+                        got[way] = "%s (exit code %d), saw %s" % (state, p.returncode, " ".join("%X" % w for w in words[1:]))
+                except subprocess.TimeoutExpired:
+                    got[way] = "hangs"
+            return name, got
+        bad = 0
+        for name, got in ex.map(one, a.names):
+            ok = all(v == "PASS" for v in got.values())
+            bad += not ok
+            print("%-14s %s" % (name, "PASS" if ok else "; ".join("%s: %s" % kv for kv in got.items())), flush=True)
+    print("%d of %d pass (%s)" % (len(a.names) - bad, len(a.names), out))
+    sys.exit(bad != 0)
+
+
+if __name__ == "__main__":
+    main()

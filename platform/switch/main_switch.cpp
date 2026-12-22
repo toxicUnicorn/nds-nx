@@ -1,0 +1,136 @@
+// nds-nx — the game on the Switch: ndskit's machine with the
+// console's screen, sound and controls (display_dk.cpp, audio_switch.cpp).
+//
+// The cartridge is your own dump, built into the .nro's RomFS (romfs:/game.nds)
+// as 3ds-nx does: one file on the SD card. A .nro built without it looks for
+// the dump next to itself (sdmc:/switch/nds-nx/<game>.nro → <game>.nds).
+//
+// Everything the game writes is in one folder per game, named by the
+// cartridge's game code as 3ds-nx names its by title ID:
+//   sdmc:/nds-nx/saves/<code>/save.sav       the cartridge's save (save2.sav ... save9.sav: the other slots)
+//   sdmc:/nds-nx/saves/<code>/settings.ini   the menu's settings (+ and - together)
+//   sdmc:/nds-nx/saves/<code>/log.txt        the run's notes (log.txt.prev: the run before)
+#include "display.h"
+#include "menu.h"
+#include "nds.h"
+#include <switch.h>
+#include <cstdio>
+#include <string>
+#include <sys/stat.h>
+
+void display_close();                              // display_dk.cpp
+bool display_start_screen();
+void display_game_time(uint64_t ticks);
+
+static void fail(const char* what) {
+    consoleInit(nullptr);
+    std::printf("nds-nx\n\n%s\n\nPress + to leave.\n", what);
+    PadState pad;
+    padConfigureInput(1, HidNpadStyleSet_NpadStandard);
+    padInitializeDefault(&pad);
+    while (appletMainLoop()) {
+        padUpdate(&pad);
+        if (padGetButtonsDown(&pad) & HidNpadButton_Plus) break;
+        consoleUpdate(nullptr);
+    }
+    consoleExit(nullptr);
+}
+
+static bool exists(const std::string& p) {
+    struct stat st;
+    return stat(p.c_str(), &st) == 0;
+}
+
+static void copy_file(const std::string& from, const std::string& to) {
+    FILE* a = std::fopen(from.c_str(), "rb");
+    if (!a) return;
+    std::string part = to + ".part";              // a copy cut short is not taken for a whole one
+    FILE* b = std::fopen(part.c_str(), "wb");
+    if (b) {
+        char buf[16384];
+        size_t n;
+        bool ok = true;
+        while (ok && (n = std::fread(buf, 1, sizeof buf, a)) > 0) ok = std::fwrite(buf, 1, n, b) == n;
+        if (std::ferror(a)) ok = false;
+        if (std::fclose(b)) ok = false;
+        if (!ok || std::rename(part.c_str(), to.c_str())) std::remove(part.c_str());     // again the next time
+    }
+    std::fclose(a);
+}
+
+int main(int argc, char** argv) {
+    romfsInit();
+    std::string self = argc > 0 && argv[0] ? argv[0] : "sdmc:/switch/nds-nx/game.nro";
+    size_t dot = self.rfind('.');
+    std::string base = dot == std::string::npos ? self : self.substr(0, dot);
+    size_t slash = base.find_last_of('/');
+    std::string name = slash == std::string::npos ? base : base.substr(slash + 1);
+
+    NdsConfig cfg;
+    cfg.rom = exists("romfs:/game.nds") ? "romfs:/game.nds" : base + ".nds";
+    FILE* f = std::fopen(cfg.rom.c_str(), "rb");
+    if (!f) {
+        fail(("No cartridge in the .nro nor at " + cfg.rom + ".\nPut your own dump of this game there.").c_str());
+        romfsExit();
+        return 1;
+    }
+    char code[5] = {};                             // the header's game code (0x0C), e.g. AYWE
+    std::fseek(f, 0x0C, SEEK_SET);
+    if (std::fread(code, 1, 4, f) != 4) code[0] = 0;
+    std::fclose(f);
+    std::string id;
+    for (char c : std::string(code))
+        id += (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ? c : '_';
+    if (id.size() != 4) id = name;
+
+    mkdir("sdmc:/nds-nx", 0777);
+    mkdir("sdmc:/nds-nx/saves", 0777);
+    cfg.out = "sdmc:/nds-nx/saves/" + id;
+    mkdir(cfg.out.c_str(), 0777);
+    cfg.save = cfg.out + "/save.sav";
+    // the first builds kept the save and the settings beside the .nro, which was then
+    // in sdmc:/switch/ itself: bring them over once
+    for (const std::string& old : {base + "/", "sdmc:/switch/" + name + "/"}) {
+        if (!exists(cfg.save) && !exists(cfg.save + ".new") && exists(old + name + ".sav")) copy_file(old + name + ".sav", cfg.save);
+        if (!exists(cfg.out + "/settings.ini") && exists(old + "settings.ini")) copy_file(old + "settings.ini", cfg.out + "/settings.ini");
+    }
+    settings_load(cfg.out + "/settings.ini");
+    cfg.window = true;
+    cfg.dump = false;                              // no memory dumps on the console
+    std::string log = cfg.out + "/log.txt";
+    std::remove((log + ".prev").c_str());
+    std::rename(log.c_str(), (log + ".prev").c_str());
+    std::freopen(log.c_str(), "w", stderr);        // ndskit's notes, for reports
+
+    menu_read_banner(cfg.rom);
+    g_exit_hook = display_close;                   // on a fatal error too the GPU is given back, or the console goes down
+    bool ok = display_open(true);
+    if (ok && g_set.start_screen && !display_start_screen()) {
+        display_close();
+        romfsExit();
+        return 0;
+    }
+    cfg.save = slot_path(g_set.slot);
+    if (!ok || !nds_boot(cfg) || !audio_open(true, "")) {
+        display_close();
+        fail(("The game does not start. See " + log).c_str());
+        romfsExit();
+        return 1;
+    }
+    // the game on this core (0), the DS's two 2D engines on the other two a homebrew may use
+    g_thread_hook = [](int n) { svcSetThreadCoreMask(CUR_THREAD_HANDLE, n, 1u << n); };
+    gpu2d_threads(2);
+    for (;;) {
+        g_2d_on = true;
+        u64 t = armGetSystemTick();
+        if (!nds_run_frame()) break;
+        audio_frame();
+        display_game_time(armGetSystemTick() - t);
+        cart_autosave();                           // a save the game has just finished writing goes to the SD card now
+        if (!display_frame()) break;
+    }
+    // the console's things given back first (the GPU above all), then the save
+    audio_close();
+    display_close();
+    nds_finish();                                  // writes the save, then exits
+}
