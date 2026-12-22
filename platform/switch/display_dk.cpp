@@ -486,6 +486,49 @@ int render_draw(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     // the clear plane's fog flag and polygon ID (no opaque polygon drawn there)
     dkCmdBufClearColorFloat(cmd, 1, DkColorMask_RGBA, (cc & 0x8000) ? 1.0f : 0.0f, (float)(cc >> 24 & 63) / 63.0f, 0, 1);
     dkCmdBufClearDepthStencil(cmd, true, depth, 0xFF, 0);
+    // the fog_fsh pass's uniforms; the clear image's offsets ride in fogoff's top half
+    struct { uint32_t disp, wbuf, fogcol, fogoff; uint32_t table[32]; uint32_t edge[8]; uint32_t clear_id; float clear_depth; int32_t scale; uint32_t mode; } u{};
+    u.disp = J.disp3dcnt; u.wbuf = J.wbuffer ? 1 : 0; u.fogcol = J.fog_color;
+    u.fogoff = (J.fog_offset & 0x7FFFu) | (uint32_t)J.clrimage_offset << 16;
+    for (int i = 0; i < 32; ++i) u.table[i] = J.fog_table[i] & 0x7F;
+    for (int i = 0; i < 8; ++i) u.edge[i] = J.edge[i];
+    u.clear_id = cc >> 24 & 63;
+    u.clear_depth = depth;
+    u.scale = (int32_t)T.scale;
+    if (J.disp3dcnt & 0x4000) {
+        // the clear image instead of the clear colour: drawn over the cleared targets, its depth written
+        if (S.tex_serial != J.tex_serial) {
+            std::memcpy(b_data.cpu(S.tex), J.tex.data(), std::min<size_t>(J.tex.size(), kTexBytes));
+            std::memcpy(b_data.cpu(S.pal), J.texpal.data(), std::min<size_t>(J.texpal.size(), kPalBytes));
+            S.tex_serial = J.tex_serial;
+        }
+        const DkShader* shc[] = {&s_full.sh, &s_fog.sh};
+        dkCmdBufBindShaders(cmd, DkStageFlag_GraphicsMask, shc, 2);
+        u.mode = 1;
+        ubo(cmd, S, &T == &t_one ? 0xE00 : 0xC00, &u, sizeof u, DkStage_Fragment);
+        u.mode = 0;
+        dkCmdBufBindStorageBuffer(cmd, DkStage_Fragment, 0, b_data.gpu(S.tex), kTexBytes);
+        DkDepthStencilState ds;
+        dkDepthStencilStateDefaults(&ds);
+        ds.depthTestEnable = 1;
+        ds.depthCompareOp = DkCompareOp_Always;
+        ds.depthWriteEnable = 1;
+        dkCmdBufBindDepthStencilState(cmd, &ds);
+        DkColorState cs;
+        dkColorStateDefaults(&cs);
+        dkCmdBufBindColorState(cmd, &cs);
+        DkColorWriteState cw;
+        dkColorWriteStateDefaults(&cw);
+        dkCmdBufBindColorWriteState(cmd, &cw);
+        DkRasterizerState rs;
+        dkRasterizerStateDefaults(&rs);
+        rs.cullMode = DkFace_None;
+        dkCmdBufBindRasterizerState(cmd, &rs);
+        dkCmdBufBindVtxAttribState(cmd, nullptr, 0);
+        dkCmdBufBindVtxBufferState(cmd, nullptr, 0);
+        dkCmdBufDraw(cmd, DkPrimitive_Triangles, 3, 1, 0, 0);
+        dkCmdBufBarrier(cmd, DkBarrier_Fragments, 0);
+    }
     if (J.valid && !J.polys.empty()) draw_polys(cmd, S, J, T);
     if (!(J.disp3dcnt & 0xA0)) return T.id_col;
 
@@ -496,13 +539,6 @@ int render_draw(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     dkCmdBufBindRenderTargets(cmd, ot, 1, nullptr);
     const DkShader* sh[] = {&s_full.sh, &s_fog.sh};
     dkCmdBufBindShaders(cmd, DkStageFlag_GraphicsMask, sh, 2);
-    struct { uint32_t disp, wbuf, fogcol, fogoff; uint32_t table[32]; uint32_t edge[8]; uint32_t clear_id; float clear_depth; int32_t scale; uint32_t pad; } u{};
-    u.disp = J.disp3dcnt; u.wbuf = J.wbuffer ? 1 : 0; u.fogcol = J.fog_color; u.fogoff = J.fog_offset & 0x7FFF;
-    for (int i = 0; i < 32; ++i) u.table[i] = J.fog_table[i] & 0x7F;
-    for (int i = 0; i < 8; ++i) u.edge[i] = J.edge[i];
-    u.clear_id = cc >> 24 & 63;
-    u.clear_depth = depth;
-    u.scale = (int32_t)T.scale;
     ubo(cmd, S, &T == &t_one ? 0x600 : 0x400, &u, sizeof u, DkStage_Fragment);
     DkResHandle hs[] = {tex(T.id_col), tex(T.id_attr), tex(T.id_depth)};
     dkCmdBufBindTextures(cmd, DkStage_Fragment, 0, hs, 3);

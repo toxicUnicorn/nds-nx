@@ -3,6 +3,7 @@
 layout(binding = 0) uniform sampler2D u_col;
 layout(binding = 1) uniform sampler2D u_attr;
 layout(binding = 2) uniform sampler2D u_depth;
+layout(std430, binding = 0) readonly buffer TexSlots { uint tex_w[]; };   // the texture slots (the clear image)
 layout(std140, binding = 0) uniform Params {
     uint u_disp;
     uint u_wbuf;
@@ -13,9 +14,10 @@ layout(std140, binding = 0) uniform Params {
     uint u_clear_id;                                // the clear plane's polygon ID ...
     float u_clear_depth;                            // ... and depth: what lies beyond the picture's borders
     int u_scale;                                    // the picture's scale: a DS pixel's neighbour this far
-    uint u_pad2;
+    uint u_mode;                                    // 1: the clear image (DISP3DCNT bit 14) drawn, not the pass
 };
 layout(location = 0) out vec4 o_col;
+layout(location = 1) out vec4 o_attr;
 uint c6(uint c5) { return c5 == 0u ? 0u : c5 * 2u + 1u; }
 uint table(uint i) { return u_table[i >> 2][i & 3u]; }
 uint id_at(ivec2 q, out float d) {
@@ -25,7 +27,25 @@ uint id_at(ivec2 q, out float d) {
     return uint(round(texelFetch(u_attr, q, 0).g * 63.0));
 }
 
+uint rd16(uint a) { a &= 0x7FFFFu; return tex_w[a >> 2] >> ((a & 2u) * 8u) & 0xFFFFu; }
+
+// the clear image, as melonDS's software renderer reads it: colour from texture slot 2, depth and fog flag from
+// slot 3, 256x256 each, scrolled by CLRIMAGE_OFFSET; the polygon ID the clear colour's
+void clear_image() {
+    ivec2 q = ivec2(gl_FragCoord.xy) / u_scale;
+    uint x = (uint(q.x) + (u_fogoff >> 16)) & 255u, y = (uint(191 - q.y) + (u_fogoff >> 24)) & 255u;
+    uint a = (y << 9) + (x << 1);
+    uint c = rd16(0x40000u + a), d = rd16(0x60000u + a);
+    o_col = vec4(vec3(c6(c & 31u), c6(c >> 5 & 31u), c6(c >> 10 & 31u)) / 63.0, (c & 0x8000u) != 0u ? 1.0 : 0.0);
+    o_attr = vec4((d & 0x8000u) != 0u ? 1.0 : 0.0, float(u_clear_id) / 63.0, 0.0, 1.0);
+    float z24 = float(d & 0x7FFFu) * 512.0 + 511.0;
+    gl_FragDepth = u_wbuf != 0u ? z24 / 16777215.0 : ((z24 / 512.0 - 16383.0) / 16384.0) * 0.5 + 0.5;
+}
+
 void main() {
+    gl_FragDepth = gl_FragCoord.z;
+    o_attr = vec4(0.0);
+    if (u_mode == 1u) { clear_image(); return; }
     ivec2 p = ivec2(gl_FragCoord.xy);
     vec4 c = texelFetch(u_col, p, 0);
     vec4 at = texelFetch(u_attr, p, 0);
@@ -50,7 +70,7 @@ void main() {
     float d = texelFetch(u_depth, p, 0).r;
     uint z = u_wbuf != 0u ? uint(clamp(d * 16777215.0, 0.0, 16777215.0))
                           : uint(clamp(((d * 2.0 - 1.0) * 16384.0 + 16383.0) * 512.0, 0.0, 16777215.0));
-    uint off = u_fogoff * 0x200u, id = 0u, frac = 0u;
+    uint off = (u_fogoff & 0x7FFFu) * 0x200u, id = 0u, frac = 0u;
     if (z >= off) {
         uint q = ((z - off) >> 2) << (u_disp >> 8 & 15u);
         id = q >> 17;
