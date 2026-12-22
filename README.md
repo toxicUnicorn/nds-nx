@@ -61,7 +61,7 @@ Honest limits:
 2. Drag a `.nds` dump into the nds-nx window and press "Build".
 3. "Send to console": over USB (DBI → Run MTP responder), to an SD card in the PC, or over FTP.
 
-The window speaks English and Ukrainian: the switch is at the bottom left.
+The app is available in English and Ukrainian: switch the language at the bottom left of the window.
 
 Without the installer: `nds-nx.bat` (needs Python 3.10+); the Switch tools come from a button on the Setup page.
 
