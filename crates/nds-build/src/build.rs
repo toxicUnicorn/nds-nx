@@ -628,3 +628,131 @@ pub fn build(a: &Request, say: &(dyn Fn(&str) + Sync)) -> Result<PathBuf, String
     say(&format!("   on the SD card: sdmc:/switch/{name}.nro"));
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, SystemTime};
+
+    fn scratch(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("nds-build-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// The file's time set to so many seconds ago.
+    fn ago(p: &Path, secs: u64) {
+        let f = std::fs::File::options().write(true).open(p).unwrap();
+        f.set_modified(SystemTime::now() - Duration::from_secs(secs)).unwrap();
+    }
+
+    #[test]
+    fn a_d_file_names_what_the_object_was_made_of() {
+        let got = deps("o.o: a.cpp b.h \\\n  c\\ d.h $$x.h\n");
+        assert_eq!(got, ["a.cpp", "b.h", "c d.h", "$x.h"].map(PathBuf::from));
+        assert_eq!(deps("C:/w/o.o: C:/w/a.cpp C:/w/h.h"), ["C:/w/a.cpp", "C:/w/h.h"].map(PathBuf::from));
+        assert!(deps("o.o:").is_empty());
+    }
+
+    #[test]
+    fn a_name_is_made_safe_for_a_folder() {
+        assert_eq!(clean("Mario Kart DS (USA)"), "Mario_Kart_DS_USA");
+        assert_eq!(clean("../../x"), "x");
+        assert_eq!(clean("Ёлка"), "game");
+        assert_eq!(clean("a//b\\c"), "a_b_c");
+    }
+
+    #[test]
+    fn a_stamp_keeps_the_words_apart() {
+        assert_ne!(stamp(&["a b".into()]), stamp(&["a".into(), "b".into()]));
+        assert_eq!(stamp(&["-O1".into()]), stamp(&["-O1".into()]));
+    }
+
+    #[test]
+    fn a_link_stamp_leaves_out_what_it_makes() {
+        let d = scratch("link");
+        let (lib, out) = (d.join("libx.a"), d.join("game.elf"));
+        std::fs::write(&lib, "lib").unwrap();
+        std::fs::write(&out, "elf").unwrap();
+        let words: Vec<String> = vec!["-L".to_string() + &s(&d), "-lx".into(), "-o".into(), s(&out)];
+        let before = link_inputs(&words);
+        assert!(before.contains("libx.a") && !before.contains("game.elf"));
+        std::fs::write(&out, "another elf").unwrap(); // (the output rewritten: no relink for that)
+        assert_eq!(link_inputs(&words), before);
+        std::fs::write(&lib, "another lib").unwrap(); // (a library replaced: a relink)
+        assert_ne!(link_inputs(&words), before);
+    }
+
+    #[test]
+    fn another_cartridge_of_the_same_name_gets_its_own_folder() {
+        let out = scratch("names");
+        assert_eq!(own_name(&out, "game", "AMCE"), "game");
+        std::fs::create_dir_all(out.join("game")).unwrap();
+        std::fs::write(out.join("game").join("cartridge.txt"), "AMCE\n").unwrap();
+        assert_eq!(own_name(&out, "game", "AMCE"), "game");
+        assert_eq!(own_name(&out, "game", "ABCD"), "game-ABCD");
+        std::fs::create_dir_all(out.join("game-ABCD")).unwrap();
+        std::fs::write(out.join("game-ABCD").join("cartridge.txt"), "XXXX").unwrap();
+        assert_eq!(own_name(&out, "game", "ABCD"), "game-ABCD-2");
+        // a folder of someone else's (a NAME.nro, no cartridge.txt) is not taken
+        std::fs::create_dir_all(out.join("mine")).unwrap();
+        std::fs::write(out.join("mine").join("mine.nro"), "x").unwrap();
+        assert!(!free_for(&out.join("mine"), "mine", "AMCE"));
+    }
+
+    /// A compiler that writes the object and its .d (the source and h.h beside it) and counts its runs.
+    #[cfg(unix)]
+    fn fake_compiler(d: &Path, extra: &str) -> Compiler {
+        use std::os::unix::fs::PermissionsExt;
+        let gxx = d.join("g++");
+        let script = format!(r#"#!/bin/sh
+# {extra}
+while [ $# -gt 0 ]; do
+  case "$1" in -MF) dfile="$2"; shift;; -c) src="$2"; shift;; -o) obj="$2"; shift;; esac; shift
+done
+echo run >> "{count}"
+echo obj > "$obj"
+e() {{ printf '%s' "$1" | sed 's/ /\\ /g'; }}
+printf '%s: %s %s\n' "$(e "$obj")" "$(e "$src")" "$(e "$(dirname "$src")/h.h")" > "$dfile"
+"#, count = s(&d.join("runs")));
+        std::fs::write(&gxx, script).unwrap();
+        std::fs::set_permissions(&gxx, std::fs::Permissions::from_mode(0o755)).unwrap();
+        Compiler { devkitpro: false, dir: d.into(), gxx, compile: vec![], link: vec![], before: vec![], libs: vec![] }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_what_changed_is_compiled_again() {
+        let d = scratch("compile");
+        let (src, h) = (d.join("a.cpp"), d.join("h.h"));
+        std::fs::write(&src, "int a;").unwrap();
+        std::fs::write(&h, "").unwrap();
+        let runs = || std::fs::read_to_string(d.join("runs")).map_or(0, |t| t.lines().count());
+        let job = |flags: &[&str]| vec![Job { src: src.clone(), obj: d.join("a.o"), flags: flags.iter().map(|f| f.to_string()).collect() }];
+        let quiet = |_: &str| {};
+        let mut cc = fake_compiler(&d, "1");
+        assert!(compile_all(&cc, &None, &job(&["-O1"]), 2, &None, &quiet));
+        assert_eq!(runs(), 1, "the first build compiles");
+        assert!(compile_all(&cc, &None, &job(&["-O1"]), 2, &None, &quiet));
+        assert_eq!(runs(), 1, "a build with nothing changed compiles nothing");
+        ago(&src, 150); // (the header alone made after the object)
+        ago(&d.join("a.o"), 100);
+        ago(&h, 50);
+        assert!(compile_all(&cc, &None, &job(&["-O1"]), 2, &None, &quiet));
+        assert_eq!(runs(), 2, "a header it was made of changed");
+        assert!(compile_all(&cc, &None, &job(&["-O2"]), 2, &None, &quiet));
+        assert_eq!(runs(), 3, "its command changed");
+        std::fs::remove_file(d.join("a.o.cmd")).unwrap(); // (a build cut off while compiling it leaves none)
+        assert!(compile_all(&cc, &None, &job(&["-O2"]), 2, &None, &quiet));
+        assert_eq!(runs(), 4, "an object of a build cut short");
+        std::fs::write(d.join("a.o.d"), "a.o:").unwrap();
+        assert!(compile_all(&cc, &None, &job(&["-O2"]), 2, &None, &quiet));
+        assert_eq!(runs(), 5, "a .d that names nothing");
+        cc = fake_compiler(&d, "2, another compiler");
+        assert!(compile_all(&cc, &None, &job(&["-O2"]), 2, &None, &quiet));
+        assert_eq!(runs(), 6, "the compiler replaced");
+        assert!(compile_all(&cc, &None, &job(&["-O2"]), 2, &None, &quiet));
+        assert_eq!(runs(), 6, "and then nothing again");
+    }
+}
