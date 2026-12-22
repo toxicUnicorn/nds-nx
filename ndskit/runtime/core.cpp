@@ -160,6 +160,12 @@ static int find_func(const ArmModule* m, uint32_t key) {
     return lo < m->nfuncs && m->funcs[lo].key == key ? (int)lo : -1;
 }
 
+// The contract between the generated code and this runtime (arm.h), by its version: modules.cpp points at the
+// symbol of the one it was made for (core/src/recompile.rs ABI). Code made for another does not link here. Raise the
+// number in both with every change of arm.h older code cannot live with.
+extern const int nds_runtime_abi_1 = 1;
+extern const int* const g_arm_abi;
+int g_arm_abi_seen = *g_arm_abi;        // (read here, in every build of the runtime: code without it does not link)
 // ---- which functions are in memory as built ----------------------------------------------
 // A function's state is unknown until a call reaches it; then its bytes are checked against the
 // crc32 of those it was built from, and the pages they lie in are watched. A store into those

@@ -36,6 +36,10 @@ pub struct Options {
     pub profile: Profile,
 }
 
+/// The version of the contract between the generated code and the runtime (ndskit/runtime/arm.h): raised with
+/// every change of arm.h that code made before cannot live with, together with core.cpp's nds_runtime_abi_N.
+pub const ABI: u32 = 1;
+
 /// What a run of the game showed (tools/profile.py): it only adds to what the analysis finds.
 #[derive(Default)]
 pub struct Profile {
@@ -49,8 +53,34 @@ pub struct Profile {
 }
 
 impl Profile {
-    /// From the lines profile.py writes; the places interpreted go to `entries`.
-    pub fn read(text: &str, entries: &mut Vec<(Cpu, u32)>) -> Profile {
+    /// The first line of a profile of this format; the next says the cartridge's SHA-256 ("rom-sha256 HEX").
+    pub const FORMAT: &'static str = "nds-profile 2";
+
+    /// From the lines profile.py writes; the places interpreted go to `entries`. Only a profile of this format
+    /// made with this very cartridge (its SHA-256) is taken: one of another version, region or format, or cut
+    /// short, says why it is not, and the build goes on without it (a profile only adds to what is found).
+    pub fn read(text: &str, rom: &[u8], entries: &mut Vec<(Cpu, u32)>) -> std::result::Result<Profile, String> {
+        use sha2::{Digest, Sha256};
+        let mut lines = text.lines();
+        if lines.next().map(str::trim) != Some(Self::FORMAT) {
+            return Err(format!("not a profile of this version (its first line is not \"{}\")", Self::FORMAT));
+        }
+        let want: String = Sha256::digest(rom).iter().map(|b| format!("{b:02x}")).collect();
+        match lines.next().and_then(|l| l.trim().strip_prefix("rom-sha256 ")) {
+            Some(h) if h.eq_ignore_ascii_case(&want) => {}
+            Some(_) => return Err("made with another cartridge (another version, region or dump)".into()),
+            None => return Err("its cartridge is not named (no rom-sha256 line)".into()),
+        }
+        if text.lines().map(str::trim).rfind(|l| !l.is_empty()) != Some("end") {
+            return Err("cut short (no end line)".into());
+        }
+        let mut found = Vec::new();
+        let p = Self::lines(text, &mut found);
+        entries.extend(found);
+        Ok(p)
+    }
+
+    fn lines(text: &str, entries: &mut Vec<(Cpu, u32)>) -> Profile {
         let mut p = Profile::default();
         let (mut samples, mut total, mut calls) = (Vec::new(), 0u64, Map::<(u32, u32), Vec<(u32, u64)>>::default());
         let hex = |s: &str| u32::from_str_radix(s, 16).ok();
@@ -635,6 +665,9 @@ fn emit(mut modules: Vec<Module>, out: &Path, opt: &Options, log: &mut dyn FnMut
         let _ = writeln!(all, "    &{}::module,", m.ns());
     }
     let _ = write!(all, "}};\nextern const int g_arm_nmodules = {};\n", modules.len());
+    // the runtime contract (arm.h) this code was made for: a runtime of another does not define the symbol, and the
+    // link fails there, by name, instead of a game that runs wrongly (core.cpp, arm_abi)
+    let _ = write!(all, "extern const int nds_runtime_abi_{ABI};\nextern const int* const g_arm_abi = &nds_runtime_abi_{ABI};\n");
     write(&out.join("modules.cpp"), &all)?;
     // what another version left there, or another dump
     let ours: BTreeSet<&str> = files.iter().map(|f| f.1.as_str()).collect();
@@ -716,5 +749,34 @@ mod tests {
         let list: Vec<usize> = (0..200).collect();
         assert_eq!(parallel(8, &list, |&i| i * 2), (0..200).map(|i| i * 2).collect::<Vec<_>>());
         assert_eq!(parallel(8, &[] as &[usize], |&i| i), [0usize; 0]);
+    }
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+
+    fn sha(b: &[u8]) -> String {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
+    }
+
+    #[test]
+    fn a_profile_is_taken_only_for_its_own_cartridge() {
+        let rom = b"a cartridge";
+        let body = "interp-call 9 02001000 3\nend\n";
+        let good = format!("nds-profile 2\nrom-sha256 {}\nframes 60\n{body}", sha(rom));
+        let mut e = Vec::new();
+        assert!(Profile::read(&good, rom, &mut e).is_ok());
+        assert_eq!(e, vec![(Cpu::Arm9, 0x02001000)]);
+        let mut e = Vec::new();
+        assert!(Profile::read(&good, b"another cartridge", &mut e).is_err());
+        assert!(Profile::read(body, rom, &mut e).is_err(), "an old one, without its first lines");
+        assert!(Profile::read(&good.replace("end\n", ""), rom, &mut e).is_err(), "cut short");
+        assert!(Profile::read(&good.replace("end\n", "friend\n"), rom, &mut e).is_err(), "a last line that only ends so");
+        assert!(Profile::read(&good.replace('\n', "\r\n"), rom, &mut e).is_ok(), "written on Windows");
+        e.clear();
+        assert!(Profile::read(&format!("nds-profile 2\nframes 60\n{body}"), rom, &mut e).is_err());
+        assert!(e.is_empty(), "nothing of a profile left out is used");
     }
 }

@@ -396,6 +396,8 @@ def generate(modules_spec, out, per_file=8000, comments=True, optest=False, log=
         for m in modules:
             f.write("    &%s::module,\n" % m.ns)
         f.write("};\nextern const int g_arm_nmodules = %d;\n" % len(modules))
+        # the runtime contract this code was made for (core/src/recompile.rs ABI; core.cpp nds_runtime_abi_N)
+        f.write("extern const int nds_runtime_abi_1;\nextern const int* const g_arm_abi = &nds_runtime_abi_1;\n")
     srcs = [x for m in modules for x in m.files] + ["modules.cpp"]
     with Out(os.path.join(out, "CMakeLists.txt")) as f:
         f.write(CMAKE.format(rt=RUNTIME.replace("\\", "/"), srcs="\n    ".join(srcs)))

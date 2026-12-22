@@ -734,6 +734,8 @@ static void dump() {
     }
 }
 
+extern const int* const g_arm_abi;      // (core.cpp)
+
 static const ArmModule* find_module(int cpu) {
     for (int i = 0; i < g_arm_nmodules; ++i) {
         const ArmModule* m = g_arm_modules[i];
@@ -781,7 +783,7 @@ bool nds_boot(const NdsConfig& cfg) {
         const ArmModule* m = find_module(cpu);
         if (!m) { std::fprintf(stderr, "no module of this build matches the ARM%d program\n", cpu); return false; }
         arm_activate(m);
-        nds_note("ARM%d: module %s, entry %08X", cpu, m->name, cpu == 9 ? entry9 : entry7);
+        nds_note("ARM%d: module %s, entry %08X (runtime contract %d)", cpu, m->name, cpu == 9 ? entry9 : entry7, *g_arm_abi);
         g_cur[ci(cpu)] = new_thread(cpu, cpu == 9 ? entry9 : entry7);
     }
     return true;

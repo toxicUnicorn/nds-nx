@@ -3,8 +3,9 @@
     python tools/profile.py GAME.nds [--out PROFILE.txt] [--frames 3600] [--work DIR] [--input SCRIPT]
 
 Needs g++, CMake, Ninja and core/bin/nds-core (Linux or WSL). The cartridge is converted, built for this computer
-with the profile on (platform/headless, PROFILE=1) and played with validate.py's input. What it writes, line by
-line, the most first in each kind:
+with the profile on (platform/headless, PROFILE=1) and played with validate.py's input. What it writes: first
+"nds-profile 2", "rom-sha256 HEX" (the cartridge it was made with) and "frames N"; then, line by line, the most
+first in each kind:
 
     sample CPU MODULE KEY N         where the CPU was at its safe points: N of them in that function (MODULE: -1 the
                                     program, else the overlay)
@@ -14,6 +15,9 @@ line, the most first in each kind:
     indirect CPU SITE KEY N         a call through a register (SITE: its return address; 0 a jump) that went to KEY
     stale CPU KEY N                 a function found written over
     bad-return CPU PC EXPECTED N    a return that went to PC, not where the call expected
+
+and last "end" (a profile without it was cut short). The recompiler takes a profile only of this format and made
+with this very cartridge; another one it names and leaves out, and converts as without one.
 
 The recompiler takes it back (nds-core recompile --profile, build.py --profile): the places interpreted become
 functions of their own, the returns to unknown places landings, the calls through registers that mostly go to one
@@ -55,13 +59,23 @@ def main():
                     "-DOPT=-O1", "-DCMAKE_BUILD_TYPE=None", "-DPROFILE=1"], check=True, stdout=subprocess.DEVNULL)
     subprocess.run(["ninja", "-C", made, "-j", str(a.jobs)], check=True, stdout=subprocess.DEVNULL)
     print("== playing %d frames" % a.frames, flush=True)
+    raw = out + ".raw"
+    for f in (out, raw):                                # (none of an earlier run is taken for this one's)
+        if os.path.exists(f):
+            os.remove(f)
     r = subprocess.run([os.path.join(made, "headless"), rom, str(a.frames), a.input or validate.presses(a.frames)],
-                       capture_output=True, text=True, env=runenv.clean(NDS_OUT=work, NDS_2D_THREADS="0", NDS_PROFILE=out))
+                       capture_output=True, text=True, env=runenv.clean(NDS_OUT=work, NDS_2D_THREADS="0", NDS_PROFILE=raw))
     print(r.stdout.strip().splitlines()[0] if r.stdout.strip() else r.stderr.strip()[-300:])
-    if not os.path.exists(out):
-        sys.exit("no profile written")
-    with open(out, encoding="ascii") as f:
+    if r.returncode != 0 or not os.path.exists(raw):
+        sys.exit("no profile written (exit code %d)" % r.returncode)
+    with open(raw, encoding="ascii") as f:
         lines = f.read().splitlines()
+    # what it is and what it was made with: the recompiler takes it only for this very cartridge, whole
+    head = ["nds-profile 2", "rom-sha256 " + validate.digest(rom), "frames %d" % a.frames]
+    with open(out + ".part", "w", encoding="ascii", newline="\n") as f:
+        f.write("\n".join(head + lines + ["end"]) + "\n")
+    os.replace(out + ".part", out)
+    os.remove(raw)
     total = sum(int(x.split()[-1]) for x in lines if x.startswith(("sample ", "interp-sample ")))
     hot = [x.split() for x in lines if x.startswith("sample ")][:5]
     print("== %s: %d lines" % (out, len(lines)))

@@ -41,7 +41,7 @@ fn image(spec: &str) -> Result<Image, Box<dyn Error>> {
 }
 
 fn recompile(args: &[String]) -> Result<(), Box<dyn Error>> {
-    let (mut opt, mut out, mut what) = (Options::default(), None, Vec::new());
+    let (mut opt, mut out, mut what, mut profile) = (Options::default(), None, Vec::new(), None::<String>);
     let mut args = args.iter();
     while let Some(a) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{a} needs a value"));
@@ -60,7 +60,7 @@ fn recompile(args: &[String]) -> Result<(), Box<dyn Error>> {
                 }
             }
             "--coverage" => opt.coverage = Some(value()?.into()),
-            "--profile" => opt.profile = recompile::Profile::read(&std::fs::read_to_string(value()?)?, &mut opt.entries),
+            "--profile" => profile = Some(value()?.clone()),
             "--per-file" => opt.per_file = value()?.parse()?,
             _ if a.starts_with("--") => return Err(format!("{a}: unknown").into()),
             _ => what.push(a.as_str()),
@@ -69,7 +69,17 @@ fn recompile(args: &[String]) -> Result<(), Box<dyn Error>> {
     let out = std::path::PathBuf::from(out.ok_or("--out DIR is missing")?);
     let mut log = |s: String| println!("{s}");
     match what[..] {
-        [path] if !path.contains('@') => recompile::cartridge(&Rom::new(std::fs::read(path)?)?, &out, &opt, &mut log),
+        [path] if !path.contains('@') => {
+            let data = std::fs::read(path)?;
+            if let Some(p) = &profile {
+                match recompile::Profile::read(&std::fs::read_to_string(p)?, &data, &mut opt.entries) {
+                    Ok(x) => opt.profile = x,
+                    Err(why) => eprintln!("{p}: not used: {why}; converted without a profile"),
+                }
+            }
+            recompile::cartridge(&Rom::new(data)?, &out, &opt, &mut log)
+        }
+        _ if profile.is_some() => Err("--profile goes with a cartridge".into()),
         [] => Err("what to recompile?".into()),
         _ => recompile::images(what.into_iter().map(image).collect::<Result<_, _>>()?, &out, &opt, &mut log),
     }

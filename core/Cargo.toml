@@ -4,3 +4,6 @@ version = "0.1.0"
 edition = "2021"
 description = "The recompiler core: a DS cartridge decoded, analysed and translated"
 
+[dependencies]
+sha2 = { version = "0.10", default-features = false }
+

@@ -511,10 +511,14 @@ pub fn build(a: &Request, say: &(dyn Fn(&str) + Sync)) -> Result<PathBuf, String
                 opt.plain.push(u32::from_str_radix(w, 16).map_err(|e| format!("{}: {e}", p.display()))?);
             }
         }
+        let data = std::fs::read(&a.rom).map_err(io)?;
         if let Some(p) = &a.profile {
-            opt.profile = recompile::Profile::read(&std::fs::read_to_string(p).map_err(io)?, &mut opt.entries);
+            match recompile::Profile::read(&std::fs::read_to_string(p).map_err(io)?, &data, &mut opt.entries) {
+                Ok(x) => opt.profile = x,
+                Err(why) => say(&format!("{}: not used: {why}; built without a profile", p.display())),
+            }
         }
-        let rom = Rom::new(std::fs::read(&a.rom).map_err(io)?).map_err(|e| e.to_string())?;
+        let rom = Rom::new(data).map_err(|e| e.to_string())?;
         let mut log = |s: String| say(&s);
         recompile::cartridge(&rom, &recomp, &opt, &mut log).map_err(|e| e.to_string())?;
         std::fs::write(&done, &sum).map_err(io)?;
