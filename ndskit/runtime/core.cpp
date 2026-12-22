@@ -453,8 +453,17 @@ void nds_journal(const uint8_t* p, uint32_t n) {
     g_journal.push_back(o);
 }
 
+static uint64_t g_native_entries;                   // entries into recompiled code that ran it (not replaced)
+static bool check_call(ArmContext& c, uint32_t which);
+// (false: the recompiled function runs on; a trial's own calls are not counted)
 bool arm_checked(ArmContext& c, uint32_t which) {
-    if (!g_arm_checking || g_arm_trial || g_arm_interp_only) return false;
+    if (g_arm_trial) return false;
+    ++g_native_entries;                         // (a call compared ran the recompiled code too, in its trial)
+    return check_call(c, which);
+}
+
+static bool check_call(ArmContext& c, uint32_t which) {
+    if (!g_arm_checking || g_arm_interp_only) return false;
     const ArmModule& m = module_of(c, which);
     const uint32_t i = which & kPlace;
     auto& calls = g_calls_of[&m];
@@ -562,7 +571,11 @@ bool arm_check_replay(const char* path) {
     return true;
 }
 
+// What ran, for a test to know (tests/roms.py): the mode, the entries into recompiled code, the instructions
+// interpreted, and the calls compared.
 int arm_check_report() {
+    std::printf("mode: %s\n", g_arm_interp_only ? "interpreted" : g_arm_checking ? "checked" : "recompiled");
+    std::printf("native entries: %llu\n", (unsigned long long)g_native_entries);
     std::printf("interpreted: %llu instructions\n", (unsigned long long)g_arm_interpreted);
     if (!g_arm_checking) return 0;
     std::printf("checked: %ld functions, %ld calls: %ld alike, %ld different, %ld not comparable (hardware, waits)\n",

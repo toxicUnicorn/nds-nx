@@ -17,6 +17,9 @@ import subprocess
 import sys
 import zlib
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import runenv                                           # noqa: E402
+
 
 def read_png(path):
     """(width, height, rgb bytes) of a PNG as the runtime and mdsrun write it: 8-bit RGB, filter 0 rows."""
@@ -53,7 +56,7 @@ def differ(a, b):
 
 
 def run(cmd, env, ok=(0,), codes=None):
-    r = subprocess.run(cmd, env=dict(os.environ, **env), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=1800)
+    r = subprocess.run(cmd, env=runenv.clean(**env), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=1800)
     if r.returncode not in ok:
         sys.exit("%s: exit %d\n%s" % (os.path.basename(cmd[0]), r.returncode, r.stderr[-2000:]))
     if codes is not None:

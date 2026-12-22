@@ -21,7 +21,12 @@ what it saw after it; the run reads them back (NDS_PEEK). A cartridge that does 
   timer_cascade   timer 2 counting timer 1's overflows
   gx_matrix       the geometry engine: 4x4 and 4x3 multiplications, the clip matrix, POS_TEST, VEC_TEST
   dma_display     a DMA in step with the start of display: a word a line, lines 2-193, then it stops
-  mmem_capture    main memory display fed by DMA, captured into VRAM"""
+  mmem_capture    main memory display fed by DMA, captured into VRAM
+  card_dma        a card read (512 bytes) taken by a card DMA (mode 5) into main RAM
+  card_dma_other  a card DMA whose source is not the card's data port: it runs once, the CPU reads the words
+  card_owner      the ARM7 reading the card's data port while the ARM9's read waits for its DMA: it takes nothing
+  vcount_write    VCOUNT written: not outside lines 202-212, at the next line inside them, a byte at a time too
+  vcount_irq      a VCOUNT written to the line before DISPSTAT's: its match interrupt comes two lines on"""
 import argparse
 import concurrent.futures
 import os
@@ -33,6 +38,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tools")]
 import build                                            # noqa: E402
+import runenv                                           # noqa: E402
 from ndskit.recomp.selftest import Asm                  # noqa: E402
 
 BASE9, BASE7 = 0x02000000, 0x02380000
@@ -502,9 +508,168 @@ def mmem_capture():
     return a, idle7()
 
 
+# ---- the card: its words at 0x8000 (cartridge() puts them there) ---------------------------------------------
+CARD_WORDS = 0x8000
+
+
+def card_read(a, addr=CARD_WORDS):
+    """A ROM read (command B7) of 512 bytes at addr, started; r0-r1."""
+    a.put(0x040001A0, 0x8000, half=True)                 # AUXSPICNT: the slot on, ROM mode
+    a.put(0x040001A8, 0xB7 | (addr >> 24 & 0xFF) << 8 | (addr >> 16 & 0xFF) << 16 | (addr >> 8 & 0xFF) << 24)
+    a.put(0x040001AC, addr & 0xFF)
+    a.put(0x040001A4, 0x81000000)                        # ROMCTRL: start, 512 bytes
+
+
+def card_dma():
+    """DMA 3 of the ARM9 in card mode (5), repeating, one word a time from the data port: all 128 words come."""
+    buf = 0x02200000
+    a = Prog(BASE9)
+    a.put(buf, 0)
+    a.put(buf + 508, 0)
+    a.put(0x040000D4, 0x04100010)
+    a.put(0x040000D8, buf)
+    a.put(0x040000DC, 0xAF000001)                        # on, mode 5, 32-bit, repeat, source fixed, 1 word
+    card_read(a)
+    a.wait(0x040001A4, 0x80000000, 0)                    # the read done
+    a.li(0, buf)
+    a.ldr(4, 0)
+    a.ldr(5, 0, 508)
+    a.finish([(4, 0xC0DE0000, "eq"), (5, 0xC0DE007F, "eq")])
+    return a, idle7()
+
+
+def card_dma_other():
+    """A card-mode DMA whose source is a word of RAM, not the data port: it takes no word from the card, so it is
+    not run again for the same word (no endless loop); the ARM9 then reads the 128 words itself."""
+    buf = 0x02200000
+    a = Prog(BASE9)
+    a.put(buf, 0)
+    a.put(buf + 4, 0)                                    # (where a second run of the DMA would write)
+    a.put(buf + 0x100, 0x5A5A5A5A)
+    a.put(0x040000D4, buf + 0x100)
+    a.put(0x040000D8, buf)
+    a.put(0x040000DC, 0xAF000001)
+    card_read(a)
+    a.li(6, 0)                                           # r6: the first word read, r5: the last
+    a.li(7, 128)
+    a.label("rd")
+    a.li(0, 0x04100010)
+    a.ldr(5, 0)
+    a.dp("cmp", 0, 6, imm=0)
+    a.dp("mov", 6, rm=5, cond=EQ)
+    a.dp("sub", 7, 7, imm=1, s=True)
+    a.b("rd", cond=NE)
+    a.wait(0x040001A4, 0x80000000, 0)
+    a.li(0, buf)
+    a.ldr(4, 0)
+    a.ldr(8, 0, 4)
+    a.finish([(4, 0x5A5A5A5A, "eq"), (6, 0xC0DE0000, "eq"), (5, 0xC0DE007F, "eq"), (8, 0, "eq")])
+    return a, idle7()
+
+
+def card_owner():
+    """The ARM9 starts a read for its card DMA and tells the ARM7, which reads the data port at once: the ARM7 takes
+    nothing (the card is the ARM9's), the ARM9's DMA gets all 128 words."""
+    buf = 0x02200000
+    a = Prog(BASE9)
+    a.put(SHARED, 0)
+    a.put(SHARED + 4, 0)
+    a.put(buf, 0)
+    a.put(buf + 508, 0)
+    a.put(0x040000D4, 0x04100010)
+    a.put(0x040000D8, buf)
+    a.put(0x040000DC, 0xAF000001)
+    card_read(a)
+    a.put(SHARED, 1)
+    a.wait(SHARED + 4, 0xFFFFFFFF, 1)
+    a.wait(0x040001A4, 0x80000000, 0)
+    a.li(0, buf)
+    a.ldr(4, 0)
+    a.ldr(5, 0, 508)
+    a.li(0, SHARED)
+    a.ldr(6, 0, 8)
+    a.finish([(4, 0xC0DE0000, "eq"), (5, 0xC0DE007F, "eq"), (6, 0xFFFFFFFF, "eq")])
+    b = Prog(BASE7)
+    b.wait(SHARED, 0xFFFFFFFF, 1)
+    b.li(0, 0x04100010)
+    b.ldr(6, 0)
+    b.li(0, SHARED + 8)
+    b.str_(6, 0)
+    b.put(SHARED + 4, 1)
+    b.label("end")
+    b.b("end")
+    b.pool()
+    return a, b
+
+
+def vcount_now(a, r):
+    """r = VCOUNT << 16 (DISPSTAT's word, masked); r0-r2."""
+    a.li(0, 0x04000004)
+    a.ldr(r, 0)
+    a.li(2, 0x01FF0000)
+    a.dp("and", r, r, rm=2)
+
+
+def until_moved(a, r):
+    """Until VCOUNT is no longer r (as vcount_now leaves it); then r is the new one."""
+    top = "m%d" % len(a.labels)
+    a.dp("mov", 8, rm=r)
+    a.label(top)
+    vcount_now(a, r)
+    a.dp("cmp", 0, r, rm=8)
+    a.b(top, cond=EQ)
+
+
+def vcount_write():
+    """VCOUNT written at line 201 (outside 202-212): nothing, the next line is 202. At 205 with 210: still 205 when read
+    back at once, 210 the next line. At 206 a byte at a time, 211 (0xD3 then 0): 211 the next line."""
+    a = Prog(BASE9)
+    a.wait(0x04000004, 0x01FF0000, 201 << 16)
+    a.put(0x04000006, 150, half=True)
+    vcount_now(a, 6)
+    until_moved(a, 6)                                    # r6: 202
+    a.wait(0x04000004, 0x01FF0000, 205 << 16)
+    a.put(0x04000006, 210, half=True)
+    vcount_now(a, 4)                                     # r4: 205 still
+    a.dp("mov", 5, rm=4)
+    until_moved(a, 5)                                    # r5: 210
+    a.wait(0x04000004, 0x01FF0000, 206 << 16)
+    a.li(0, 0x04000006)
+    a.li(1, 0xD3)
+    a.mem(False, 1, 0, 0, byte=True)
+    a.li(1, 0)
+    a.mem(False, 1, 0, 1, byte=True)
+    vcount_now(a, 7)
+    until_moved(a, 7)                                    # r7: 211
+    a.finish([(4, 205 << 16, "eq"), (5, 210 << 16, "eq"), (6, 202 << 16, "eq"), (7, 211 << 16, "eq")])
+    return a, idle7()
+
+
+def vcount_irq():
+    """DISPSTAT's line 100 with its interrupt on; VCOUNT written to 99 at line 205: the match (IF bit 2) comes within a
+    few lines, not a frame later (timer 0 at 1/1024 counts some 2 a line: fewer than 40)."""
+    a = Prog(BASE9)
+    a.put(0x04000004, 100 << 8 | 0x20, half=True)        # DISPSTAT: VCOUNT setting 100, its IRQ on
+    a.wait(0x04000004, 0x01FF0000, 205 << 16)
+    a.put(IF, 4)
+    a.put(0x04000006, 99, half=True)
+    a.put(0x04000100, 0x00830000)                        # timer 0: from 0, on, 1/1024
+    a.wait(IF, 4, 4)
+    a.li(0, 0x04000100)
+    a.word(0xE1D070B0)                                   # ldrh r7, [r0]
+    a.li(2, 1000)
+    a.dp("sub", 7, 2, rm=7)                              # 1000 - the count
+    a.li(0, IF)
+    a.ldr(4, 0)
+    a.li(2, 4)
+    a.dp("and", 4, 4, rm=2)
+    a.finish([(4, 4, "eq"), (7, 960, "ge")])
+    return a, idle7()
+
+
 TESTS = {f.__name__: f for f in (literal_write, unaligned, code_copy, dma_code, cache_flush, timer_irq, intr_wait,
                                  ipc_sync, ipc_fifo, shared_ram, dma_vblank, timer_cascade, gx_matrix, dma_display,
-                                 mmem_capture)}
+                                 mmem_capture, card_dma, card_dma_other, card_owner, vcount_write, vcount_irq)}
 
 
 def cartridge(name, arm9, arm7):
@@ -512,7 +677,7 @@ def cartridge(name, arm9, arm7):
     c9, c7 = arm9.assemble(), arm7.assemble()
     o9 = 0x200
     o7 = o9 + (len(c9) + 0x1FF & ~0x1FF)
-    end = o7 + (len(c7) + 0x1FF & ~0x1FF)
+    end = max(o7 + (len(c7) + 0x1FF & ~0x1FF), CARD_WORDS + 0x200)   # (the card's words for the card tests at 0x8000)
     h = bytearray(0x200)
     h[:12] = name.upper().encode()[:12].ljust(12, b"\0")
     h[12:16] = b"NXT" + bytes([0x41 + list(TESTS).index(name)])
@@ -521,6 +686,7 @@ def cartridge(name, arm9, arm7):
     out = bytearray(h) + bytes(end - 0x200)
     out[o9:o9 + len(c9)] = c9
     out[o7:o7 + len(c7)] = c7
+    out[CARD_WORDS:CARD_WORDS + 0x200] = b"".join(struct.pack("<I", 0xC0DE0000 | k) for k in range(128))
     return bytes(out)
 
 
@@ -562,25 +728,40 @@ def main():
                 os.makedirs(run, exist_ok=True)
                 try:
                     p = subprocess.run([exe, rom, str(a.frames)], capture_output=True, text=True, timeout=60,
-                                       env=dict(os.environ, NDS_OUT=run, NDS_COVERAGE=os.path.join(run, "coverage.txt"), NDS_PEEK="%X,%X,%X,%X,%X" % tuple(RES + 4 * k for k in range(5)), **env))
+                                       env=runenv.clean(NDS_OUT=run, NDS_COVERAGE=os.path.join(run, "coverage.txt"), NDS_PEEK="%X,%X,%X,%X,%X" % tuple(RES + 4 * k for k in range(5)), **env))
                     words = [int(x.split()[2], 16) for x in p.stdout.splitlines() if x.startswith("peek ")]
                     said = (p.stdout + p.stderr).strip().splitlines()
                     if not words:
                         got[way] = "exit code %d: %s" % (p.returncode, said[-1] if said else "")
                     elif words[0] == PASS and p.returncode == 0:
-                        got[way] = "PASS"
+                        # and it ran the way it was meant to: recompiled code in the recompiled and checked runs,
+                        # none in the interpreted one, calls compared in the checked one
+                        f = runenv.facts(p.stdout)
+                        if f["mode"] != way:
+                            got[way] = "ran %s, not %s" % (f["mode"], way)
+                        elif way != "interpreted" and not f["native"]:
+                            got[way] = "no recompiled code ran"
+                        elif way == "interpreted" and f["native"]:
+                            got[way] = "%d entries into recompiled code" % f["native"]
+                        elif way == "checked" and not f["checked"]:
+                            got[way] = "PASS, check incomplete"   # (no call could be compared: all touch hardware)
+                        else:
+                            got[way] = "PASS"
                     else:
                         state = {PASS: "PASS", FAIL: "FAIL", 0: "not finished"}.get(words[0], "%08X" % words[0])
                         got[way] = "%s (exit code %d), saw %s" % (state, p.returncode, " ".join("%X" % w for w in words[1:]))
                 except subprocess.TimeoutExpired:
                     got[way] = "hangs"
             return name, got
-        bad = 0
+        bad = partial = 0
         for name, got in ex.map(one, a.names):
-            ok = all(v == "PASS" for v in got.values())
+            ok = all(v in ("PASS", "PASS, check incomplete") for v in got.values())
+            half = ok and any(v != "PASS" for v in got.values())
             bad += not ok
-            print("%-14s %s" % (name, "PASS" if ok else "; ".join("%s: %s" % kv for kv in got.items())), flush=True)
-    print("%d of %d pass (%s)" % (len(a.names) - bad, len(a.names), out))
+            partial += half
+            print("%-14s %s" % (name, ("PASS, check incomplete (no call compared)" if half else "PASS") if ok
+                                  else "; ".join("%s: %s" % kv for kv in got.items())), flush=True)
+    print("%d of %d pass, %d of them with no call compared by the checked run (%s)" % (len(a.names) - bad, len(a.names), partial, out))
     sys.exit(bad != 0)
 
 

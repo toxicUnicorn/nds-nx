@@ -40,6 +40,7 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import build                                            # noqa: E402
+import runenv                                           # noqa: E402
 import rominfo                                          # noqa: E402
 
 FRAMES = re.compile(r"(\d+) frames in ([\d.]+) s.*?2D ([0-9A-F]{8}), RAM ([0-9A-F]{8}).*?last change at (\d+)")
@@ -88,7 +89,7 @@ def play(exe, rom, frames, keys, out, env, limit):
     with open(os.path.join(out, "log.txt"), "wb") as log:
         try:
             p = subprocess.run([exe, rom, str(frames), keys], stdout=subprocess.PIPE, stderr=log, timeout=limit,
-                               env=dict(os.environ, NDS_OUT=out, NDS_2D_THREADS="0", NDS_COVERAGE=os.path.join(out, "coverage.txt"), **env))
+                               env=runenv.clean(NDS_OUT=out, NDS_2D_THREADS="0", NDS_COVERAGE=os.path.join(out, "coverage.txt"), **env))
             code, text = p.returncode, p.stdout.decode("utf-8", "replace")
         except subprocess.TimeoutExpired:
             code, text = "hangs", ""

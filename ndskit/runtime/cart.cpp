@@ -187,6 +187,7 @@ static void start(int cpu) {
     nds_schedule(EV_CARD, nds_now() + 256);
 }
 
+size_t cart_words_left() { return g_data.size() - g_pos; }
 bool cart_word_ready(int cpu) { return cpu == g_owner && g_pos < g_data.size(); }
 
 uint32_t cart_data_word(int cpu) {

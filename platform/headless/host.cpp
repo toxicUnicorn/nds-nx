@@ -77,11 +77,13 @@ int main(int argc, char** argv) {
     cfg.rom = argv[1];
     cfg.out = std::getenv("NDS_OUT") ? std::getenv("NDS_OUT") : "/tmp";
     cfg.dump = false;
-    cfg.trace = std::getenv("NDS_TRACE") != nullptr;
+    // (a switch is on when set to anything but nothing or 0: NDS_INTERP=0 does not interpret)
+    auto on = [](const char* name) { const char* v = std::getenv(name); return v && *v && std::strcmp(v, "0") != 0; };
+    cfg.trace = on("NDS_TRACE");
     if (argc > 3) cfg.input = argv[3];
-    g_arm_interp_only = std::getenv("NDS_INTERP") != nullptr;
+    g_arm_interp_only = on("NDS_INTERP");
 #ifdef NDS_CHECKED
-    g_arm_checking = std::getenv("NDS_CHECK") != nullptr;
+    g_arm_checking = on("NDS_CHECK");
 #endif
     g_count_io = std::getenv("NDS_COVERAGE") != nullptr;   // before boot: the loader's own I/O counts too
     if (!nds_boot(cfg)) return 1;
@@ -95,7 +97,7 @@ int main(int argc, char** argv) {
     if (std::getenv("NDS_OUT")) g_arm_cases = cfg.out;
 #endif
     if (const char* t = std::getenv("NDS_2D_THREADS")) gpu2d_threads(std::atoi(t));
-    g_perf = std::getenv("NDS_PERF") != nullptr;
+    g_perf = on("NDS_PERF");
     std::string shots = std::string(",") + (std::getenv("NDS_SHOTS") ? std::getenv("NDS_SHOTS") : "") + ",";
     std::string info = std::string(",") + (std::getenv("NDS_FRAME_INFO") ? std::getenv("NDS_FRAME_INFO") : "") + ",";
     const int frames = std::atoi(argv[2]);
@@ -139,6 +141,6 @@ int main(int argc, char** argv) {
         }
     int bad = arm_check_report();
     std::fflush(stdout);
-    if (std::getenv("NDS_REPORT")) nds_finish();
+    if (on("NDS_REPORT")) nds_finish();
     std::_Exit(bad ? 3 : 0);
 }

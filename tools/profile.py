@@ -27,6 +27,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import build                                            # noqa: E402
+import runenv                                           # noqa: E402
 import rominfo                                          # noqa: E402
 import validate                                         # noqa: E402
 
@@ -55,7 +56,7 @@ def main():
     subprocess.run(["ninja", "-C", made, "-j", str(a.jobs)], check=True, stdout=subprocess.DEVNULL)
     print("== playing %d frames" % a.frames, flush=True)
     r = subprocess.run([os.path.join(made, "headless"), rom, str(a.frames), a.input or validate.presses(a.frames)],
-                       capture_output=True, text=True, env=dict(os.environ, NDS_OUT=work, NDS_2D_THREADS="0", NDS_PROFILE=out))
+                       capture_output=True, text=True, env=runenv.clean(NDS_OUT=work, NDS_2D_THREADS="0", NDS_PROFILE=out))
     print(r.stdout.strip().splitlines()[0] if r.stdout.strip() else r.stderr.strip()[-300:])
     if not os.path.exists(out):
         sys.exit("no profile written")

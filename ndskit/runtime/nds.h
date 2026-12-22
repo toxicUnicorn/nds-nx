@@ -215,7 +215,8 @@ uint32_t cart_chip_id();
 void cart_write(int cpu, uint32_t addr, uint32_t v, int size);
 uint32_t cart_read(int cpu, uint32_t addr, int size);
 uint32_t cart_data_word(int cpu);       // 0x04100010
-bool cart_word_ready(int cpu);              // words of the card's read waiting, for this CPU (the one that started it)
+bool cart_word_ready(int cpu);
+size_t cart_words_left();               // the words of the read not yet taken              // words of the card's read waiting, for this CPU (the one that started it)
 void cart_save();
 void cart_autosave();                                     // each frame: ... once the game has finished writing it
 

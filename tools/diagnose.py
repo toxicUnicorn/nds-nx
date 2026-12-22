@@ -23,6 +23,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import build                                            # noqa: E402
+import runenv                                           # noqa: E402
 
 VARIANTS = [("all on", ""), ("no fold", "fold"), ("no flags", "flags"), ("no calls", "calls"), ("no blocks", "blocks"), ("none", "all")]
 
@@ -55,7 +56,7 @@ def main():
         out = {}
         for c in cases:
             r = subprocess.run([os.path.join(made, "headless"), rom, "0"], capture_output=True, text=True,
-                               env=dict(os.environ, NDS_REPLAY=c, NDS_OUT=d))
+                               env=runenv.clean(NDS_REPLAY=c, NDS_OUT=d))
             m = re.search(r"(\d+) alike, (\d+) different, (\d+) not", r.stdout)
             out[c] = "error" if not m else "alike" if m[1] != "0" else "differs" if m[2] != "0" else "n/c"
         return name, out

@@ -223,7 +223,13 @@ void dma_card(int cpu) {
     for (int ch = 0; ch < 4; ++ch) {
         Dma& d = g_dma[ci(cpu)][ch];
         if (d.on && dma_mode(cpu, io_reg16(cpu, 0x040000B0u + 12 * ch + 10)) == mode) {
-            while (d.on && cart_word_ready(cpu)) dma_run(cpu, ch);
+            // a transfer for each word the card has ready; one that takes no word from the card (its source is
+            // not CARD_DATA_RD) leaves the word there and is not started again for it, as on the DS
+            while (d.on && cart_word_ready(cpu)) {
+                size_t left = cart_words_left();
+                dma_run(cpu, ch);
+                if (cart_words_left() == left) break;
+            }
             return;
         }
     }
