@@ -138,9 +138,10 @@ ndskit's sound unit gives a frame of 16-bit stereo at 32 728 Hz. It is resampled
 through a queue of 8 buffers. The tempo is adjusted slightly (up to 0.5%) to keep about three buffers in the queue: the
 picture holds 60 Hz, and the audio device has a clock of its own.
 
-## Coroutines: `platform/switch/coro_a64.cpp`
+## Switching the game's threads (coroutines): `platform/switch/coro_a64.cpp`
 
-Each of the game's threads in ndskit runs on its own stack. newlib for the Switch has no `ucontext`, so the switch is
+DS games have threads of their own, which Nintendo's SDK switches. Here each of them runs on its own stack, and
+ndskit's runtime switches between them itself, on one core: they are coroutines. newlib for the Switch has no `ucontext`, so the switch is
 written in AArch64 assembly: it saves the registers AAPCS64 makes the callee preserve (x19-x30, d8-d15). The first
 function of a new stack has `.cfi_undefined x30`, so that C++ exception unwinding (ndskit uses it to return to saved
 contexts) stops at the stack's edge.

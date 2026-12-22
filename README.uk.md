@@ -146,7 +146,7 @@ mygame.nds
   │ core/bin/nds-core          ARM9, ARM7 і всі оверлеї → C++ (одна функція C++ на функцію гри)
   ▼
 games/<name>/recomp/            гра у вигляді C++ (ніколи не комітиться)
-  │ tools/build.py (Ninja)     + рантайм ndskit + шар Switch: deko3d, audout, корутини AArch64, HID
+  │ tools/build.py (Ninja)     + рантайм ndskit + шар Switch: deko3d, audout, потоки гри, HID
   ▼
 <name>.nro                      → sdmc:/switch/nds-nx/
 ```
@@ -163,7 +163,7 @@ games/<name>/recomp/            гра у вигляді C++ (ніколи не 
 | `platform/switch/shaders/` | Шейдери ndskit, переписані під deko3d (uniform-блоки, storage-буфери замість buffer textures) |
 | `platform/switch/menu.cpp` | Стартовий екран, меню та налаштування; шрифт консолі з libnx |
 | `platform/switch/audio_switch.cpp` | Звук через audout: 32 728 Гц → 48 кГц із підстроюванням темпу |
-| `platform/switch/coro_a64.cpp` | Корутини ndskit на асемблері AArch64 (у newlib немає ucontext) |
+| `platform/switch/coro_a64.cpp` | Перемикання потоків гри (корутини ndskit) на асемблері AArch64: у newlib немає ucontext |
 | `platform/switch/main_switch.cpp` | Запуск: дамп із RomFS `.nro` (або поруч із ним), збереження, головний цикл |
 | `tools/build.py` | Усе одним кроком: дамп → `.nro`; `build_switch.sh` викликає його ж |
 | `tools/nro.py`, `tools/icon.py` | Пакування `.nro` (NACP, іконка картриджа в JPEG, RomFS) без утиліт devkitPro |

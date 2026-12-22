@@ -169,7 +169,7 @@ More: [ARCHITECTURE.md](ARCHITECTURE.md).
 | `platform/switch/shaders/` | ndskit's shaders rewritten for deko3d (uniform blocks, storage buffers instead of buffer textures) |
 | `platform/switch/menu.cpp` | Start screen, menu and settings; the console's font from libnx |
 | `platform/switch/audio_switch.cpp` | Sound through audout: 32 728 Hz → 48 kHz with tempo correction |
-| `platform/switch/coro_a64.cpp` | ndskit's coroutines in AArch64 assembly (newlib has no ucontext) |
+| `platform/switch/coro_a64.cpp` | Switching the game's threads (ndskit's coroutines) in AArch64 assembly: newlib has no ucontext |
 | `platform/switch/main_switch.cpp` | Start-up: the dump from the `.nro`'s RomFS (or beside it), saves, the main loop |
 | `tools/build.py` | All in one step: dump → `.nro`; `build_switch.sh` calls it too |
 | `tools/nro.py`, `tools/icon.py` | `.nro` packing (NACP, the cartridge icon as JPEG, RomFS) without devkitPro's utilities |
