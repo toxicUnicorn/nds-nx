@@ -178,14 +178,19 @@ static void start(int cpu) {
     }
     if (g_data.empty()) { finish(); return; }
     g_romctrl |= 0x80800000u;
-    dma_card(cpu);
+    // The words are ready at once (a CPU reading them waits for nothing), but the card's DMA and its interrupt
+    // come by an event, at the end of the CPUs' slice of time at the earliest: never inside the write that started
+    // it, before the code that waits for them is waiting (melonDS times them by the card's clock; loads here stay
+    // faster than a card's).
+    static bool set;
+    if (!set) { nds_event_set(EV_CARD, [](uint64_t) { if (g_pos < g_data.size()) dma_card(g_owner); }); set = true; }
+    nds_schedule(EV_CARD, nds_now() + 256);
 }
 
-bool cart_word_ready() { return g_pos < g_data.size(); }
+bool cart_word_ready(int cpu) { return cpu == g_owner && g_pos < g_data.size(); }
 
 uint32_t cart_data_word(int cpu) {
-    (void)cpu;
-    if (g_pos >= g_data.size()) return 0xFFFFFFFFu;
+    if (cpu != g_owner || g_pos >= g_data.size()) return 0xFFFFFFFFu;   // (the card is the other CPU's: nothing taken)
     uint32_t w = g_data[g_pos++];
     if (g_pos == g_data.size()) finish();
     return w;

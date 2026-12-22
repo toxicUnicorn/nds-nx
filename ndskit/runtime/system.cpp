@@ -179,7 +179,7 @@ void dma_write(int cpu, int ch) {
     // the rest wait: for VBlank (1), HBlank (ARM9 2), the display (ARM9 3, 4: dma_line), or for a GBA
     // cartridge or the wireless (ARM9 6, ARM7 3), which are not there: those never start
     if (mode == 0 || (cpu == 9 && mode == 7)) dma_run(cpu, ch);
-    else if ((cpu == 9 && mode == 5) || (cpu == 7 && mode == 2)) { if (cart_word_ready()) dma_card(cpu); }
+    else if ((cpu == 9 && mode == 5) || (cpu == 7 && mode == 2)) { if (cart_word_ready(cpu)) dma_card(cpu); }
 }
 
 static void dma_stop(int cpu, int ch) {
@@ -223,7 +223,7 @@ void dma_card(int cpu) {
     for (int ch = 0; ch < 4; ++ch) {
         Dma& d = g_dma[ci(cpu)][ch];
         if (d.on && dma_mode(cpu, io_reg16(cpu, 0x040000B0u + 12 * ch + 10)) == mode) {
-            while (d.on && cart_word_ready()) dma_run(cpu, ch);
+            while (d.on && cart_word_ready(cpu)) dma_run(cpu, ch);
             return;
         }
     }
