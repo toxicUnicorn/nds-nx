@@ -9,15 +9,44 @@ layout(std140, binding = 0) uniform Params {
     uint u_fogcol;
     uint u_fogoff;
     uvec4 u_table[8];
+    uvec4 u_edge[2];                                // the 8 edge colours
+    uint u_clear_id;                                // the clear plane's polygon ID ...
+    float u_clear_depth;                            // ... and depth: what lies beyond the picture's borders
+    int u_scale;                                    // the picture's scale: a DS pixel's neighbour this far
+    uint u_pad2;
 };
 layout(location = 0) out vec4 o_col;
 uint c6(uint c5) { return c5 == 0u ? 0u : c5 * 2u + 1u; }
 uint table(uint i) { return u_table[i >> 2][i & 3u]; }
+uint id_at(ivec2 q, out float d) {
+    ivec2 size = textureSize(u_attr, 0);
+    if (q.x < 0 || q.y < 0 || q.x >= size.x || q.y >= size.y) { d = u_clear_depth; return u_clear_id; }
+    d = texelFetch(u_depth, q, 0).r;
+    return uint(round(texelFetch(u_attr, q, 0).g * 63.0));
+}
+
 void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
     vec4 c = texelFetch(u_col, p, 0);
+    vec4 at = texelFetch(u_attr, p, 0);
+    // edge marking (GPU3D_Soft): an opaque polygon's pixel next to one of another ID that lies deeper takes the
+    // edge colour of its ID's group of 8
+    if ((u_disp & 0x20u) != 0u && at.b > 0.5) {
+        float d, dn;
+        uint id = id_at(p, d);
+        bool edge = false;
+        for (int k = 0; k < 4; ++k) {
+            ivec2 o = k == 0 ? ivec2(-u_scale, 0) : k == 1 ? ivec2(u_scale, 0) : k == 2 ? ivec2(0, -u_scale) : ivec2(0, u_scale);
+            uint n = id_at(p + o, dn);
+            if (n != id && d < dn) edge = true;
+        }
+        if (edge) {
+            uint e = u_edge[id >> 5][(id >> 3) & 3u];
+            c.rgb = vec3(c6(e & 31u), c6(e >> 5 & 31u), c6(e >> 10 & 31u)) / 63.0;
+        }
+    }
     o_col = c;
-    if ((u_disp & 0x80u) == 0u || texelFetch(u_attr, p, 0).r < 0.5) return;
+    if ((u_disp & 0x80u) == 0u || at.r < 0.5) return;
     float d = texelFetch(u_depth, p, 0).r;
     uint z = u_wbuf != 0u ? uint(clamp(d * 16777215.0, 0.0, 16777215.0))
                           : uint(clamp(((d * 2.0 - 1.0) * 16384.0 + 16383.0) * 512.0, 0.0, 16777215.0));

@@ -431,6 +431,9 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
             dkCmdBufSetStencil(cmd, DkFace_FrontAndBack, 0x7F, 0x40 | (uint32_t)r.id, 0x7F);
         }
         last_kind = r.kind;
+        if (r.kind == 1 || r.kind == 2 || shadow)
+            dkColorWriteStateSetMask(&cw, 1, DkColorMask_R);   // the opaque polygon's ID and mark stay under it
+        // (a polygon of alpha 31 left whole when the runs ran out: its opaque pixels then mark no edges either)
         bool blend = (r.kind == 1 || r.kind == 2 || shadow) && (J.disp3dcnt & 8);
         if (blend) {
             // the colour blended, its alpha the greater; the fog flag kept only where both have it
@@ -468,7 +471,7 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
 int render_draw(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     if (T.serial == J.serial) return T.pic;         // it is there already
     T.serial = J.serial;
-    T.pic = (J.disp3dcnt & 0x80) ? T.id_out : T.id_col;
+    T.pic = (J.disp3dcnt & 0xA0) ? T.id_out : T.id_col;
     dkCmdBufBarrier(cmd, DkBarrier_Fragments, 0);   // the last frame may still be reading the target
     uint32_t w = 256 * T.scale, h = 192 * T.scale;
     DkImageView vc = view(T.color), va = view(T.attr), vd = view(T.depth);
@@ -480,22 +483,26 @@ int render_draw(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     double z24 = J.clear_depth * 512.0 + 511.0;
     float depth = (float)(J.wbuffer ? z24 / 16777215.0 : ((z24 / 512.0 - 0x3FFF) / 16384.0) * 0.5 + 0.5);
     dkCmdBufClearColorFloat(cmd, 0, DkColorMask_RGBA, c5(cc & 31), c5(cc >> 5 & 31), c5(cc >> 10 & 31), (float)(cc >> 16 & 31) / 31.0f);
-    dkCmdBufClearColorFloat(cmd, 1, DkColorMask_RGBA, (cc & 0x8000) ? 1.0f : 0.0f, 0, 0, 1);
+    // the clear plane's fog flag and polygon ID (no opaque polygon drawn there)
+    dkCmdBufClearColorFloat(cmd, 1, DkColorMask_RGBA, (cc & 0x8000) ? 1.0f : 0.0f, (float)(cc >> 24 & 63) / 63.0f, 0, 1);
     dkCmdBufClearDepthStencil(cmd, true, depth, 0xFF, 0);
     if (J.valid && !J.polys.empty()) draw_polys(cmd, S, J, T);
-    if (J.disp3dcnt & 0x20) nds_once("render", 1, "3D: edge marking asked for (not drawn)");
-    if (!(J.disp3dcnt & 0x80)) return T.id_col;
+    if (!(J.disp3dcnt & 0xA0)) return T.id_col;
 
-    // fog: a pass over the picture into T.out
+    // edge marking and fog: a pass over the picture into T.out
     dkCmdBufBarrier(cmd, DkBarrier_Fragments, DkInvalidateFlags_Image);
     DkImageView vo = view(T.out);
     const DkImageView* ot[] = {&vo};
     dkCmdBufBindRenderTargets(cmd, ot, 1, nullptr);
     const DkShader* sh[] = {&s_full.sh, &s_fog.sh};
     dkCmdBufBindShaders(cmd, DkStageFlag_GraphicsMask, sh, 2);
-    struct { uint32_t disp, wbuf, fogcol, fogoff; uint32_t table[32]; } u{};
+    struct { uint32_t disp, wbuf, fogcol, fogoff; uint32_t table[32]; uint32_t edge[8]; uint32_t clear_id; float clear_depth; int32_t scale; uint32_t pad; } u{};
     u.disp = J.disp3dcnt; u.wbuf = J.wbuffer ? 1 : 0; u.fogcol = J.fog_color; u.fogoff = J.fog_offset & 0x7FFF;
     for (int i = 0; i < 32; ++i) u.table[i] = J.fog_table[i] & 0x7F;
+    for (int i = 0; i < 8; ++i) u.edge[i] = J.edge[i];
+    u.clear_id = cc >> 24 & 63;
+    u.clear_depth = depth;
+    u.scale = (int32_t)T.scale;
     ubo(cmd, S, &T == &t_one ? 0x600 : 0x400, &u, sizeof u, DkStage_Fragment);
     DkResHandle hs[] = {tex(T.id_col), tex(T.id_attr), tex(T.id_depth)};
     dkCmdBufBindTextures(cmd, DkStage_Fragment, 0, hs, 3);
