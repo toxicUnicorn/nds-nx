@@ -22,10 +22,26 @@ The project holds no games, BIOS, firmware or any other Nintendo files. Everythi
 
 An emulator works through every instruction of the game while it runs: it interprets it or translates it on the fly
 (JIT). Here the translation is done once, on the PC, and a C++ compiler optimises the game's code like any other
-program. What that gives you:
+program: the game's own code runs natively. The DS's other hardware (2D and 3D engines, sound, DMA, timers) is still
+emulated by the runtime, as in any emulator.
+
+Measured on the PC, the same build with the game's code recompiled and with all of it interpreted (`NDS_INTERP`):
+
+| Game | CPU time a frame, recompiled | interpreted | CPU faster | whole game faster |
+|---|---|---|---|---|
+| GoldenEye 007 | 1.14 ms | 6.02 ms | 5.3x | 2.6x |
+| Mario Kart DS | 0.46 ms | 3.14 ms | 6.8x | 2.2x |
+| Zelda: Phantom Hourglass | 0.58 ms | 3.75 ms | 6.5x | 2.3x |
+
+The whole game gains less than the CPU because the emulated 2D, 3D and sound then take most of the frame.
+
+What that gives you:
 
 - **Less work for the Switch's CPU.** No instruction is decoded during play, and the CPU's constants and flags are
   computed only where they are used. The time saved goes to 3D at higher resolution: up to 5x handheld, 6x docked.
+- **The CPU's behaviour is checked, not hoped for.** Every ARM and Thumb instruction form is tested against an
+  interpreter and a reference ARM model (tens of thousands of fuzzed cases), and whole games are played both ways and
+  compared call by call. The accuracy of the rest of the hardware depends on the runtime, as with an emulator.
 - **Steadier frame times.** No pauses to JIT-compile new code: everything on the cartridge is already compiled.
 - **Each game is its own program**, with its own icon in the Homebrew Menu, its own saves and settings.
 - **No JIT needed**, so no special permissions to run code generated at run time.
