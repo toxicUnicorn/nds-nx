@@ -27,6 +27,15 @@ static int ci(int cpu) { return cpu == 9 ? 0 : 1; }
 
 uint16_t video_vcount() { return g_vcount; }
 
+// A VCOUNT write (wireless play keeps two DS in step with it): the counter takes it at the next line, as melonDS has it.
+static int g_vcount_next = -1;
+// (GBATEK: only during lines 202-212; a write elsewhere, as a 32-bit DISPSTAT write's top half, changes nothing)
+void video_vcount_write(uint16_t v, uint16_t mask) {
+    if (g_vcount < 202 || g_vcount > 212) return;
+    uint16_t was = g_vcount_next >= 0 ? (uint16_t)g_vcount_next : g_vcount;   // (a byte at a time: the pending one's other byte)
+    g_vcount_next = ((was & ~mask) | (v & mask)) & 0x1FF;
+}
+
 static bool vmatch(int cpu) {
     uint16_t d = g_dispstat[ci(cpu)];
     return g_vcount == ((d >> 8) | (d & 0x80) << 1);
@@ -52,7 +61,8 @@ static void hblank(uint64_t when) {
 
 static void line(uint64_t when) {
     g_line_start = when;
-    g_vcount = (uint16_t)((g_vcount + 1) % 263);
+    // (after 262 the next frame; a counter written past it counts on to 511 first, as melonDS has it)
+    g_vcount = (uint16_t)(g_vcount == 262 || g_vcount >= 511 ? 0 : g_vcount + 1);
     g_flags &= ~2;
     dma_line(g_vcount);
     if (g_vcount < 192) {
@@ -72,6 +82,14 @@ static void line(uint64_t when) {
         gx_render_start();
     } else if (g_vcount == 262) {
         g_flags &= ~1;
+    }
+    // a VCOUNT written: the counter takes it after the line's own work, before its match is looked at (melonDS)
+    // (the 3D's frame starts in the HBlank of its line, after it: a line written to that one starts it too)
+    if (g_vcount_next >= 0) {
+        bool started = g_vcount == kRenderLine;
+        g_vcount = (uint16_t)g_vcount_next;
+        g_vcount_next = -1;
+        if (g_vcount == kRenderLine && !started) gx_render_start();
     }
     for (int cpu : {9, 7})
         if (vmatch(cpu) && (g_dispstat[ci(cpu)] & 0x20)) nds_irq_raise(cpu, 2);
@@ -209,6 +227,7 @@ bool vram_sync(int area, uint8_t* dst, uint32_t size) {
 void video_reset() {
     gpu2d_sync();
     g_vcount = 0;
+    g_vcount_next = -1;
     g_line_start = 0;
     nds_event_set(EV_HBLANK, hblank);
     nds_event_set(EV_LINE, line);

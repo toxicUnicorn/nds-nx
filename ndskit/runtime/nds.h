@@ -119,6 +119,7 @@ void math_read(uint32_t addr);          // ... about to be read: the results of 
 // ---- the display (video.cpp) -----------------------------------------------------------
 void video_reset();
 uint16_t video_vcount();
+void video_vcount_write(uint16_t v, uint16_t mask);    // VCOUNT written: the line number from the next line on (melonDS)
 uint16_t video_dispstat(int cpu);
 void video_dispstat_write(int cpu, uint16_t v);
 void vram_cnt_write(int bank, uint8_t v);               // VRAMCNT_A..I (0..8)

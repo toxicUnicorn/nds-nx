@@ -81,7 +81,7 @@ static void w16(int cpu, uint32_t a, uint16_t v, uint16_t mask) {
     uint16_t m = (uint16_t)((old & ~mask) | (v & mask));
     switch (off) {
     case 0x004: video_dispstat_write(cpu, m); return;
-    case 0x006: return;
+    case 0x006: video_vcount_write(v, mask); return;
     case 0x130: return;
     case 0x180: case 0x184: ipc_write(cpu, a, m, 2); return;
     case 0x208: p.ime = m & 1; io_set16(cpu, a, m); nds_irq_update(cpu); return;
