@@ -151,7 +151,7 @@ games/<name>/recomp/            гра у вигляді C++ (ніколи не 
 <name>.nro                      → sdmc:/switch/nds-nx/
 ```
 
-Докладніше: [ARCHITECTURE.md](ARCHITECTURE.md).
+Докладніше: [ARCHITECTURE.uk.md](ARCHITECTURE.uk.md).
 
 ## Структура
 

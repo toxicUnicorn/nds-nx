@@ -157,7 +157,7 @@ games/<name>/recomp/            the game as C++ (never committed)
 <name>.nro                      → sdmc:/switch/nds-nx/
 ```
 
-More: [ARCHITECTURE.md](ARCHITECTURE.md) (in Ukrainian).
+More: [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Layout
 

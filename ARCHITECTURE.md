@@ -1,133 +1,153 @@
-# Архітектура
+# Architecture
 
-Що взято з ndskit, що своє і де що лежить.
+**English** | [Українська](ARCHITECTURE.uk.md)
 
-## Розподіл роботи
+What comes from ndskit, what is this project's own, and where things are.
 
-| Шар | Хто | Що |
+## Who does what
+
+| Layer | By | What |
 |---|---|---|
-| Рекомпілятор | **цей проєкт**, `core/` (Rust) | картридж, інструкції ARM і Thumb, пошук функцій, оверлеї як окремі модулі, IR, генерація C++ |
-| Рантайм | ndskit `runtime/` | обидва CPU у часі, переривання, BIOS (HLE), I/O, DMA, таймери, картридж і збереження, 2D-рушії, геометрія 3D, звук, інтерпретатор для коду, якого немає в модулях |
-| Хост | **цей проєкт**, `platform/switch/` | екран, 3D-растеризація, звук, керування, корутини, збірка `.nro` |
+| Recompiler | **this project**, `core/` (Rust) | the cartridge, ARM and Thumb instructions, function discovery, overlays as separate modules, IR, C++ generation |
+| Runtime | ndskit `runtime/` | both CPUs in virtual time, interrupts, the BIOS (HLE), I/O, DMA, timers, the cartridge and saves, the 2D engines, the 3D geometry, sound, an interpreter for code that no module holds |
+| Host | **this project**, `platform/switch/` | the screen, 3D rasterisation, sound output, input, coroutines, `.nro` packing |
 
-Від хоста ndskit чекає кілька функцій (`ndskit/runtime/display.h`): `display_open`, `display_frame`,
-`display_read3d`, `display_shot`, `audio_open`, `audio_frame`, `audio_close`, а також корутини з `coro.h`.
-На ПК їх дають `display.cpp` + `render_gl.cpp` (SDL3, OpenGL 4.5), `audio.cpp` і `coro.cpp` з ndskit.
-Збірка для Switch бере всі інші файли рантайму ndskit без змін і підставляє свої.
+ndskit expects a few functions from its host (`ndskit/runtime/display.h`): `display_open`, `display_frame`,
+`display_read3d`, `display_shot`, `audio_open`, `audio_frame`, `audio_close`, and the coroutines of `coro.h`.
+On the PC, ndskit's `display.cpp` + `render_gl.cpp` (SDL3, OpenGL 4.5), `audio.cpp` and `coro.cpp` provide them.
+The Switch build takes all the other files of ndskit's runtime and puts its own in their place.
 
-## Рекомпілятор: `core/`
+## The recompiler: `core/`
 
-| Файл | Що робить |
+| File | What it does |
 |---|---|
-| `rom.rs` | картридж: програми ARM9 й ARM7, автозавантаження, оверлеї, розпакування BLZ |
-| `arm.rs` | одна інструкція ARM (v5TE, v4T) або Thumb → `Insn` |
-| `memory.rs` | сегменти за адресами, де вони виконуються, і позначки на цих адресах |
-| `discover.rs` | функції: спуск за переходами й викликами, таблиці `switch`, вказівники в даних, прологи |
-| `ir.rs` | `Body`: що робить кожна інструкція, без її кодування. Значення pc і константи вже підставлені, прапорці рахуються лише там, де їх читають, кожен перехід знає, куди веде |
-| `cpp.rs` | `Body` → C++. Іншому бекенду (AArch64) досить читати той самий `Body` |
-| `recompile.rs` | усе разом: модулі, черга переходів між оверлеями до вичерпання, таблиці, файли |
+| `rom.rs` | the cartridge: the ARM9 and ARM7 programs, autoloads, overlays, BLZ decompression |
+| `arm.rs` | one ARM (v5TE, v4T) or Thumb instruction → `Insn` |
+| `memory.rs` | segments at the addresses where they run, and marks on those addresses |
+| `discover.rs` | functions: descent along branches and calls, `switch` tables, pointers in data, prologues |
+| `ir.rs` | `Body`: what each instruction does, without its encoding. pc values and constants are already in place, flags are computed only where they are read, every branch knows where it goes |
+| `cpp.rs` | `Body` → C++. Another backend (AArch64) would only need to read the same `Body` |
+| `recompile.rs` | all of it together: modules, the queue of branches between overlays until it runs dry, tables, files |
 
-Оверлеї розбираються паралельно; спуски, спільні з програмою, беруться готовими. Правила пошуку взято з ndskit, і
-`python core/tests/compare.py core/bin/nds-core --code GAME.nds` порівнює згенерований C++ з його результатом: він
-однаковий для всіх форм інструкцій і 18 ігор (з `--rounds 1`; без цього ядро знаходить більше, бо йде ланцюжками
-оверлеїв далі).
+Overlays are analysed in parallel; descents shared with the main program are reused. The discovery rules come from
+ndskit, and `python core/tests/compare.py core/bin/nds-core --code GAME.nds` compares the generated C++ with its
+output: it is the same for every instruction form and for 35 games (with `--rounds 1`; without it the core finds more,
+since it follows chains of overlays further).
 
-## Чи той самий код у пам'яті
+A profile of a game (`tools/profile.py`: a PC build that counts as it plays) can be passed to the core with
+`--profile`: places that ran in the interpreter become functions, calls through registers that nearly always go to
+one function become direct, and the hot functions are compiled harder. A profile only makes a game faster; without
+one, the game runs just as correctly.
 
-Гра може замінити свій код: завантажити інший оверлей, підмінити ITCM, розшифрувати функцію, змінити константу. Тому
-кожна конвертована функція на вході перевіряє (`ARM_GUARD`), що її байти в пам'яті DS ті самі, з яких її зібрано, разом
-із підставленими константами. Не ті — виконується те, що там лежить: функція іншого оверлею або інтерпретатор.
+## Is the code in memory still the same
 
-- Перевірка дешева: один байт стану на функцію. CRC рахується лише після запису саме в її байти.
-- Уся пам'ять DS лежить в одному масиві `g_mem`, тож запис помічається незалежно від того, який CPU писав і через яке
-  дзеркало. DMA, BIOS і завантажувач пишуть тим самим шляхом.
-- Функцію, переписану під час виконання, рантайм залишає після повернення з виклику, на наступному витку циклу або
-  після скидання кешу інструкцій. Перед підставленою константою ядро перепитує (`ARM_STILL`), якщо після попередньої
-  перевірки функція щось записала або могла поступитися перериванню. Слово, прочитане впоперек вирівнювання, не
-  підставляється.
-- Записи у VRAM не відстежуються, тому код, що лежить там, порівнюється під час кожного входу. Виняток: ARM7 без жодного з цих кроків між записом і зміненою інструкцією.
+A game can replace its code: load another overlay, overwrite the ITCM, decrypt a function, change a constant. So
+every converted function checks on entry (`ARM_GUARD`) that its bytes in the DS's memory are the ones it was built
+from, the constants put in place included. If not, what lies there runs instead: another overlay's function or the
+interpreter.
 
-## Перевірка сумісності
+- The check is cheap: one byte of state per function. The CRC is computed only after a write to that function's bytes.
+- All of the DS's memory lies in one array, `g_mem`, so a write is noticed whichever CPU wrote it and through
+  whichever mirror. DMA, the BIOS and the loader write the same way.
+- A function rewritten while it runs is left by the runtime after a call returns, on the next turn of a loop, or after
+  the instruction cache is flushed. Before a constant put in place, the core asks again (`ARM_STILL`) if the function
+  has written something or could have yielded to an interrupt since the last check. A word read across its alignment
+  is never put in place.
+- Writes to VRAM are not tracked, so code that lies there is compared on every entry. The exception: the ARM7 with none
+  of these steps between a write and the changed instruction.
 
-`python tools/validate.py ТЕКА` (Linux або WSL) конвертує кожну гру, збирає її для ПК і грає тричі: рекомпільований код,
-лише інтерпретатор і звірка, де виклики функцій виконують обидва, а результати порівнюються. Результат `PASS` означає,
-що всі три запуски дійшли до кінця без помилок, порівняння відбулися й збіглися, а картинка рухалася. Інакше це
-`BUILD_FAILED`, `TIMEOUT`, `INTERPRETER_CRASH` (винна машина), `NATIVE_CRASH` (винен рекомпілятор), `CHECK_FAILED`,
-`CHECK_INCOMPLETE`, `SEMANTIC_MISMATCH` або `NO_PROGRESS` (часто гра просто чекає іншого введення: `--input`).
+## Compatibility checks
 
-Виклик, що розійшовся з інтерпретатором, зберігається в `case-*.bin` разом з усією пам'яттю. Його можна повторити окремо,
-зокрема після зміни рекомпілятора: `NDS_REPLAY=case-….bin headless GAME.nds 0`.
+`python tools/validate.py FOLDER` (Linux or WSL) converts each game, builds it for the PC and plays it three times:
+recompiled code, the interpreter alone, and a check where function calls are run both ways and the results compared.
+`PASS` means all three runs got to the end without errors, the comparisons happened and agreed, and the picture moved.
+Otherwise it is `BUILD_FAILED`, `TIMEOUT`, `INTERPRETER_CRASH` (the machine is at fault), `NATIVE_CRASH` (the
+recompiler is), `CHECK_FAILED`, `CHECK_INCOMPLETE`, `SEMANTIC_MISMATCH` or `NO_PROGRESS` (often the game simply waits
+for other input: `--input`).
 
-Кожну оптимізацію ядра можна вимкнути: `--off fold` (константи з програми), `flags` (лише потрібні прапорці), `calls`
-(прямі виклики відомих функцій), `blocks` (блок слів `ldm`/`stm`/`push`/`pop` в одній пам'яті копіюється одним
-`memcpy`) або `all`; для окремих функцій це робить `--plain FILE`. `tools/diagnose.py` перезбирає
-гру з кожною вимкненою по черзі, повторює збережені випадки й каже, від якої оптимізації розбіжність. З `--apply` він
-записує ці функції в `plain.txt`: `build.py --plain` збирає їх без оптимізацій, а решту так само швидко.
+A call that disagreed with the interpreter is kept in `case-*.bin` together with all of memory. It can be replayed on
+its own, also after a change to the recompiler: `NDS_REPLAY=case-….bin headless GAME.nds 0`.
 
-| Перевірка | Що порівнює |
+Each of the core's optimisations can be turned off: `--off fold` (constants from the program), `flags` (only the flags
+needed), `calls` (direct calls to known functions), `blocks` (a block of words, `ldm`/`stm`/`push`/`pop`, in one memory
+moves with one `memcpy`) or `all`; `--plain FILE` does it for chosen functions. `tools/diagnose.py` rebuilds the game
+with each one off in turn, replays the kept cases and says which optimisation the disagreement comes from. With
+`--apply` it writes those functions into `plain.txt`: `build.py --plain` builds them without optimisations and the
+rest as fast as before.
+
+| Check | What it compares |
 |---|---|
-| `cargo test` у `core/` | Кожен модуль ядра на малих програмах |
-| `tests/instructions.py` | Кожна форма кожної інструкції: регістри, прапорці, пам'ять |
-| `tests/code_changes.py` | Код і константи, що змінюються в пам'яті: синтетичний картридж |
-| `tests/fuzz.py` | Випадкові програми ARM і Thumb (10–500 інструкцій: цикли, пули, виклики, пам'ять): еталонна модель `armemu`, інтерпретатор і код ядра мають дійти одного результату; відтворюється за seed |
-| `tests/roms.py` | Малі картриджі, кожен про одну річ DS (літерали, невирівняне читання, код через копію й DMA, кеш, таймери й переривання, IntrWait, IPC, спільна пам'ять двох CPU); кожен сам пише PASS або FAIL |
-| `tests/fuzz.py --minimise`, `--regressions` | Функція, що впала, зменшена до найменшої, яка ще падає, і збережена в `tests/regressions/`; усі збережені випадки ще раз |
-| `tools/diagnose.py` | Від якої оптимізації розбіжність гри з інтерпретатором |
-| `tools/coverage.py` | Що з усього наявного (форми інструкцій, кроки IR, регістри обладнання, режими DMA, переривання) ігри вже зустріли; чого не зустріла жодна, для того потрібен синтетичний тест |
-| `core/tests/compare.py` | Ядро проти ndskit: інструкції, сегменти, C++ (`--code`) |
-| `tests/validate_status.py` | Самі висновки `validate.py` |
+| `cargo test` in `core/` | Each module of the core, on small programs |
+| `tests/instructions.py` | Every form of every instruction: registers, flags, memory |
+| `tests/code_changes.py` | Code and constants that change in memory: a synthetic cartridge |
+| `tests/fuzz.py` | Random ARM and Thumb programs (10–500 instructions: loops, pools, calls, memory): the reference model `armemu`, the interpreter and the core's code must reach the same result; reproducible by seed |
+| `tests/roms.py` | Small cartridges, each about one thing a DS does (literals, unaligned reads, code by copy and by DMA, the cache, timers and interrupts, IntrWait, IPC, memory shared by both CPUs, DMA in step with the display, main memory display); each writes PASS or FAIL itself |
+| `tests/fuzz.py --minimise`, `--regressions` | A failing function reduced to the smallest one that still fails and kept in `tests/regressions/`; all kept cases again |
+| `tools/diagnose.py` | Which optimisation a game's disagreement with the interpreter comes from |
+| `tools/coverage.py` | Which of everything there is (instruction forms, IR steps, hardware registers, DMA modes, interrupts) the games have met; what none has met needs a synthetic test |
+| `tools/benchmark.py` | Frames a second of builds made different ways, with checksums of the picture and memory (an optimisation must not change them) |
+| `core/tests/compare.py` | The core against ndskit: instructions, segments, C++ (`--code`) |
+| `tests/validate_status.py` | `validate.py`'s verdicts themselves |
 
-## Графіка: `platform/switch/display_dk.cpp`
+## Graphics: `platform/switch/display_dk.cpp`
 
-Кожен кадр — один буфер команд deko3d. Якщо 3D складене з того самого, що й минулого разу (`Render3dJob::serial`),
-перший крок пропускається: гра з 3D на 30 кадрах за секунду коштує GPU удвічі менше.
+Each frame is one deko3d command buffer. If the 3D is made of the same things as last time (`Render3dJob::serial`),
+the first step is skipped: a game with 3D at 30 frames a second costs the GPU half as much.
 
-1. **3D.** Полігони кадру (`render3d.h`: уже трансформовані, освітлені й обрізані геометрією ndskit) малюються в
-   ціль 256x192 x 3 (768x576): колір, прапорці туману, глибина й трафарет. Шейдер читає текстури DS так само, як
-   текстурний блок DS: усі сім форматів, зокрема стиснений 4x4, повтор, віддзеркалення, прозорий колір 0. Далі за
-   потреби прохід туману.
-2. **2D.** Слова обох 2D-рушіїв (колір і правила змішування з 3D) копіюються в зображення 256x384 RG32UI.
-3. **Компонування.** Один прохід малює обидва екрани у зображення ланцюжка обміну (1280x720, у доці 1920x1080; їх три), кожен у своєму
-   прямокутнику (макет), змішуючи 2D з 3D за правилами DS.
+1. **3D.** The frame's polygons (`render3d.h`: already transformed, lit and clipped by ndskit's geometry) are drawn
+   into a 256x192 x 3 (768x576) target: colour, fog flags, depth and stencil. The shader reads DS textures the way the
+   DS's texture unit does: all seven formats, compressed 4x4 included, repeat, mirroring, transparent colour 0. Then
+   a fog pass when needed.
+2. **2D.** The words of both 2D engines (colour and the rules for blending with 3D) are copied into a 256x384 RG32UI
+   image.
+3. **Composition.** One pass draws both screens into the swap chain's image (1280x720, 1920x1080 docked; there are
+   three), each into its own rectangle (the layout), blending 2D with 3D by the DS's rules.
 
-Пристрій deko3d створено з умовами OpenGL (глибина -1..1, початок координат унизу ліворуч), тому математика
-шейдерів ndskit лишилася без змін. У польоті можуть бути два кадри: кожен має власну пам'ять для вершин, текстур,
-слів 2D та uniform-ів і свій fence.
+The deko3d device is created with OpenGL's conventions (depth -1..1, origin at the bottom left), so ndskit's shader
+maths stayed unchanged. Two frames can be in flight: each has its own memory for vertices, textures, 2D words and
+uniforms, and its own fence.
 
-Глибину дає сама вершина, тому GPU відкидає закриті пікселі до фрагментного шейдера. Лише для кадрів із w-буфером
-є другий варіант шейдера (`WBUFFER`), що пише глибину сам.
+The vertex gives the depth, so the GPU rejects hidden pixels before the fragment shader. Only frames with a w-buffer
+have a second shader variant (`WBUFFER`) that writes the depth itself.
 
-Відмінності шейдерів від ndskit: uniform-и зібрані в блоки (uam не приймає окремих uniform-ів), а слоти текстур і
-палітр DS читаються як storage-буфери слів замість buffer textures.
+How the shaders differ from ndskit's: uniforms are grouped into blocks (uam accepts no loose uniforms), and the DS's
+texture and palette slots are read as storage buffers of words instead of buffer textures.
 
-## Ядра
+## Cores
 
-Гра (обидва CPU, геометрія 3D, звук, графіка deko3d) працює на ядрі 0, а два 2D-рушії DS на ядрах 1 і 2. Рядок передається
-разом із регістрами на його початок. Хто пише в палітри, OAM чи відеопам'ять 2D, спершу чекає на вже передані рядки
-(`gpu2d_sync`), тому картинка точно така, як на одному ядрі.
+The game (both CPUs, 3D geometry, sound, deko3d graphics) runs on core 0, and the DS's two 2D engines on cores 1
+and 2. A line is handed over together with the registers as they were at its start. Whoever writes to palettes, OAM
+or 2D video memory first waits for the lines already handed over (`gpu2d_sync`), so the picture is exactly as on one
+core.
 
-«Show clocks and load» у меню показує, що гальмує: завантаження CPU, очікування GPU, частоти. Те саме кожні 10 с пишеться в `log.txt`.
+"Show clocks and load" in the menu shows what holds the game back: CPU load, waiting for the GPU, clocks. The same is
+written to `log.txt` every 10 seconds, with a `perf` line: the frame's time by part (ARM9, ARM7, interpreter, 2D, 3D,
+sound, other), each part timed on its own (time in a part entered from another is not counted twice), with the mean,
+P95, P99 and the slowest frame, and how often the interpreter was entered. It costs up to some 6% of a game's speed,
+so it runs only while the load is shown.
 
-## Частоти
+## Clocks
 
-`appletSetCpuBoostMode(FastLoad)` підвищує частоту CPU, але водночас **опускає GPU до мінімуму**: це режим для екранів
-завантаження. Тому «CPU boost» і «GPU boost» ставлять частоти окремо, через clkrst, і повертають початкові під час виходу.
+`appletSetCpuBoostMode(FastLoad)` raises the CPU clock but at the same time **drops the GPU to its minimum**: it is the
+mode for loading screens. So "CPU boost" and "GPU boost" set the clocks separately, through clkrst, and restore the
+original ones on exit.
 
-## Звук: `platform/switch/audio_switch.cpp`
+## Sound: `platform/switch/audio_switch.cpp`
 
-Звуковий блок ndskit віддає кадр стерео 16 біт на 32 728 Гц. Він лінійно перераховується в 48 кГц і йде в audout
-чергою з 8 буферів. Темп трохи підстроюється (до 0,5%), щоб у черзі було близько трьох буферів: картинка тримає
-частоту 60 Гц, а звуковий пристрій має свій годинник.
+ndskit's sound unit gives a frame of 16-bit stereo at 32 728 Hz. It is resampled linearly to 48 kHz and goes to audout
+through a queue of 8 buffers. The tempo is adjusted slightly (up to 0.5%) to keep about three buffers in the queue: the
+picture holds 60 Hz, and the audio device has a clock of its own.
 
-## Корутини: `platform/switch/coro_a64.cpp`
+## Coroutines: `platform/switch/coro_a64.cpp`
 
-Кожен потік гри в ndskit виконується на власному стеку. У newlib для Switch немає `ucontext`, тому перемикання
-написане на асемблері AArch64: зберігаються регістри, які за AAPCS64 має зберегти викликаний (x19-x30, d8-d15).
-Перша функція нового стеку має `.cfi_undefined x30`, щоб розгортання винятків C++ (ndskit ними повертається до
-збережених контекстів) зупинялося на межі стеку.
+Each of the game's threads in ndskit runs on its own stack. newlib for the Switch has no `ucontext`, so the switch is
+written in AArch64 assembly: it saves the registers AAPCS64 makes the callee preserve (x19-x30, d8-d15). The first
+function of a new stack has `.cfi_undefined x30`, so that C++ exception unwinding (ndskit uses it to return to saved
+contexts) stops at the stack's edge.
 
-## Запуск: `platform/switch/main_switch.cpp`
+## Start-up: `platform/switch/main_switch.cpp`
 
-`.nro` бере дамп із власного RomFS (або поруч із собою), читає назву й іконку картриджа, показує стартовий екран,
-запускає машину зі збереженням вибраного слота (`sdmc:/nds-nx/saves/<код>/`) і крутить цикл: кадр машини, звук,
-автозбереження, екран. У разі фатальної помилки GPU теж звільняється (`g_exit_hook`), інакше зависла б уся консоль.
+The `.nro` takes the dump from its own RomFS (or from beside itself), reads the cartridge's name and icon, shows the
+start screen, starts the machine with the chosen slot's save (`sdmc:/nds-nx/saves/<code>/`) and runs the loop: a frame
+of the machine, sound, autosave, the screen. On a fatal error the GPU is released too (`g_exit_hook`); otherwise the
+whole console would hang.
