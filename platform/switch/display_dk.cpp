@@ -110,7 +110,7 @@ struct Slot {
     uint32_t vtx, tex, pal, words, ubo, ovl;       // offsets in b_data
     uint64_t tex_serial = 0;                       // the textures its copy holds
 };
-Slot slots[kSlots];
+Slot slots[kSlots + 1];                             // the frames' (taken in turn: cur), then the 3D read-back's own
 int cur;
 
 uint32_t read_off;                                  // the read-back buffer, 256x192 RGBA8
@@ -145,6 +145,7 @@ u64 fps_since;
 u64 shown_wait;                                     // ... and for the screen to take a picture
 u64 emu_time, draw_time;                            // the game's frames, and drawing them (waits included)
 std::string load_text;                              // what the last second said of all this
+u64 read_wait;                                      // ... of it, for a 3D read back (a capture) (ticks)
 u64 gpu_wait;                                       // the time since fps_since spent waiting for the GPU (ticks)
 int res_cap = 6, slow_seconds;                      // the scale "Lower it when slow" came down to
 
@@ -439,12 +440,18 @@ void submit(Slot& S, bool wait) {
     if (wait) { dkQueueWaitIdle(queue); S.busy = false; }
 }
 
-// The 3D at the DS's size, read back: ndskit's 6-bit colour and 5-bit alpha words.
-void read3d(uint32_t* out) {
-    static std::vector<uint32_t> kept;              // the last answer, for as long as the picture is the same
-    static uint64_t serial = ~0ull;
-    if (serial == gx_job().serial && !kept.empty()) { std::memcpy(out, kept.data(), kept.size() * 4); return; }
-    Slot& S = begin();
+// The 3D at the DS's size, read back: ndskit's 6-bit colour and 5-bit alpha words. A capture
+// reads the frame's 3D at its line 192, the picture known since the frame before's line 215: begun
+// then (read3d_start, in a slot of its own), the GPU has it done while the frame runs, where read
+// at once it would wait for all the GPU has before it (the last frame's picture, at 4x).
+std::vector<uint32_t> kept;                         // the last answer, for as long as the picture is the same
+uint64_t kept_serial = ~0ull, read_serial = ~0ull;  // ... and the picture being read (~0: none)
+
+void read3d_start() {
+    const uint64_t serial = gx_job().serial;
+    if (serial == read_serial || (serial == kept_serial && !kept.empty())) return;
+    Slot& S = slots[kSlots];
+    if (S.busy) { dkFenceWait(&S.fence, -1); S.busy = false; }
     dkCmdBufClear(S.cmd);
     dkCmdBufAddMemory(S.cmd, b_data.mem, S.ubo + kUboBytes, kCmdBytes);
     int id = render_draw(S.cmd, S, gx_job(), t_one);
@@ -453,7 +460,22 @@ void read3d(uint32_t* out) {
     DkImageRect rect{0, 0, 0, 256, 192, 1};
     DkCopyBuf dst{b_read.gpu(read_off), 0, 0};
     dkCmdBufCopyImageToBuffer(S.cmd, &v, &rect, &dst, 0);
-    submit(S, true);
+    submit(S, false);
+    dkQueueFlush(queue);                            // sent now: its fence is waited for before anything else is sent
+    read_serial = serial;
+}
+
+void read3d(uint32_t* out) {
+    if (kept_serial == gx_job().serial && !kept.empty()) { std::memcpy(out, kept.data(), kept.size() * 4); return; }
+    read3d_start();
+    Slot& S = slots[kSlots];
+    if (S.busy) {
+        u64 t = armGetSystemTick();
+        dkFenceWait(&S.fence, -1);
+        read_wait += armGetSystemTick() - t;
+        S.busy = false;
+    }
+    read_serial = ~0ull;
     const uint8_t* px = (const uint8_t*)b_read.cpu(read_off);
     auto u6 = [](uint8_t v) { return (uint32_t)((v * 63 + 127) / 255); };
     for (int y = 0; y < 192; ++y)
@@ -462,7 +484,7 @@ void read3d(uint32_t* out) {
             out[y * 256 + x] = u6(q[0]) | u6(q[1]) << 6 | u6(q[2]) << 12 | (uint32_t)((q[3] * 31 + 127) / 255) << 18;
         }
     kept.assign(out, out + 256 * 192);
-    serial = gx_job().serial;
+    kept_serial = gx_job().serial;
 }
 
 // ---- input ------------------------------------------------------------------------------------
@@ -682,14 +704,14 @@ void load_tell() {
     static int second, slow;
     slow += fps_shown < 58;
     if (++second % 10 == 0) {
-        nds_note("speed: %d FPS (%d of the last 10 s below 58); a frame: game %.1f ms (2D waited for %.1f), drawing %.1f, GPU waited for %.1f; "
-                 "3D %dx; CPU/GPU/memory %u/%u/%u MHz", fps_shown, slow, game, two, draw, wait, t_win->scale,
+        nds_note("speed: %d FPS (%d of the last 10 s below 58); a frame: game %.1f ms (2D waited for %.1f, a 3D read back for %.1f), "
+                 "drawing %.1f, GPU waited for %.1f; 3D %dx; CPU/GPU/memory %u/%u/%u MHz", fps_shown, slow, game, two, ms(read_wait), draw, wait, t_win->scale,
                  clk_cpu.rate() / 1000000, clk_gpu.rate() / 1000000, clk_mem.rate() / 1000000);
         std::string perf = nds_perf_report();
         if (!perf.empty()) nds_note("%s", perf.c_str());
         slow = 0;
     }
-    emu_time = draw_time = shown_wait = 0;
+    emu_time = draw_time = shown_wait = read_wait = 0;
     g_2d_wait_ns = 0;
 }
 
@@ -858,7 +880,7 @@ bool display_open(bool vis) {
 
     b_code.create(dev, 256 * 1024, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_Code);
     b_img.create(dev, 72u << 20, DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image);
-    b_data.create(dev, kSlots * (kVtxBytes + kTexBytes + kPalBytes + kWordBytes + kUboBytes + kCmdBytes + kW * kH * 4) + 0x20000,
+    b_data.create(dev, (kSlots + 1) * (kVtxBytes + kTexBytes + kPalBytes + kWordBytes + kUboBytes + kCmdBytes + kW * kH * 4) + 0x20000,
                   DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached);
     b_read.create(dev, 256 * 192 * 4, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached);
     read_off = b_read.take(256 * 192 * 4, 0x100);
@@ -954,6 +976,10 @@ bool display_frame() {
     draw_frame();
     draw_time += armGetSystemTick() - t;
     return true;
+}
+
+void display_read3d_soon() {
+    if (dev) read3d_start();
 }
 
 bool display_read3d(uint32_t* out) {

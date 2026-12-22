@@ -15,6 +15,7 @@
 #include "menu.h"
 #include "nds.h"
 #include <switch.h>
+#include <algorithm>
 #include <cstdio>
 #include <string>
 #include <sys/stat.h>
@@ -61,6 +62,39 @@ static bool copy_file(const std::string& from, const std::string& to) {
     }
     std::fclose(a);
     return done;
+}
+
+// A crash of the program itself (not the game's: those are nds_fatal's) still leaves a report in
+// log.txt: where it was, as an offset into this .nro (addr2line -e <the .elf> -f -C <offset> names it),
+// the words on the stack that point into the code (the calls it was in, most of them), then the two
+// CPUs as nds_fatal gives them; the save is kept, the GPU given back.
+extern "C" {
+extern char __start__, __rodata_start;
+alignas(16) u8 __nx_exception_stack[0x10000];
+u64 __nx_exception_stack_size = sizeof(__nx_exception_stack);
+
+void __libnx_exception_handler(ThreadExceptionDump* ctx) {
+    static bool in;
+    if (in) svcExitProcess();                       // a fault in the report itself
+    in = true;
+    const uint64_t base = (uint64_t)&__start__, end = (uint64_t)&__rodata_start;
+    auto at = [&](uint64_t a) { return a - base < end - base ? a - base : 0; };
+    std::fprintf(stderr, "host: crash %u: pc +%lX, lr +%lX, sp %016lX, fault address %016lX (esr %08X)\n  calls:",
+                 ctx->error_desc, (unsigned long)at(ctx->pc.x), (unsigned long)at(ctx->lr.x), (unsigned long)ctx->sp.x,
+                 (unsigned long)ctx->far.x, ctx->esr);
+    // up to 8 KiB of the stack, as much of it as is there to read
+    const uint64_t sp = ctx->sp.x & ~7ull;
+    MemoryInfo mi{};
+    u32 pi;
+    uint64_t words = 0;
+    if (R_SUCCEEDED(svcQueryMemory(&mi, &pi, sp)) && (mi.perm & Perm_R) && sp >= mi.addr)
+        words = std::min<uint64_t>(1024, (mi.addr + mi.size - sp) / 8);
+    for (uint64_t i = 0, n = 0; i < words && n < 24; ++i)
+        if (uint64_t o = at(((const uint64_t*)sp)[i])) { std::fprintf(stderr, " +%lX", (unsigned long)o); ++n; }
+    std::fprintf(stderr, "\n");
+    gpu2d_abandon();                                // the crash may be in one of them
+    nds_fatal("host: the program itself went wrong (the lines above say where)");
+}
 }
 
 int main(int argc, char** argv) {
@@ -128,6 +162,7 @@ int main(int argc, char** argv) {
     std::remove((log + ".prev").c_str());
     std::rename(log.c_str(), (log + ".prev").c_str());
     std::freopen(log.c_str(), "w", stderr);        // ndskit's notes, for reports
+    std::setvbuf(stderr, nullptr, _IOLBF, 1024);   // each line written at once: a crash keeps what came before it
     if (!moved_note.empty()) nds_note("saves: could not copy %s here; it is still there", moved_note.c_str());
 
     menu_read_banner(cfg.rom);

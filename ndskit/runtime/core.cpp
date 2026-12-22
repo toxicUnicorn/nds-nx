@@ -226,14 +226,16 @@ void set_state(const ArmModule* m, uint32_t i, uint8_t to) {
 // where the host's time goes (arm.h; the reports: machine.cpp)
 bool g_perf;
 int g_perf_part = PERF_HOST;
-uint64_t g_perf_at, g_perf_ticks[PERF_N], g_perf_count[4];
+uint64_t g_perf_at, g_perf_ticks[PERF_N], g_perf_count[6];
+
+uint32_t g_code_written_at;
 
 void nds_code_written(uint32_t at, uint32_t n) {
     ++g_perf_count[2];
     auto& w = g_watched[at >> 8];
     for (size_t k = 0; k < w.size();)
         if (at < w[k].hi && at + n > w[k].lo) {
-            if (w[k].m->valid[w[k].i] == ARM_THERE) arm_code_changed();
+            if (w[k].m->valid[w[k].i] == ARM_THERE) { g_code_written_at = at; arm_code_changed(); }
             set_state(w[k].m, w[k].i, ARM_UNKNOWN);             // (takes it out of w)
         } else ++k;
 }

@@ -539,6 +539,12 @@ void arm_code_changed() {
 #endif
     if (!g_running) return;
     NdsCpu& cpu = nds_cpu(g_running);
+    // the ITCM's code (an interrupt handler, most often) is written once at the start: a store over it
+    // later is worth a line, with who made it (a stray pointer: 0x01FF8058 is also 0x00000058)
+    extern uint32_t g_code_written_at;
+    if (g_code_written_at - NDS_ITCM < 0x8000u)
+        nds_once("itcm", (g_code_written_at - NDS_ITCM) >> 8, "ARM%d: built code in the ITCM written over at %08X (lr %08X, r0-r3 %08X %08X %08X %08X)",
+                 g_running, 0x01FF8000u + (g_code_written_at - NDS_ITCM), cpu.c.r[14], cpu.c.r[0], cpu.c.r[1], cpu.c.r[2], cpu.c.r[3]);
     if (cpu.c.budget > 0) { g_set_aside[ci(g_running)] += cpu.c.budget; cpu.c.budget = 0; }
 }
 
@@ -742,7 +748,7 @@ bool nds_boot(const NdsConfig& cfg) {
 
 // ---- where the host's time goes (arm.h) ------------------------------------------------------
 static std::vector<std::array<uint64_t, PERF_N>> g_perf_frames;   // each frame's ticks, by part, since the last report
-static uint64_t g_perf_last[PERF_N], g_perf_count_last[4];
+static uint64_t g_perf_last[PERF_N], g_perf_count_last[6];
 static std::chrono::steady_clock::time_point g_perf_since;
 
 static void perf_frame() {
@@ -764,8 +770,8 @@ std::string nds_perf_report() {
     double wall = std::chrono::duration<double, std::milli>(now - g_perf_since).count();
     bool first = g_perf_since.time_since_epoch().count() == 0;
     g_perf_since = now;
-    uint64_t counts[4];
-    for (int k = 0; k < 4; ++k) {
+    uint64_t counts[6];
+    for (int k = 0; k < 6; ++k) {
         counts[k] = g_perf_count[k] - g_perf_count_last[k];
         g_perf_count_last[k] = g_perf_count[k];
     }
@@ -788,13 +794,15 @@ std::string nds_perf_report() {
     double mean = 0;
     for (double v : frame) mean += v;
     mean /= (double)n;
-    char t[512];
+    char t[768];
     std::snprintf(t, sizeof t,
                   "perf, %zu frames: emulation %.2f ms a frame (P95 %.2f, P99 %.2f, max %.2f): ARM9 %.2f, ARM7 %.2f, "
-                  "interpreter %.3f (%.1f%%; max %.3f in a frame), 2D %.2f, 3D %.2f, sound %.2f, other %.2f; outside it %.2f; "
+                  "interpreter %.3f (%.1f%%; max %.3f in a frame), 2D %.2f (and waiting for its threads %.2f, %.0f times a frame of %.0f), "
+                  "captures %.2f, 3D %.2f, sound %.2f, other %.2f; outside it %.2f; "
                   "interpreter entries %llu (calls back into recompiled code %llu), code writes %llu, stale %llu",
                   n, mean, at(0.95), at(0.99), frame[n - 1], sum[PERF_ARM9] / n, sum[PERF_ARM7] / n, sum[PERF_INTERP] / n,
-                  mean > 0 ? 100.0 * sum[PERF_INTERP] / n / mean : 0.0, imax, sum[PERF_2D] / n, sum[PERF_3D] / n,
+                  mean > 0 ? 100.0 * sum[PERF_INTERP] / n / mean : 0.0, imax, sum[PERF_2D] / n, sum[PERF_2D_WAIT] / n,
+                  (double)counts[5] / (double)n, (double)counts[4] / (double)n, sum[PERF_CAPTURE] / n, sum[PERF_3D] / n,
                   sum[PERF_SOUND] / n, sum[PERF_OTHER] / n, sum[PERF_HOST] / n, (unsigned long long)counts[0],
                   (unsigned long long)counts[1], (unsigned long long)counts[2], (unsigned long long)counts[3]);
     return t;

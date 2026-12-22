@@ -313,6 +313,8 @@ bool display_frame() {
     return true;
 }
 
+void display_read3d_soon() {}
+
 bool display_read3d(uint32_t* out) {
     if (!win) return false;
     GLuint pic = render_draw(gx_job(), t_one);

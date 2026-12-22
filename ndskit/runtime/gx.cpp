@@ -718,6 +718,7 @@ void gx_render_start() {
     }
     if (tex || !J.tex_serial) { ++J.tex_serial; changed = true; }
     if (changed) ++J.serial;
+    if (gpu2d_capture_soon()) display_read3d_soon();
 }
 
 const Render3dJob& gx_job() { return g_job; }

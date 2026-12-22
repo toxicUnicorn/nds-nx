@@ -176,11 +176,13 @@ template <int CPU> static inline void nds_st32(uint32_t a, uint32_t v) {
 // Where the host's time goes, when g_perf is on: each moment of the emulation's thread belongs to one part, the
 // one entered last (a part entered inside another stops that one's clock until it is left: exclusive times).
 // The clock is the CPU's counter; nds_perf_report turns its ticks into time.
-enum { PERF_OTHER, PERF_ARM9, PERF_ARM7, PERF_INTERP, PERF_2D, PERF_3D, PERF_SOUND, PERF_HOST, PERF_N };
+// (PERF_2D_WAIT: for the 2D engines' threads to catch up; PERF_CAPTURE: a display capture, its 3D read back with it)
+enum { PERF_OTHER, PERF_ARM9, PERF_ARM7, PERF_INTERP, PERF_2D, PERF_3D, PERF_SOUND, PERF_2D_WAIT, PERF_CAPTURE, PERF_HOST, PERF_N };
 extern bool g_perf;
 extern int g_perf_part;
 extern uint64_t g_perf_at, g_perf_ticks[PERF_N];
-extern uint64_t g_perf_count[4];    // interpreter entries, its calls into recompiled code, code written over, stale functions
+extern uint64_t g_perf_count[6];    // interpreter entries, its calls into recompiled code, code written over, stale functions,
+                                    // the 2D asked to catch up (gpu2d_sync), ... when it had lines left to draw
 static inline uint64_t perf_now() {
 #if defined(__aarch64__)
     uint64_t t;

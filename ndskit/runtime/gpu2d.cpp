@@ -115,7 +115,7 @@ static const int PX_LAYER = 18;                     // bits 18-20, once on the l
 
 // A line to draw: the engine's registers (0x00-0x6F) and what else it depends on.
 struct LineJob {
-    int y;
+    int e, y;                                       // the engine, the line
     uint32_t cap;                                   // g_cap
     int32_t ref[2][2];                              // the affine reference points
     uint16_t pow, io[0x38];                         // POWCNT1; the registers
@@ -470,7 +470,7 @@ void gpu2d_mmem_write(uint32_t v) {
 }
 
 static void draw_line(int e, const LineJob& job) {
-    static Line lines[2];
+    thread_local Line lines[2];                     // any thread may draw any engine's line
     Line& L = lines[e];
     int y = job.y;
     L.e = e;
@@ -621,73 +621,91 @@ static inline void relax() {
 #endif
 }
 
+// One queue of lines, both engines', taken by whichever thread is free: the two threads of their own,
+// and the game's own while it waits for them (gpu2d_sync). A line is drawn once taken (next), counted
+// once drawn (done); the lines are independent of each other (each carries its registers).
 namespace {
-const uint32_t kRing = 256;                         // more than a frame's lines: never full (gpu2d_sync at line 192)
-struct Worker {
-    LineJob ring[kRing];
-    alignas(64) std::atomic<uint32_t> head{0};      // lines handed over
-    alignas(64) std::atomic<uint32_t> tail{0};      // lines drawn
-    std::atomic<bool> asleep{false}, quit{false};
-    std::mutex m;
-    std::condition_variable cv;
-    std::thread t;
-
-    void wake() {
-        if (!asleep.load()) return;
-        std::lock_guard<std::mutex> l(m);
-        cv.notify_one();
-    }
-    void run(int e) {
-        if (g_thread_hook) g_thread_hook(1 + e);
-        for (;;) {
-            uint32_t k = tail.load(std::memory_order_relaxed);
-            for (int n = 0; n < 500 && head.load(std::memory_order_acquire) == k; ++n) relax();
-            if (head.load() == k) {
-                std::unique_lock<std::mutex> l(m);
-                asleep = true;
-                cv.wait(l, [&] { return head.load() != k || quit.load(); });
-                asleep = false;
-                if (head.load() == k) return;       // told to quit, and nothing left
-            }
-            draw_line(e, ring[k % kRing]);
-            tail.store(k + 1, std::memory_order_release);
-        }
-    }
-};
-Worker g_work[2];
+const uint32_t kRing = 512;                         // more than a frame's lines, both engines: never full (gpu2d_sync at line 192)
+LineJob g_ring[kRing];
+alignas(64) std::atomic<uint32_t> g_head{0};        // lines handed over
+alignas(64) std::atomic<uint32_t> g_next{0};        // ... taken
+alignas(64) std::atomic<uint32_t> g_done{0};        // ... drawn
+std::atomic<int> g_asleep{0};
+std::atomic<bool> g_quit{false};
+std::mutex g_m;
+std::condition_variable g_cv;
+std::thread g_thr[2];
 int g_nwork;
+std::atomic<bool> g_abandoned{false};               // a crash: never waited for again (gpu2d_abandon)
+
+// takes a line and draws it; false when none is left to take
+bool draw_one() {
+    uint32_t k = g_next.load(std::memory_order_relaxed);
+    for (;;) {
+        if (k == g_head.load(std::memory_order_acquire)) return false;
+        if (g_next.compare_exchange_weak(k, k + 1, std::memory_order_acq_rel)) break;
+    }
+    const LineJob& job = g_ring[k % kRing];
+    draw_line(job.e, job);
+    g_done.fetch_add(1, std::memory_order_release);
+    return true;
+}
+
+void wake() {
+    if (!g_asleep.load()) return;
+    std::lock_guard<std::mutex> l(g_m);
+    g_cv.notify_all();
+}
+
+void run(int n) {
+    if (g_thread_hook) g_thread_hook(1 + n);
+    for (;;) {
+        if (draw_one()) continue;
+        for (int i = 0; i < 500 && g_next.load() == g_head.load(); ++i) relax();
+        if (g_next.load() != g_head.load()) continue;
+        std::unique_lock<std::mutex> l(g_m);
+        ++g_asleep;
+        g_cv.wait(l, [] { return g_next.load() != g_head.load() || g_quit.load(); });
+        --g_asleep;
+        if (g_quit.load() && g_next.load() == g_head.load()) return;
+    }
+}
 }  // namespace
 
 void (*g_thread_hook)(int);
 
 void gpu2d_threads(int n) {
+    if (g_abandoned) return;
     gpu2d_sync();
-    for (int e = 0; e < g_nwork; ++e) {
-        Worker& w = g_work[e];
-        { std::lock_guard<std::mutex> l(w.m); w.quit = true; w.cv.notify_one(); }
-        w.t.join();
-        w.quit = false;
+    if (g_nwork) {
+        { std::lock_guard<std::mutex> l(g_m); g_quit = true; g_cv.notify_all(); }
+        for (int i = 0; i < g_nwork; ++i) g_thr[i].join();
+        g_quit = false;
     }
     g_nwork = n < 0 ? 0 : n > 2 ? 2 : n;
-    for (int e = 0; e < g_nwork; ++e) g_work[e].t = std::thread([e] { g_work[e].run(e); });
+    for (int i = 0; i < g_nwork; ++i) g_thr[i] = std::thread([i] { run(i); });
 }
+
+// After a crash: the threads are left as they are (one may be the crashed one, its line never done).
+void gpu2d_abandon() { g_abandoned = true; }
 
 uint64_t g_2d_wait_ns;
 
 void gpu2d_sync() {
-    PerfIn perf(PERF_2D);
-    for (int e = 0; e < g_nwork; ++e) {
-        Worker& w = g_work[e];
-        uint32_t head = w.head.load(std::memory_order_relaxed);
-        if (w.tail.load(std::memory_order_acquire) == head) continue;
-        w.wake();
-        auto t0 = std::chrono::steady_clock::now();
-        for (int n = 0; w.tail.load(std::memory_order_acquire) != head; ++n) {
-            if (n < 20000) relax();
-            else std::this_thread::yield();
-        }
-        g_2d_wait_ns += (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
+    if (g_abandoned) return;
+    ++g_perf_count[4];
+    const uint32_t head = g_head.load(std::memory_order_relaxed);
+    if (g_done.load(std::memory_order_acquire) == head) return;
+    ++g_perf_count[5];
+    PerfIn perf(PERF_2D_WAIT);
+    wake();
+    auto t0 = std::chrono::steady_clock::now();
+    for (int n = 0; g_done.load(std::memory_order_acquire) != head;) {
+        if (draw_one()) continue;                   // a line not yet taken: drawn here
+        if (++n < 20000) relax();
+        else std::this_thread::yield();
     }
+    g_2d_wait_ns += (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
 }
 
 bool g_2d_on = true;
@@ -700,10 +718,11 @@ void gpu2d_line(int y) {
     }
     if (!g_2d_on && !g_cap) return;                 // a capture needs the lines even when nothing is shown
     for (int e = 0; e < 2; ++e) {
-        Worker& w = g_work[e];
-        uint32_t head = w.head.load(std::memory_order_relaxed);
-        LineJob& job = w.ring[head % kRing];
+        colours(e);                                 // made here, before any thread looks at them
+        uint32_t head = g_head.load(std::memory_order_relaxed);
+        LineJob& job = g_ring[head % kRing];
         uint32_t io = e ? 0x04001000u : 0x04000000u;
+        job.e = e;
         job.y = y;
         job.cap = g_cap;
         job.pow = io_reg16(9, 0x04000304u);
@@ -716,10 +735,10 @@ void gpu2d_line(int y) {
                 g_ref[e][k][0] += (int16_t)job.io[(0x22 + 0x10 * k) / 2];
                 g_ref[e][k][1] += (int16_t)job.io[(0x26 + 0x10 * k) / 2];
             }
-        if (e >= g_nwork) { draw_line(e, job); continue; }
-        w.head.store(head + 1);
-        if ((y & 7) == 7 || y == 191) w.wake();      // a few lines at a time: a wake costs more than a line
+        if (!g_nwork) { draw_line(e, job); continue; }
+        g_head.store(head + 1, std::memory_order_release);
     }
+    if (g_nwork && ((y & 7) == 7 || y == 191)) wake();  // a few lines at a time: a wake costs more than a line
 }
 
 // ---- display capture --------------------------------------------------------------------------
@@ -734,8 +753,16 @@ static inline uint16_t c555(uint32_t c666) {
     return (uint16_t)((c666 >> 1 & 31) | (c666 >> 7 & 31) << 5 | (c666 >> 13 & 31) << 10);
 }
 
+static int g_cap3d_left;                            // frames for which a capture with the 3D is still expected
+
+bool gpu2d_capture_soon() {
+    uint32_t cnt = io_reg(9, 0x04000064u);
+    if (g_cap3d_left > 0) --g_cap3d_left;
+    return (cnt >> 29 & 3) != 1 && (cnt >> 31 || g_cap3d_left > 0);
+}
+
 void gpu2d_capture() {
-    PerfIn perf(PERF_2D);
+    PerfIn perf(PERF_CAPTURE);
     uint32_t cnt = g_cap;
     g_cap = 0;
     if (!cnt) return;
@@ -753,6 +780,7 @@ void gpu2d_capture() {
     static uint32_t p3[256 * 192];
     bool have3d = false;
     if (src != 1) {
+        g_cap3d_left = 3;                           // a game that captures does so frame after frame
         have3d = display_read3d(p3);
         if (!have3d) {
             nds_once("2d", 5, "2D: a display capture without the 3D (no OpenGL in this run)");
