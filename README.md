@@ -86,18 +86,19 @@ Time on a PC with 32 threads (first build; a rebuild with no changes takes a few
 Then comes the C++ compilation: `-O1` (the default) is twice as fast as `--opt=-O2`, and the game about 2% slower
 (measured on the PC).
 
-The dump is embedded in the `.nro` (as in 3ds-nx), so the SD card only needs `sdmc:/switch/nds-nx/mygame.nro`.
-With `--no-rom` it is not embedded; then put it beside the program as `sdmc:/switch/nds-nx/mygame.nds`.
+The dump is embedded in the `.nro` (as in 3ds-nx), so the SD card only needs `sdmc:/switch/mygame.nro`.
+With `--no-rom` it is not embedded; then put it beside the program as `sdmc:/switch/mygame.nds`.
 
 Everything a game writes lives in one folder, as in 3ds-nx, with a subfolder per game code (for example `ASKE`):
 
 ```
-sdmc:/nds-nx/saves/<code>/save.sav       the cartridge's save (save2.sav … save9.sav: other slots)
-sdmc:/nds-nx/saves/<code>/settings.ini   the menu's settings
-sdmc:/nds-nx/saves/<code>/log.txt        the log (log.txt.prev: the run before)
+sdmc:/switch/nds-nx/<code>/save.sav       the cartridge's save (save2.sav … save9.sav: other slots)
+sdmc:/switch/nds-nx/<code>/settings.ini   the menu's settings
+sdmc:/switch/nds-nx/<code>/log.txt        the log (log.txt.prev: the run before)
 ```
 
-Saves and settings of the first builds (`sdmc:/switch/<game>/`) move there by themselves on the first start.
+Saves and settings of earlier versions (`sdmc:/nds-nx/saves/<code>/`, and of the first builds `sdmc:/switch/<game>/`) are
+copied there by themselves on the first start.
 
 The save memory type (EEPROM from 512 bytes to 128 KB, or flash from 256 KB) is found from how the game writes.
 A save reaches the SD card a second after the game finished writing it, not only on exit.
@@ -154,7 +155,7 @@ mygame.nds
 games/<name>/recomp/            the game as C++ (never committed)
   │ tools/build.py (Ninja)     + ndskit's runtime + the Switch layer: deko3d, audout, AArch64 coroutines, HID
   ▼
-<name>.nro                      → sdmc:/switch/nds-nx/
+<name>.nro                      → sdmc:/switch/
 ```
 
 More: [ARCHITECTURE.md](ARCHITECTURE.md).

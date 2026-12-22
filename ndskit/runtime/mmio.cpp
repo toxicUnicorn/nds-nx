@@ -158,6 +158,7 @@ static uint32_t io_read(int cpu, uint32_t a, int size) {
         return 0;
     }
     if (cpu == 9 && off >= 0x320 && off < 0x6A4 && size == 4) return gx_read(a, 4);
+    if (cpu == 9 && off >= 0x280 && off < 0x2C0) math_read(a);   // DIV and SQRT: the results of what was written
     if (size == 4) return r16(cpu, a) | (uint32_t)r16(cpu, a + 2) << 16;
     uint16_t h = r16(cpu, a & ~1u);
     return size == 2 ? h : (uint32_t)(h >> (a & 1) * 8) & 0xFF;

@@ -275,8 +275,17 @@ static uint64_t isqrt(uint64_t v) {
     return r;
 }
 
+// The results are worked out when one of the unit's registers is read, from what its registers hold then: a
+// game writes a division's operands in up to four words, and only the last of the four divisions counted.
+static bool g_div_due, g_sqrt_due;
+
 void math_write(uint32_t addr) {
     uint32_t off = addr - 0x04000000u;
+    if (off >= 0x280 && off < 0x2B0) g_div_due = true;
+    else if (off >= 0x2B0 && off < 0x2C0) g_sqrt_due = true;
+}
+
+static void math_now(uint32_t off) {
     if (off >= 0x280 && off < 0x2B0) {
         uint32_t cnt = io_reg16(9, 0x04000280u);
         int mode = cnt & 3;
@@ -307,7 +316,14 @@ void math_write(uint32_t addr) {
     }
 }
 
+void math_read(uint32_t addr) {
+    uint32_t off = addr - 0x04000000u;
+    if (g_div_due && off >= 0x280 && off < 0x2B0) { g_div_due = false; math_now(0x280); }
+    if (g_sqrt_due && off >= 0x2B0 && off < 0x2C0) { g_sqrt_due = false; math_now(0x2B0); }
+}
+
 void system_reset() {
+    g_div_due = g_sqrt_due = false;
     std::memset(g_tm, 0, sizeof g_tm);
     std::memset(g_dma, 0, sizeof g_dma);
     nds_event_set(EV_TIMER9 + 0, timer_event<9, 0>);

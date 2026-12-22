@@ -1,7 +1,7 @@
 // nds-nx — the start screen, the settings and the in-game menu (+ and − together),
 // in the look of 3ds-nx: sections on the left, their options on the right with a few
 // words about the chosen one below, buttons under the sections; the D-pad or a finger.
-// The settings are kept per game in sdmc:/nds-nx/saves/<game code>/settings.ini.
+// The settings are kept per game in sdmc:/switch/nds-nx/<game code>/settings.ini.
 #pragma once
 #include <cstdint>
 #include <string>

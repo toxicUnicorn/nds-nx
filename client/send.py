@@ -4,12 +4,34 @@ What goes wrong is raised as SendError(key, ...): a text of lang.py."""
 import ftplib
 import os
 import shutil
+import struct
 import subprocess
 import time
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-FOLDER = ("switch", "nds-nx")                  # on the SD card
+FOLDER = ("switch",)                           # on the SD card: where the Homebrew Menu and sphaira look
 HERE = os.path.dirname(os.path.abspath(__file__))
+# what this PC has sent over USB, console by console (send_mtp.ps1 reads and adds to it): there the file on the
+# console cannot be read, and switch/ holds other homebrew too, so only a file on this list is replaced
+SENT = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.nds-nx"), "nds-nx", "sent.txt")
+
+
+def ours(read):
+    """Whether a .nro is one of ours (its NACP's author is nds-nx). read(offset, n) gives its bytes there."""
+    try:
+        h = read(0x10, 0x10)
+        if h[:4] != b"NRO0":
+            return False
+        size = struct.unpack_from("<I", h, 8)[0]
+        a = read(size, 0x38)
+        if a[:4] != b"ASET":
+            return False
+        nacp = struct.unpack_from("<Q", a, 0x18)[0]
+        return read(size + nacp + 0x200, 0x100).split(b"\0")[0] == b"nds-nx"
+    except struct.error:                           # too short to be a .nro: not ours. A read that fails is raised
+        return False
+
+
 
 
 class SendError(Exception):
@@ -40,6 +62,8 @@ def usb(path, job, check=False):
     """Through Windows's own view of the console (DBI's or haze's MTP responder)."""
     args = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", os.path.join(HERE, "send_mtp.ps1")]
     args += ["-Check"] if check else ["-File", os.path.abspath(path)]
+    if not check:
+        args += ["-List", SENT]
     p = job.process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
     word = ""
     for line in p.stdout:
@@ -50,7 +74,7 @@ def usb(path, job, check=False):
     if job.cancelled:
         raise Cancelled
     if p.returncode:
-        raise SendError({"none": "x_none_long", "folder": "x_folder", "kept": "x_kept"}.get(word, "x_time"))
+        raise SendError({"none": "x_none_long", "folder": "x_folder", "kept": "x_kept", "other": "x_not_ours"}.get(word, "x_time"))
 
 
 def free(root):
@@ -69,6 +93,13 @@ def card(root, path, job):
     dest = os.path.join(root, *FOLDER)
     os.makedirs(dest, exist_ok=True)
     final = os.path.join(dest, os.path.basename(path))
+    if os.path.exists(final):
+        def read(at, n):
+            with open(final, "rb") as f:
+                f.seek(at)
+                return f.read(n)
+        if not ours(read):
+            raise SendError("x_not_ours")
     try:
         with open(path, "rb") as a, open(final + ".part", "wb") as b:
             while chunk := a.read(1 << 20):
@@ -128,6 +159,38 @@ def ftp(host, port, path, job):
                 f.mkd(d)
                 f.cwd(d)
         f.sock.settimeout(60)
+        # a file of the name there, its case aside (the card's FAT does not tell names apart by it)
+        try:
+            listed = [os.path.basename(n) for n in f.nlst()]
+            there = next((n for n in listed if n.lower() == name.lower()), None)
+        except ftplib.error_perm:                  # an empty folder, or a listing refused: then a read says
+            listed, there = None, name
+
+        def read(at, n):
+            # a connection of its own, closed after: a transfer cut short must not unsettle the one that sends
+            g = connect(host, port)
+            try:
+                g.cwd("/" + "/".join(FOLDER))
+                g.voidcmd("TYPE I")
+                conn = g.transfercmd("RETR " + there, rest=at)
+                got = b""
+                with conn:
+                    while len(got) < n and (chunk := conn.recv(n - len(got))):
+                        got += chunk
+                return got
+            finally:
+                g.close()
+        if there:
+            try:
+                mine = ours(read)
+            except ftplib.error_perm as e:
+                # 550 "no such file" is taken at its word only when the folder could not be listed; a file the
+                # listing showed, or any other refusal, is not known to be ours, so it is not replaced
+                if listed is not None or not str(e).startswith("550"):
+                    raise
+                mine = True
+            if not mine:
+                raise SendError("x_not_ours")
         with open(path, "rb") as fh:
             f.storbinary("STOR " + part, fh, 1 << 18, sent)
         try:

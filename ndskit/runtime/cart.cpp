@@ -63,6 +63,21 @@ bool cart_open(const std::string& path) {
     g_save.assign(g_cfg.save_size ? g_cfg.save_size : 8192, 0xFF);
     g_guess = !g_cfg.save_size;
     if (g_guess && g_rom.size() > 16 && g_rom[12] == 'I') { g_save.assign(0x80000, 0xFF); g_guess = false; }   // the infrared ones: 512 KiB
+    {   // cart_save was cut short after .new was whole (it removes the old save only then): .new is the newer.
+        // Only of the old one's size: a part of a save an earlier version left there is not taken for it.
+        FILE* n2 = std::fopen((g_save_path + ".new").c_str(), "rb");
+        FILE* o = std::fopen(g_save_path.c_str(), "rb");
+        long m = -1, was = -1;
+        if (n2) { std::fseek(n2, 0, SEEK_END); m = std::ftell(n2); std::fclose(n2); }
+        if (o) { std::fseek(o, 0, SEEK_END); was = std::ftell(o); std::fclose(o); }
+        if (n2 && o) {
+            if (m > 0 && m == was) {
+                std::remove(g_save_path.c_str());        // FAT's rename does not replace
+                if (std::rename((g_save_path + ".new").c_str(), g_save_path.c_str()))
+                    nds_note("backup memory: %s.new cannot be taken back", g_save_path.c_str());
+            }
+        }
+    }
     FILE* s = std::fopen(g_save_path.c_str(), "rb");
     struct stat there;
     if (!s && !::stat(g_save_path.c_str(), &there)) { // it is there: a new one must not take its place

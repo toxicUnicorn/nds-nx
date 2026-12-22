@@ -3,13 +3,14 @@
 //
 // The cartridge is your own dump, built into the .nro's RomFS (romfs:/game.nds)
 // as 3ds-nx does: one file on the SD card. A .nro built without it looks for
-// the dump next to itself (sdmc:/switch/nds-nx/<game>.nro → <game>.nds).
+// the dump next to itself (sdmc:/switch/<game>.nro → <game>.nds).
 //
 // Everything the game writes is in one folder per game, named by the
-// cartridge's game code as 3ds-nx names its by title ID:
-//   sdmc:/nds-nx/saves/<code>/save.sav       the cartridge's save (save2.sav ... save9.sav: the other slots)
-//   sdmc:/nds-nx/saves/<code>/settings.ini   the menu's settings (+ and - together)
-//   sdmc:/nds-nx/saves/<code>/log.txt        the run's notes (log.txt.prev: the run before)
+// cartridge's game code as 3ds-nx names its by title ID, beside the games:
+//   sdmc:/switch/nds-nx/<code>/save.sav       the cartridge's save (save2.sav ... save9.sav: the other slots)
+//   sdmc:/switch/nds-nx/<code>/settings.ini   the menu's settings (+ and - together)
+//   sdmc:/switch/nds-nx/<code>/log.txt        the run's notes (log.txt.prev: the run before)
+// What an earlier version kept in sdmc:/nds-nx/saves/<code>/ is copied over at the first start (and left there).
 #include "display.h"
 #include "menu.h"
 #include "nds.h"
@@ -41,9 +42,11 @@ static bool exists(const std::string& p) {
     return stat(p.c_str(), &st) == 0;
 }
 
-static void copy_file(const std::string& from, const std::string& to) {
+// true when `to` is whole when it returns
+static bool copy_file(const std::string& from, const std::string& to) {
     FILE* a = std::fopen(from.c_str(), "rb");
-    if (!a) return;
+    if (!a) return false;
+    bool done = false;
     std::string part = to + ".part";              // a copy cut short is not taken for a whole one
     FILE* b = std::fopen(part.c_str(), "wb");
     if (b) {
@@ -54,13 +57,15 @@ static void copy_file(const std::string& from, const std::string& to) {
         if (std::ferror(a)) ok = false;
         if (std::fclose(b)) ok = false;
         if (!ok || std::rename(part.c_str(), to.c_str())) std::remove(part.c_str());     // again the next time
+        else done = true;
     }
     std::fclose(a);
+    return done;
 }
 
 int main(int argc, char** argv) {
     romfsInit();
-    std::string self = argc > 0 && argv[0] ? argv[0] : "sdmc:/switch/nds-nx/game.nro";
+    std::string self = argc > 0 && argv[0] ? argv[0] : "sdmc:/switch/game.nro";
     size_t dot = self.rfind('.');
     std::string base = dot == std::string::npos ? self : self.substr(0, dot);
     size_t slash = base.find_last_of('/');
@@ -83,14 +88,36 @@ int main(int argc, char** argv) {
         id += (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ? c : '_';
     if (id.size() != 4) id = name;
 
-    mkdir("sdmc:/nds-nx", 0777);
-    mkdir("sdmc:/nds-nx/saves", 0777);
-    cfg.out = "sdmc:/nds-nx/saves/" + id;
+    mkdir("sdmc:/switch", 0777);
+    mkdir("sdmc:/switch/nds-nx", 0777);
+    cfg.out = "sdmc:/switch/nds-nx/" + id;
     mkdir(cfg.out.c_str(), 0777);
     cfg.save = cfg.out + "/save.sav";
+    // The folder of 0.4.0 and before: its saves (every slot, a write cut short as .new included, which the
+    // cartridge takes back) and settings, once. A slot that has either file here already is left as it is. When
+    // that folder had anything, the older places below are not looked at: their saves are older still.
+    std::string moved_note;
+    bool had_040 = false;
+    {
+        std::string was = "sdmc:/nds-nx/saves/" + id + "/";
+        for (const char* f : {"save.sav", "save2.sav", "save3.sav", "save4.sav", "save5.sav", "save6.sav", "save7.sav",
+                              "save8.sav", "save9.sav", "settings.ini"}) {
+            std::string to = cfg.out + "/" + f;
+            bool sav = std::string(f) != "settings.ini";
+            if (sav && (exists(was + f) || exists(was + f + ".new"))) had_040 = true;   // (settings alone: not played)
+            if (exists(to) || (sav && exists(to + ".new"))) continue;
+            // .new first, the newer: when it cannot be copied, the .sav is not either, and the next start tries again
+            for (const std::string& x : sav ? std::vector<std::string>{".new", ""} : std::vector<std::string>{""})
+                if (exists(was + f + x) && !copy_file(was + f + x, to + x)) {
+                    moved_note += std::string(moved_note.empty() ? "" : ", ") + was + f + x;
+                    break;
+                }
+        }
+    }
     // the first builds kept the save and the settings beside the .nro, which was then
     // in sdmc:/switch/ itself: bring them over once
     for (const std::string& old : {base + "/", "sdmc:/switch/" + name + "/"}) {
+        if (had_040) break;
         if (!exists(cfg.save) && !exists(cfg.save + ".new") && exists(old + name + ".sav")) copy_file(old + name + ".sav", cfg.save);
         if (!exists(cfg.out + "/settings.ini") && exists(old + "settings.ini")) copy_file(old + "settings.ini", cfg.out + "/settings.ini");
     }
@@ -101,6 +128,7 @@ int main(int argc, char** argv) {
     std::remove((log + ".prev").c_str());
     std::rename(log.c_str(), (log + ".prev").c_str());
     std::freopen(log.c_str(), "w", stderr);        // ndskit's notes, for reports
+    if (!moved_note.empty()) nds_note("saves: could not copy %s here; it is still there", moved_note.c_str());
 
     menu_read_banner(cfg.rom);
     g_exit_hook = display_close;                   // on a fatal error too the GPU is given back, or the console goes down

@@ -4,7 +4,7 @@
 
 Needs Python 3.10+, Ninja (pip install ninja) and the Switch's compiler: devkitPro's own (from $DEVKITPRO,
 /opt/devkitpro, C:/devkitPro or ~/.nds-nx/devkitpro), or on Windows the set tools/get_toolchain.py puts in
-%LOCALAPPDATA%/nds-nx/toolchain. The dump goes inside the .nro: copy it to sdmc:/switch/nds-nx/ and that is all.
+%LOCALAPPDATA%/nds-nx/toolchain. The dump goes inside the .nro: copy it to sdmc:/switch/ and that is all.
 
   --title T      the name in the Homebrew Menu (the cartridge's otherwise)
   --icon X.jpg   its icon, a 256x256 JPEG (the cartridge's otherwise)
@@ -306,7 +306,7 @@ def main():
     with open(os.path.join(game, "cartridge.txt"), "w", encoding="ascii", errors="replace") as f:
         f.write(info["code"] + "\n")
     print("== done: %s" % os.path.join(game, name + ".nro"))
-    print("   on the SD card: sdmc:/switch/nds-nx/%s.nro" % name)
+    print("   on the SD card: sdmc:/switch/%s.nro" % name)
 
 
 if __name__ == "__main__":

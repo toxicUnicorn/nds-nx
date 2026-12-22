@@ -120,8 +120,8 @@ uint32_t read_off;                                  // the read-back buffer, 256
 const float kLayouts[][2][4] = {
     {{0, 120, 640, 480}, {640, 120, 640, 480}},     // side by side
     {{400, 0, 480, 360}, {400, 360, 480, 360}},     // stacked
-    {{0, 0, 960, 720}, {960, 540, 320, 240}},       // upper large
-    {{960, 0, 320, 240}, {320, 0, 960, 720}},       // lower large
+    {{0, 0, 960, 720}, {960, 480, 320, 240}},       // upper large: the small one in the corner below
+    {{0, 0, 320, 240}, {320, 0, 960, 720}},         // lower large: the small one in the corner above, beside it
     {{160, 0, 960, 720}, {0, 0, 0, 0}},             // upper only
     {{0, 0, 0, 0}, {160, 0, 960, 720}},             // lower only
 };

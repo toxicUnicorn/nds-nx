@@ -111,7 +111,8 @@ void dma_line(int y);                   // the ARM9's DMA kept in step with the 
 void dma_card(int cpu);                 // a word of the card is ready
 void ipc_write(int cpu, uint32_t addr, uint32_t v, int size);
 uint32_t ipc_read(int cpu, uint32_t addr, int size);
-void math_write(uint32_t addr);         // the ARM9's DIV and SQRT registers
+void math_write(uint32_t addr);         // the ARM9's DIV and SQRT registers: written (the results wait for a read)
+void math_read(uint32_t addr);          // ... about to be read: the results of what was written, worked out now
 
 // ---- the display (video.cpp) -----------------------------------------------------------
 void video_reset();

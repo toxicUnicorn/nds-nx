@@ -277,8 +277,13 @@ int button_y(int i) { return 584 - ((int)g_buttons.size() - 1 - i) * 76; }
 void look_at_slots() {
     for (int i = 0; i < kSlotCount; ++i) {
         FILE* f = std::fopen(slot_path(i + 1).c_str(), "rb");
-        if (!f) f = std::fopen((slot_path(i + 1) + ".new").c_str(), "rb");      // cart_open takes it back
-        slot_used[i] = f != nullptr;
+        bool ok = f != nullptr;
+        if (!f && (f = std::fopen((slot_path(i + 1) + ".new").c_str(), "rb"))) {   // cart_open takes it back if whole
+            std::fseek(f, 0, SEEK_END);
+            long m = std::ftell(f);
+            ok = m >= 512 && m <= 0x800000 && !(m & (m - 1));
+        }
+        slot_used[i] = ok;
         if (f) std::fclose(f);
     }
 }

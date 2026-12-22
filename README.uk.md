@@ -84,18 +84,19 @@ python tools/build.py mygame.nds            # → games/mygame/mygame.nro
 
 Далі йде компіляція C++: `-O1` (типово) удвічі швидша за `--opt=-O2`, а гра повільніша приблизно на 2 % (виміряно на ПК).
 
-Дамп вбудовується в `.nro` (як у 3ds-nx), тож на SD-картку потрібен лише `sdmc:/switch/nds-nx/mygame.nro`.
-Із `--no-rom` дамп не вбудовується, і тоді його кладуть поруч як `sdmc:/switch/nds-nx/mygame.nds`.
+Дамп вбудовується в `.nro` (як у 3ds-nx), тож на SD-картку потрібен лише `sdmc:/switch/mygame.nro`.
+Із `--no-rom` дамп не вбудовується, і тоді його кладуть поруч як `sdmc:/switch/mygame.nds`.
 
 Усе, що пише гра, лежить в одній папці, як у 3ds-nx. Кожна гра має там свою підпапку з кодом гри (наприклад, `ASKE`):
 
 ```
-sdmc:/nds-nx/saves/<код>/save.sav       збереження картриджа (save2.sav … save9.sav: інші слоти)
-sdmc:/nds-nx/saves/<код>/settings.ini   налаштування з меню
-sdmc:/nds-nx/saves/<код>/log.txt        журнал (log.txt.prev: попередній запуск)
+sdmc:/switch/nds-nx/<код>/save.sav       збереження картриджа (save2.sav … save9.sav: інші слоти)
+sdmc:/switch/nds-nx/<код>/settings.ini   налаштування з меню
+sdmc:/switch/nds-nx/<код>/log.txt        журнал (log.txt.prev: попередній запуск)
 ```
 
-Збереження й налаштування з перших збірок (`sdmc:/switch/<гра>/`) переносяться туди самі під час першого запуску.
+Збереження й налаштування попередніх версій (`sdmc:/nds-nx/saves/<код>/`, а з перших збірок `sdmc:/switch/<гра>/`)
+копіюються туди самі під час першого запуску.
 
 Тип пам'яті збережень (EEPROM 512 байтів – 128 КБ чи флеш від 256 КБ) визначається з того, як гра пише.
 Збереження пишеться на SD-картку за секунду після того, як гра закінчила його записувати, а не лише під час виходу.
@@ -148,7 +149,7 @@ mygame.nds
 games/<name>/recomp/            гра у вигляді C++ (ніколи не комітиться)
   │ tools/build.py (Ninja)     + рантайм ndskit + шар Switch: deko3d, audout, потоки гри, HID
   ▼
-<name>.nro                      → sdmc:/switch/nds-nx/
+<name>.nro                      → sdmc:/switch/
 ```
 
 Докладніше: [ARCHITECTURE.uk.md](ARCHITECTURE.uk.md).

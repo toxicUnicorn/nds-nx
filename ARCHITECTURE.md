@@ -149,6 +149,6 @@ contexts) stops at the stack's edge.
 ## Start-up: `platform/switch/main_switch.cpp`
 
 The `.nro` takes the dump from its own RomFS (or from beside itself), reads the cartridge's name and icon, shows the
-start screen, starts the machine with the chosen slot's save (`sdmc:/nds-nx/saves/<code>/`) and runs the loop: a frame
+start screen, starts the machine with the chosen slot's save (`sdmc:/switch/nds-nx/<code>/`) and runs the loop: a frame
 of the machine, sound, autosave, the screen. On a fatal error the GPU is released too (`g_exit_hook`); otherwise the
 whole console would hang.
