@@ -3,18 +3,19 @@
     python tools/validate.py ROM.nds|FOLDER ... [--frames 3600] [--jobs N] [--at-once 2] [--work DIR]
                              [--report FILE.json] [--input SCRIPT] [--off fold,flags,calls,blocks|all]
 
-Needs g++, CMake, Ninja and core/bin/nds-core (Linux or WSL). Each game is played three times with the same input:
+Needs g++, CMake, Ninja and core/bin/nds-core (Linux or WSL). Each game is played four times with the same input:
 
   recompiled    as on the console;
   interpreted   no recompiled code at all: a game that fails only recompiled has its fault in the
                 recompiler, one that fails both ways in the machine (the timers, the DMA, the BIOS...);
   checked       each function's 1st, 10th, 100th and 1000th call is run by the interpreter and by the
-                recompiled code from the same state, and what they leave is compared.
+                recompiled code from the same state, and what they leave is compared;
+  threaded      recompiled, the 2D drawn on three threads as on the console (the others draw it on one).
 
 A game's result is PASS, or the first of these that holds (the report has all of them, as "problems"):
 
   BUILD_FAILED        not a cartridge, not converted or not compiled
-  TIMEOUT             one of the three did not end in time
+  TIMEOUT             one of the runs did not end in time
   INTERPRETER_CRASH   it ended early, or with an error, interpreted: the machine's fault
   NATIVE_CRASH        ... recompiled
   CHECK_FAILED        ... checked
@@ -22,6 +23,8 @@ A game's result is PASS, or the first of these that holds (the report has all of
   SEMANTIC_MISMATCH   a call left something else than the interpreter did: those calls are kept as
                       WORK/checked/case-*.bin, and run again alone by
                       NDS_REPLAY=case-....bin WORK/build/headless ROM.nds 0
+  THREAD_MISMATCH     played with its 2D on threads, as on the console, the game's picture or RAM comes out
+                      otherwise than with one thread
   NO_PROGRESS         the picture stands still from before the middle on
 
 PASS says that this much of the game runs, not that it can be finished."""
@@ -45,23 +48,31 @@ import rominfo                                          # noqa: E402
 
 FRAMES = re.compile(r"(\d+) frames in ([\d.]+) s.*?2D ([0-9A-F]{8}), RAM ([0-9A-F]{8}).*?last change at (\d+)")
 CHECKED = re.compile(r"checked: (\d+) functions, (\d+) calls: (\d+) alike, (\d+) different, (\d+) not")
-MODES = {"recompiled": {}, "interpreted": {"NDS_INTERP": "1"}, "checked": {"NDS_CHECK": "1"}}
+# (the 2D on one thread, for runs that can be compared; "threaded" as on the console, its 2D on 3 threads)
+MODES = {"recompiled": {}, "interpreted": {"NDS_INTERP": "1"}, "checked": {"NDS_CHECK": "1"}, "threaded": {"NDS_2D_THREADS": "3"}}
 DIFFER = 3                                              # headless's exit code when calls differed
 
 
 def judge(r, frames):
     """[(status, why)] of a game that was built, the gravest first; empty when nothing is wrong."""
     out = [("TIMEOUT", "%s: %s" % (m, r[m]["why"])) for m in MODES if r[m]["code"] == "hangs"]
-    for m, status in (("interpreted", "INTERPRETER_CRASH"), ("recompiled", "NATIVE_CRASH"), ("checked", "CHECK_FAILED")):
+    for m, status in (("interpreted", "INTERPRETER_CRASH"), ("recompiled", "NATIVE_CRASH"), ("threaded", "NATIVE_CRASH"),
+                      ("checked", "CHECK_FAILED")):
         x = r[m]
         fine = (0, DIFFER) if m == "checked" else (0,)
-        if x["code"] != "hangs" and (x["code"] not in fine or x["frames"] != frames):
-            out.append((status, "frame %d of %d, exit code %s: %s" % (x["frames"], frames, x["code"], x["why"])))
+        # (a crash of both recompiled runs is told once)
+        if x["code"] != "hangs" and (x["code"] not in fine or x["frames"] != frames) and status not in {s for s, _ in out}:
+            out.append((status, "%sframe %d of %d, exit code %s: %s" % ("threaded: " if m == "threaded" else "", x["frames"], frames,
+                                                                         x["code"], x["why"])))
     n = r["checked"].get("checked")
     if not n or not n["alike"] + n["different"]:
         out.append(("CHECK_INCOMPLETE", "no call was compared"))
     elif n["different"] or r["checked"]["code"] == DIFFER:
         out.append(("SEMANTIC_MISMATCH", "%d of %d compared calls differ" % (n["different"], n["alike"] + n["different"])))
+    a, b = r["recompiled"], r["threaded"]
+    if a.get("picture") and b.get("picture") and (a["picture"], a["ram"]) != (b["picture"], b["ram"]):
+        out.append(("THREAD_MISMATCH", "the 2D on threads, as on the console, makes another game: 2D %s RAM %s, not %s %s"
+                    % (b["picture"], b["ram"], a["picture"], a["ram"])))
     still = r["recompiled"].get("last_change")
     if still is not None and still < frames // 2:
         out.append(("NO_PROGRESS", "the picture stands still from frame %d" % still))
@@ -89,7 +100,7 @@ def play(exe, rom, frames, keys, out, env, limit):
     with open(os.path.join(out, "log.txt"), "wb") as log:
         try:
             p = subprocess.run([exe, rom, str(frames), keys], stdout=subprocess.PIPE, stderr=log, timeout=limit,
-                               env=runenv.clean(NDS_OUT=out, NDS_2D_THREADS="0", NDS_COVERAGE=os.path.join(out, "coverage.txt"), **env))
+                               env=runenv.clean(**{"NDS_OUT": out, "NDS_2D_THREADS": "0", "NDS_COVERAGE": os.path.join(out, "coverage.txt"), **env}))
             code, text = p.returncode, p.stdout.decode("utf-8", "replace")
         except subprocess.TimeoutExpired:
             code, text = "hangs", ""
@@ -166,7 +177,7 @@ def one(rom, sha, a):
             and step("compile", "ninja", "-C", made, "-j", str(a.jobs))):
         return r
     keys, limit = a.input or presses(a.frames), 30 + a.frames // 20
-    with concurrent.futures.ThreadPoolExecutor(3) as ex:
+    with concurrent.futures.ThreadPoolExecutor(len(MODES)) as ex:
         runs = {m: ex.submit(play, os.path.join(made, "headless"), os.path.abspath(rom), a.frames, keys,
                              os.path.join(work, m), env, limit) for m, env in MODES.items()}
         r.update({m: x.result() for m, x in runs.items()})

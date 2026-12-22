@@ -1,4 +1,5 @@
-"""What tools/validate.py makes of three runs, and where it keeps a game's files: python tests/validate_status.py"""
+"""What tools/validate.py makes of its runs (recompiled, interpreted, checked, and threaded: the recompiled one
+unless given), and where it keeps a game's files: python tests/validate_status.py"""
 import os
 import sys
 
@@ -30,13 +31,18 @@ def main():
         (["TIMEOUT", "CHECK_INCOMPLETE"], ok, ok, run(code="hangs", frames=0)),
         (["NO_PROGRESS"], run(still=10), ok, checked),
         (["SEMANTIC_MISMATCH", "NO_PROGRESS"], run(still=0), ok, differ),
+        ([], run(picture="A", ram="B"), ok, checked, run(picture="A", ram="B")),
+        (["THREAD_MISMATCH"], run(picture="A", ram="B"), ok, checked, run(picture="C", ram="B")),
+        (["THREAD_MISMATCH"], run(picture="A", ram="B"), ok, checked, run(picture="A", ram="D")),
+        (["NATIVE_CRASH"], ok, ok, checked, run(code=-11, frames=0)),
     ]
     bad = 0
-    for want, *three in cases:
-        got = [s for s, _ in validate.judge(dict(zip(validate.MODES, three)), 100)]
+    for want, *runs in cases:
+        runs += runs[:1] if len(runs) == 3 else []
+        got = [s for s, _ in validate.judge(dict(zip(validate.MODES, runs)), 100)]
         if got != want:
             bad += 1
-            print("BAD  %s, not %s: %s" % (got, want, three))
+            print("BAD  %s, not %s: %s" % (got, want, runs))
     for code in ("../x", "A/B\\", "", "\0\0\0\0", "ASMP"):
         p = validate.place(code, "0123456789abcdef")
         if os.path.basename(p) != p or ".." in p or "\\" in p or not p.endswith("-0123456789ab"):
