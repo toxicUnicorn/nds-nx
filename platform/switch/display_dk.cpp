@@ -243,16 +243,22 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     // kind: 0 opaque, 1 translucent, 2 translucent + depth, 3 lines, 4 shadow mask (ID 0), 5 shadow (ID 1-63),
     // 6 shadow + depth; id: the polygon ID, for the kinds that write it (0, 3), look at it (5, 6) or keep to it (1, 2)
     // eq: the depth test "equal" (attr bit 14), as melonDS's OpenGL renderer has it: less or equal
+    // 7: the opaque pixels of a translucent polygon of alpha 31 (a texture with alpha of its own), drawn as opaque
+    // just before its translucent ones; each such polygon alone, as melonDS does
     struct Run { uint32_t first, n; int kind, id; bool eq; };
     static std::vector<Run> runs;
     vs.clear();
     runs.clear();
     bool snap = T.scale == 1;                       // the DS's own size: positions on whole pixels
-    for (const GxPoly& p : J.polys) {
+    for (size_t pi = 0; pi < J.polys.size(); ++pi) {
+        const GxPoly& p = J.polys[pi];
         uint32_t mode = p.attr >> 4 & 3, alpha = p.attr >> 16 & 31;
         int kind = alpha == 0 ? 3 : !p.translucent ? 0 : (p.attr & 0x800) ? 2 : 1;
         if (mode == 3 && alpha) kind = (p.attr >> 24 & 63) == 0 ? 4 : (p.attr & 0x800) ? 6 : 5;
+        bool split = (kind == 1 || kind == 2) && alpha == 31 && runs.size() + 2 + (J.polys.size() - pi - 1) < kMaxRuns;
+        // (each polygon after it may need a run of its own: they are kept room for)
         uint32_t first = (uint32_t)vs.size();
+        uint32_t part = 0;
         auto put = [&](const GxVertex& g) {
             Vtx v;
             v.pos[0] = snap ? (float)g.ix : g.sx;
@@ -262,22 +268,28 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
             v.col[0] = g.r; v.col[1] = g.g; v.col[2] = g.b;
             v.tc[0] = g.s; v.tc[1] = g.t;
             v.wraw = (float)g.w;
-            v.poly[0] = p.attr; v.poly[1] = p.tex; v.poly[2] = p.pal; v.poly[3] = 0;
+            v.poly[0] = p.attr; v.poly[1] = p.tex; v.poly[2] = p.pal; v.poly[3] = part;
             vs.push_back(v);
         };
         const GxVertex* g = &J.verts[p.first];
-        if (kind == 3) {
-            for (uint32_t i = 0; i < p.n; ++i) { put(g[i]); put(g[(i + 1) % p.n]); }
-        } else {
-            for (uint32_t i = 1; i + 1 < p.n; ++i) { put(g[0]); put(g[i]); put(g[i + 1]); }
-        }
-        uint32_t n = (uint32_t)vs.size() - first;
+        auto fan = [&] { for (uint32_t i = 1; i + 1 < p.n; ++i) { put(g[0]); put(g[i]); put(g[i + 1]); } };
         int id = kind == 4 ? -1 : (int)(p.attr >> 24 & 63);
         bool eq = (p.attr & 0x4000) != 0;
+        if (split) {
+            part = 1;
+            fan();
+            runs.push_back({first, (uint32_t)vs.size() - first, 7, id, eq});
+            first = (uint32_t)vs.size();
+            part = 2;
+        }
+        if (kind == 3) {
+            for (uint32_t i = 0; i < p.n; ++i) { put(g[i]); put(g[(i + 1) % p.n]); }
+        } else fan();
+        uint32_t n = (uint32_t)vs.size() - first;
         // (a scene of very many runs keeps its IDs no longer: the command memory would not hold their draws)
         // (a shadow is drawn polygon by polygon, as melonDS does: the next one of its ID then finds this one's ID and
         // does not blend over it)
-        bool alone = (kind == 5 || kind == 6) && runs.size() < kMaxRuns;
+        bool alone = ((kind == 5 || kind == 6) && runs.size() < kMaxRuns) || split;
         if (!runs.empty() && !alone && runs.back().kind == kind && runs.back().eq == eq && (runs.back().id == id || runs.size() >= kMaxRuns))
             runs.back().n += n;
         else runs.push_back({first, n, kind, id, eq});
@@ -408,7 +420,7 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
             dkCmdBufDraw(cmd, DkPrimitive_Triangles, count, 1, r.first, 0);
             stencil(ds, DkCompareOp_Equal, DkStencilOp_Replace, DkStencilOp_Keep);
             dkCmdBufSetStencil(cmd, DkFace_FrontAndBack, 0x7F, 0xC0 | (uint32_t)r.id, 0x80);
-        } else if (r.kind == 0 || r.kind == 3) {
+        } else if (r.kind == 0 || r.kind == 3 || r.kind == 7) {
             // an opaque pixel drawn: its polygon's ID kept beside it, as opaque
             stencil(ds, DkCompareOp_Always, DkStencilOp_Replace, DkStencilOp_Keep);
             dkCmdBufSetStencil(cmd, DkFace_FrontAndBack, 0x7F, (uint32_t)r.id, 0xFF);

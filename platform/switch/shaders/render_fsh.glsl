@@ -128,6 +128,10 @@ void main() {
     if (mode == 2u && (u_disp & 2u) != 0u) rgb = min(rgb + rgb6(toon(vc.r >> 1)), uvec3(63u));
     if (a == 0u) discard;
     if ((u_disp & 4u) != 0u && a <= u_alpharef) discard;
+    // a translucent polygon of alpha 31 drawn in two parts, as melonDS's OpenGL renderer does: its opaque pixels
+    // (v_poly.w 1), then its translucent ones (2)
+    if (v_poly.w == 1u && a < 31u) discard;
+    if (v_poly.w == 2u && a >= 31u) discard;
     o_col = vec4(vec3(rgb) / 63.0, float(a) / 31.0);
     o_attr = vec4((attr & 0x8000u) != 0u ? 1.0 : 0.0, 0.0, 0.0, 1.0);
 #ifdef WBUFFER
