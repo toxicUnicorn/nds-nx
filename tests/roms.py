@@ -26,7 +26,11 @@ what it saw after it; the run reads them back (NDS_PEEK). A cartridge that does 
   card_dma_other  a card DMA whose source is not the card's data port: it runs once, the CPU reads the words
   card_owner      the ARM7 reading the card's data port while the ARM9's read waits for its DMA: it takes nothing
   vcount_write    VCOUNT written: not outside lines 202-212, at the next line inside them, a byte at a time too
-  vcount_irq      a VCOUNT written to the line before DISPSTAT's: its match interrupt comes two lines on"""
+  vcount_irq      a VCOUNT written to the line before DISPSTAT's: its match interrupt comes two lines on
+  timer_dma_fifo  at once: a timer's overflows counted by another's interrupt, a timer nobody waits on read twice,
+                  a repeating VBlank DMA (its count and destination again each time) and the GXFIFO's interrupt
+                  (FIFO empty), a level: back when acknowledged while its cause holds, gone while commands wait behind
+                  SWAP_BUFFERS, back when the VBlank runs them"""
 import argparse
 import concurrent.futures
 import os
@@ -103,12 +107,15 @@ class Prog(Asm):
         self.li(12, RES)
         for k, (r, _, _) in enumerate(checks):
             self.str_(r, 12, 4 + 4 * k)
-        for k, (r, want, how) in enumerate(checks):
+        for r, want, how in checks:                     # (each its own branch: a failed one decides, whatever comes after)
             self.li(11, want)
-            self.dp("cmp", 0, r, rm=11, cond=AL if k == 0 else ok)
-            ok = EQ if how == "eq" else GE
-        self.li(0, PASS, cond=ok)
-        self.li(0, FAIL, cond=ok ^ 1)
+            self.dp("cmp", 0, r, rm=11)
+            self.b("_fail", cond=(EQ if how == "eq" else GE) ^ 1)
+        self.li(0, PASS)
+        self.b("_store")
+        self.label("_fail")
+        self.li(0, FAIL)
+        self.label("_store")
         self.str_(0, 12)
         self.label("end")
         self.b("end")
@@ -667,9 +674,97 @@ def vcount_irq():
     return a, idle7()
 
 
+def timer_dma_fifo():
+    """Timer 0 (1/64, no interrupt of its own) overflowing into timer 1, which counts them with its interrupt: the
+    handler counts 3 at least. Timer 2 runs for nobody: two reads apart differ. DMA 0, at each VBlank, repeating, 2
+    words to buf with its destination reloaded: buf[1] filled in two frames, not between them, buf[2] never.
+    GXSTAT's interrupt on an empty FIFO, a level: IF bit 21 set, acknowledged and set again at once; 8 commands behind
+    SWAP_BUFFERS wait (some in the FIFO, past the 4-command pipe), acknowledged it stays gone; the VBlank runs them
+    and the bit is back."""
+    buf, word, fifo = 0x02200000, 0x5A5A1234, 1 << 21
+    a = Prog(BASE9)
+    a.put(SHARED, 0)
+    for k in range(3):
+        a.put(buf + 4 * k, 0)
+    a.put(0x03003FFC, "irq")
+    a.put(0x04000100, 0xFF00, half=True)                 # timer 0: from 0xFF00
+    a.put(0x04000104, 0xFFFC, half=True)                 # timer 1: from 0xFFFC, so every 4 of timer 0's
+    a.put(0x04000106, 0xC4, half=True)                   # on, counting timer 0's overflows, its interrupt
+    a.put(0x04000102, 0x81, half=True)                   # timer 0 on, 1/64
+    a.put(0x0400010A, 0x80, half=True)                   # timer 2 on, 1/1, nobody waits on it
+    a.put(IE, 0x10)
+    a.put(IME, 1)
+    a.mrs(0)
+    a.dp("bic", 0, 0, imm=0x80)
+    a.msr(1, rm=0)
+    a.put(0x040000B0, "word")
+    a.put(0x040000B4, buf)
+    a.put(0x040000B8, 0x8F600002)                        # on, VBlank, 32-bit, repeat, source fixed, dest reloaded, 2
+    a.wait(0x04000004, 0x01FF0000, 100 << 16)
+    a.wait(0x04000004, 0x01FF0000, 193 << 16)
+    a.li(0, buf)
+    a.ldr(4, 0, 4)                                       # r4: buf[1] after the first VBlank
+    a.put(buf, 0)
+    a.put(buf + 4, 0)
+    a.wait(0x04000004, 0x01FF0000, 100 << 16)
+    a.li(0, buf)
+    a.ldr(3, 0, 4)                                       # r3: buf[1] before the second VBlank (no DMA since)
+    a.put(0x04000600, 0x80000000)                        # GXSTAT: the interrupt on an empty FIFO
+    a.put(IF, fifo)                                      # acknowledged: a level, so back at once (the FIFO empty)
+    a.li(0, IF)
+    a.ldr(6, 0)                                          # r6: IF, the FIFO empty
+    a.put(0x04000540, 0)                                 # SWAP_BUFFERS
+    for _ in range(8):                                   # MTX_IDENTITY, 8 times: they wait for the VBlank (past
+        a.put(0x04000454, 0)                             # the DS's 4-command pipe, some in the FIFO itself)
+    a.put(IF, fifo)                                      # acknowledged: not back (commands in the FIFO)
+    a.li(0, IF)
+    a.ldr(7, 0)                                          # r7: IF, commands waiting
+    a.li(0, 0x04000600)
+    a.ldr(8, 0)
+    a.dp("mov", 8, 0, rm=8, shift="lsr", amount=16)         # r8: the FIFO's count (lsr 16, then 9 bits)
+    a.li(2, 0x1FF)
+    a.dp("and", 8, 8, rm=2)
+    a.li(0, 0x04000108)
+    a.word(0xE1D050B0)                                   # ldrh r5, [r0]: timer 2
+    a.li(1, 200)
+    a.label("spin")
+    a.dp("sub", 1, 1, imm=1, s=True)
+    a.b("spin", cond=NE)
+    a.word(0xE1D010B0)                                   # ldrh r1, [r0]
+    a.dp("sub", 5, 1, rm=5)
+    a.word(0xE1A05805)                                   # lsl r5, r5, #16
+    a.word(0xE1A05825)                                   # lsr r5, r5, #16: r5, how far timer 2 went
+    a.wait(0x04000004, 0x01FF0000, 193 << 16)
+    a.li(0, IF)
+    a.ldr(9, 0)                                          # r9: IF after the VBlank ran the command
+    a.li(0, buf)
+    a.ldr(10, 0, 4)                                      # r10: buf[1] after the second VBlank
+    a.ldr(1, 0, 8)
+    a.dp("orr", 3, 3, rm=1)                              # r3: that, and buf[2], never written: 0
+    a.wait(SHARED, 0xFFFFFFFF, 3, cond=GE)               # timer 1's interrupts (a hang if they never come)
+    a.put(IME, 0)
+    a.li(2, fifo)
+    for r in (6, 7, 9):
+        a.dp("and", r, r, rm=2)
+    a.finish([(4, word, "eq"), (10, word, "eq"), (3, 0, "eq"), (6, fifo, "eq"), (7, 0, "eq"), (8, 1, "ge"),
+              (9, fifo, "eq"), (5, 1, "ge")])
+    a.label("word")
+    a.word(word)
+    a.label("irq")                                       # count timer 1's; acknowledge
+    a.li(0, SHARED)
+    a.ldr(1, 0)
+    a.dp("add", 1, 1, imm=1)
+    a.str_(1, 0)
+    a.put(IF, 0x10)
+    a.bx(14)
+    a.pool()
+    return a, idle7()
+
+
 TESTS = {f.__name__: f for f in (literal_write, unaligned, code_copy, dma_code, cache_flush, timer_irq, intr_wait,
                                  ipc_sync, ipc_fifo, shared_ram, dma_vblank, timer_cascade, gx_matrix, dma_display,
-                                 mmem_capture, card_dma, card_dma_other, card_owner, vcount_write, vcount_irq)}
+                                 mmem_capture, card_dma, card_dma_other, card_owner, vcount_write, vcount_irq,
+                                 timer_dma_fifo)}
 
 
 def cartridge(name, arm9, arm7):

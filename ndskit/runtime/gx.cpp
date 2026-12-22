@@ -598,8 +598,9 @@ static uint32_t gxstat() {
 
 static void fifo_irq() {
     uint32_t m = g_stat >> 30, n = (uint32_t)g_queue.size();
-    if ((m == 1 && n < 128) || (m == 2 && n == 0)) nds_irq_raise(9, 21);
-    else if (nds_cpu(9).iflags & (1u << 21)) {     // its request is a level: gone with its cause (melonDS)
+    bool set = nds_cpu(9).iflags & (1u << 21);
+    if ((m == 1 && n < 128) || (m == 2 && n == 0)) { if (!set) nds_irq_raise(9, 21); }   // (counted once a rise)
+    else if (set) {     // its request is a level: gone with its cause (melonDS)
         nds_cpu(9).iflags &= ~(1u << 21);
         nds_irq_update(9);
     }
@@ -669,6 +670,7 @@ void gx_vblank() {
 }
 
 void gx_line() { fifo_irq(); }
+void gx_fifo_irq() { fifo_irq(); }
 
 static uint16_t r16(uint32_t a) { uint16_t v; std::memcpy(&v, &g_regs[a - 0x04000320u], 2); return v; }
 

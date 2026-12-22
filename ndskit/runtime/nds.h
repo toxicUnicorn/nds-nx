@@ -207,6 +207,7 @@ uint32_t gx_read(uint32_t addr, int size);
 void gx_vblank();                       // a SWAP_BUFFERS waiting: the lists go to the rendering engine
 void gx_render_start();                 // the rendering engine starts a frame: its job is taken (render3d.h)
 void gx_line();                         // the geometry FIFO's interrupt, as each line passes
+void gx_fifo_irq();                     // ... again now (IF acknowledged: its request is a level, back while its cause is)
 
 // ---- the cartridge (cart.cpp) ----------------------------------------------------------
 bool cart_open(const std::string& path);

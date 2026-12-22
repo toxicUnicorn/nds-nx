@@ -87,8 +87,11 @@ static void w16(int cpu, uint32_t a, uint16_t v, uint16_t mask) {
     case 0x208: p.ime = m & 1; io_set16(cpu, a, m); nds_irq_update(cpu); return;
     case 0x210: p.ie = (p.ie & 0xFFFF0000u) | m; nds_irq_update(cpu); return;
     case 0x212: p.ie = (p.ie & 0xFFFFu) | (uint32_t)m << 16; nds_irq_update(cpu); return;
-    case 0x214: p.iflags &= ~(uint32_t)(v & mask); nds_irq_update(cpu); return;
-    case 0x216: p.iflags &= ~((uint32_t)(v & mask) << 16); nds_irq_update(cpu); return;
+    case 0x214: case 0x216:                        // acknowledged; the ARM9's GXFIFO request back if its cause is (melonDS)
+        p.iflags &= ~((uint32_t)(v & mask) << (off == 0x216 ? 16 : 0));
+        if (cpu == 9) gx_fifo_irq();
+        nds_irq_update(cpu);
+        return;
     }
     if (off >= 0x0B0 && off < 0x0E0) {             // DMA: the control half starts it
         io_set16(cpu, a, m);
