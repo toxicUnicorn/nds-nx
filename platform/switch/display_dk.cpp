@@ -242,7 +242,8 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     static std::vector<Vtx> vs;
     // kind: 0 opaque, 1 translucent, 2 translucent + depth, 3 lines, 4 shadow mask (ID 0), 5 shadow (ID 1-63),
     // 6 shadow + depth; id: the polygon ID, for the kinds that write it (0, 3), look at it (5, 6) or keep to it (1, 2)
-    struct Run { uint32_t first, n; int kind, id; };
+    // eq: the depth test "equal" (attr bit 14), as melonDS's OpenGL renderer has it: less or equal
+    struct Run { uint32_t first, n; int kind, id; bool eq; };
     static std::vector<Run> runs;
     vs.clear();
     runs.clear();
@@ -272,9 +273,14 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
         }
         uint32_t n = (uint32_t)vs.size() - first;
         int id = kind == 4 ? -1 : (int)(p.attr >> 24 & 63);
+        bool eq = (p.attr & 0x4000) != 0;
         // (a scene of very many runs keeps its IDs no longer: the command memory would not hold their draws)
-        if (!runs.empty() && runs.back().kind == kind && (runs.back().id == id || runs.size() >= kMaxRuns)) runs.back().n += n;
-        else runs.push_back({first, n, kind, id});
+        // (a shadow is drawn polygon by polygon, as melonDS does: the next one of its ID then finds this one's ID and
+        // does not blend over it)
+        bool alone = (kind == 5 || kind == 6) && runs.size() < kMaxRuns;
+        if (!runs.empty() && !alone && runs.back().kind == kind && runs.back().eq == eq && (runs.back().id == id || runs.size() >= kMaxRuns))
+            runs.back().n += n;
+        else runs.push_back({first, n, kind, id, eq});
     }
     // a triangle over the whole picture, for the stencil's shadow marks to be taken away all at once
     const uint32_t whole = (uint32_t)vs.size();
@@ -321,11 +327,11 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     rs.cullMode = DkFace_None;
     rs.depthClampEnable = 1;                         // the lists are clipped already: nothing more is cut near or far
     dkCmdBufBindRasterizerState(cmd, &rs);
-    // The stencil, as the DS keeps beside each pixel: its opaque polygon's ID (bits 0-5), the shadow mark a mask leaves
-    // (bit 7) and, for a moment, bit 6: a mark set aside (a shadow), or "blended once already" (a translucent run).
-    // A shadow polygon is drawn where the mark is and the pixel's ID is not its own: a figure's shadow falls round it,
-    // not on it. A translucent polygon is not blended twice into a pixel by polygons of one ID (melonDS's
-    // PlotTranslucentPixel: a mesh's overlapping parts do not darken). The clear: the clear colour's ID, no marks.
+    // The stencil, as the DS keeps beside each pixel (and melonDS's OpenGL renderer lays it out): the ID of the
+    // polygon last drawn there (bits 0-5), whether that one was translucent (bit 6), and the shadow mark a mask
+    // leaves (bit 7). A translucent polygon is not blended into a pixel a translucent polygon of its own ID drew (a
+    // mesh's overlapping parts do not darken); a shadow is not drawn on a pixel of its own ID (a figure's shadow falls
+    // round it, not on it), and both leave their ID there. The clear: the clear colour's ID, opaque, no mark.
     dkCmdBufClearDepthStencil(cmd, false, 0, 0xFF, J.clear_color >> 24 & 63);   // (the depth was cleared before)
     size_t limit = bytes / sizeof(Vtx);
     bool whole_ok = whole + 3 <= limit;
@@ -359,23 +365,15 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     // the first one
     bool marks = false;
     int last_kind = -1;
-    // bit 6 of the translucent runs of one ID in a row (with depth written or not): taken away when another ID comes.
-    // (An ID that comes back after another's run starts clean: A, B, A may blend twice where B did not draw.)
-    std::vector<std::pair<uint32_t, uint32_t>> blended;
-    int blended_id = -1;
-    auto unblend = [&]() {
-        for (auto [first, count] : blended) stencil_pass(first, count, DkCompareOp_Always, DkStencilOp_Replace, 0x40, 0, 0);
-        blended.clear();
-        blended_id = -1;
-    };
+
     for (const Run& r : runs) {
         if (r.first >= limit) break;
         uint32_t count = (uint32_t)std::min<size_t>(r.n, limit - r.first);
-        if (!blended.empty() && !((r.kind == 1 || r.kind == 2) && r.id == blended_id)) unblend();
+
         DkDepthStencilState ds;
         dkDepthStencilStateDefaults(&ds);
         ds.depthTestEnable = 1;
-        ds.depthCompareOp = DkCompareOp_Less;
+        ds.depthCompareOp = r.eq ? DkCompareOp_Lequal : DkCompareOp_Less;
         DkColorState cs;
         dkColorStateDefaults(&cs);
         DkColorWriteState cw;
@@ -397,20 +395,28 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
         }
         bool shadow = r.kind == 5 || r.kind == 6;
         if (shadow) {
-            // the marks on pixels of its own ID set aside (bit 7 to bit 6), the shadow drawn on the marks left, the
-            // marks put back: a later shadow of another ID still finds them
-            stencil_pass(r.first, count, DkCompareOp_Equal, DkStencilOp_Invert, 0xC0, 0x80 | (uint32_t)r.id, 0xBF);
-            stencil(ds, DkCompareOp_Equal, DkStencilOp_Keep, DkStencilOp_Keep);
-            dkCmdBufSetStencil(cmd, DkFace_FrontAndBack, 0, 0x80, 0x80);
+            // first the marks taken from the pixels of its own ID, where it passes the depth test (no colour); then
+            // the shadow drawn where marks are left, its ID left there, as translucent. (A later shadow of another
+            // ID no longer finds those marks, as in melonDS's OpenGL renderer.)
+            DkDepthStencilState d1 = ds;
+            d1.depthWriteEnable = 0;
+            stencil(d1, DkCompareOp_Equal, DkStencilOp_Zero, DkStencilOp_Keep);
+            dkCmdBufSetStencil(cmd, DkFace_FrontAndBack, 0x80, (uint32_t)r.id, 0x3F);
+            dkCmdBufBindDepthStencilState(cmd, &d1);
+            dkCmdBufBindColorState(cmd, &cs);
+            dkCmdBufBindColorWriteState(cmd, &none);
+            dkCmdBufDraw(cmd, DkPrimitive_Triangles, count, 1, r.first, 0);
+            stencil(ds, DkCompareOp_Equal, DkStencilOp_Replace, DkStencilOp_Keep);
+            dkCmdBufSetStencil(cmd, DkFace_FrontAndBack, 0x7F, 0xC0 | (uint32_t)r.id, 0x80);
         } else if (r.kind == 0 || r.kind == 3) {
-            // an opaque pixel drawn: its polygon's ID kept beside it
+            // an opaque pixel drawn: its polygon's ID kept beside it, as opaque
             stencil(ds, DkCompareOp_Always, DkStencilOp_Replace, DkStencilOp_Keep);
-            dkCmdBufSetStencil(cmd, DkFace_FrontAndBack, 0x3F, (uint32_t)r.id, 0xFF);
+            dkCmdBufSetStencil(cmd, DkFace_FrontAndBack, 0x7F, (uint32_t)r.id, 0xFF);
         } else {
-            // translucent: drawn where no polygon of this run (one ID) has blended yet, and that marked (bit 6); a
-            // pixel it fails the depth or the alpha test at is not marked
+            // translucent: drawn where the pixel is not a translucent one of its own ID, and left so; where it fails
+            // the depth or the alpha test, nothing changes
             stencil(ds, DkCompareOp_NotEqual, DkStencilOp_Replace, DkStencilOp_Keep);
-            dkCmdBufSetStencil(cmd, DkFace_FrontAndBack, 0x40, 0x40, 0x40);
+            dkCmdBufSetStencil(cmd, DkFace_FrontAndBack, 0x7F, 0x40 | (uint32_t)r.id, 0x7F);
         }
         last_kind = r.kind;
         bool blend = (r.kind == 1 || r.kind == 2 || shadow) && (J.disp3dcnt & 8);
@@ -432,13 +438,7 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
         dkCmdBufBindColorState(cmd, &cs);
         dkCmdBufBindColorWriteState(cmd, &cw);
         dkCmdBufDraw(cmd, r.kind == 3 ? DkPrimitive_Lines : DkPrimitive_Triangles, count, 1, r.first, 0);
-        if (shadow) stencil_pass(r.first, count, DkCompareOp_Equal, DkStencilOp_Invert, 0xC0, 0x40, 0x40);
-        else if (r.kind == 1 || r.kind == 2) {
-            blended.push_back({r.first, count});
-            blended_id = r.id;
-        }
     }
-    unblend();
     DkDepthStencilState off;
     dkDepthStencilStateDefaults(&off);
     off.depthTestEnable = 0;
