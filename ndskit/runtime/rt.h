@@ -21,6 +21,9 @@ extern int g_arm_interp_only;                            // no recompiled code r
 const ArmModule* arm_module(const char* name);
 bool    arm_identify(const ArmModule* m);                // its segments are in memory, as built
 void    arm_activate(const ArmModule* m);                // the one module of its CPU
+// what changed in the game's code, the last 64 of it, for a crash's report: a short text (a literal: kept as a
+// pointer) and two numbers
+void    nds_trail(int cpu, const char* what, uint32_t a, uint32_t b);
 ArmFunc arm_lookup(int cpu, uint32_t key);               // nullptr if not an entry
 bool    arm_is_landing(int cpu, uint32_t key);           // a landing of the active module
 uint32_t nds_crc32(const uint8_t* p, size_t n, uint32_t crc = 0);

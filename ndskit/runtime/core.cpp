@@ -146,7 +146,10 @@ bool arm_identify(const ArmModule* m) {
 
 static const ArmModule* g_active[2];             // [0] the ARM9's, [1] the ARM7's
 
-void arm_activate(const ArmModule* m) { g_active[m->cpu == 9 ? 0 : 1] = m; }
+void arm_activate(const ArmModule* m) {
+    if (g_active[m->cpu == 9 ? 0 : 1] != m) nds_trail(m->cpu, "module", m->nsegs ? m->segs[0].base : 0, (uint32_t)m->overlay);
+    g_active[m->cpu == 9 ? 0 : 1] = m;
+}
 
 static int find_func(const ArmModule* m, uint32_t key) {
     uint32_t lo = 0, hi = m->nfuncs;
@@ -242,7 +245,11 @@ void nds_code_written(uint32_t at, uint32_t n) {
     auto& w = g_watched[at >> 8];
     for (size_t k = 0; k < w.size();)
         if (at < w[k].hi && at + n > w[k].lo) {
-            if (w[k].m->valid[w[k].i] == ARM_THERE) { g_code_written_at = at; arm_code_changed(); }
+            if (w[k].m->valid[w[k].i] == ARM_THERE) {
+                g_code_written_at = at;
+                nds_trail(w[k].m->cpu, "built code written", at, n);
+                arm_code_changed();
+            }
             set_state(w[k].m, w[k].i, ARM_UNKNOWN);             // (takes it out of w)
         } else ++k;
 }

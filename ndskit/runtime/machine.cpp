@@ -38,6 +38,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <unordered_set>
 #include <utility>
 
 NdsConfig g_cfg;
@@ -85,6 +86,25 @@ void nds_once(const char* what, uint32_t key, const char* fmt, ...) {
 }
 
 static void report();
+
+// ---- the last events of the game's code (rt.h), for the report ----------------------------
+struct Trail { uint64_t vblank; int cpu; const char* what; uint32_t a, b, times; };
+static Trail g_trail[64];
+static uint64_t g_trail_n;
+
+void nds_trail(int cpu, const char* what, uint32_t a, uint32_t b) {
+    // (the same again, at once: counted, not another line)
+    Trail* last = g_trail_n ? &g_trail[(g_trail_n - 1) % 64] : nullptr;
+    if (last && last->cpu == cpu && last->what == what && last->a == a && last->b == b) { ++last->times; last->vblank = nds_vblanks(); return; }
+    g_trail[g_trail_n % 64] = {nds_vblanks(), cpu, what, a, b, 1};
+    ++g_trail_n;                                    // (counted once it is whole: a crash meanwhile reports the rest)
+}
+
+// the first time a place is interpreted (each time after says nothing new)
+static void trail_interpreted(int cpu, const char* what, uint32_t key, uint32_t lr) {
+    static std::unordered_set<uint32_t> seen;
+    if (seen.size() < 4096 && seen.insert(key | (uint32_t)(cpu == 7) << 31).second) nds_trail(cpu, what, key, lr);
+}
 
 void (*g_exit_hook)();
 
@@ -529,6 +549,7 @@ void arm_call_unknown(ArmContext& c, uint32_t key) {
 }
 
 void arm_interpreting(ArmContext& c, uint32_t key) {
+    trail_interpreted(c.cpu, "interpreted (no module)", key, c.r[14]);
     nds_once("interpret", key | (uint32_t)(c.cpu == 7) << 31, "ARM%d: %08X interpreted (lr %08X): no module holds it",
              c.cpu, key, c.r[14]);
 }
@@ -550,6 +571,7 @@ void arm_code_changed() {
 
 void arm_stale(ArmContext& c, uint32_t key) {
     ++g_perf_count[3];
+    trail_interpreted(c.cpu, "interpreted (changed)", key, c.r[14]);
 #ifdef NDS_PROFILE
     nds_prof_stale(c.cpu, key);
 #endif
@@ -624,6 +646,17 @@ static void report() {
     once = true;
     std::fprintf(stderr, "  %llu VBlanks, %.3f s of DS time\n", (unsigned long long)g_vblanks,
                  nds_now() / 67027964.0);
+    // what changed in the game's code before it (oldest first): an overlay's module, built code written over,
+    // code run by the interpreter
+    if (g_trail_n) {
+        std::fprintf(stderr, "  the last events:\n");
+        for (uint64_t k = g_trail_n > 64 ? g_trail_n - 64 : 0; k < g_trail_n; ++k) {
+            const Trail& t = g_trail[k % 64];
+            std::fprintf(stderr, "    VBlank %llu ARM%d %s %08X %08X", (unsigned long long)t.vblank, t.cpu, t.what ? t.what : "?", t.a, t.b);
+            if (t.times > 1) std::fprintf(stderr, " (%u times)", t.times);
+            std::fprintf(stderr, "\n");
+        }
+    }
     for (int cpu : {9, 7}) {
         NdsCpu& p = nds_cpu(cpu);
         const ArmContext& c = p.c;
@@ -750,6 +783,7 @@ bool nds_boot(const NdsConfig& cfg) {
 static std::vector<std::array<uint64_t, PERF_N>> g_perf_frames;   // each frame's ticks, by part, since the last report
 static std::vector<std::array<uint64_t, 3>> g_perf_frame_counts;  // ... and its code writes, interpreter entries, stale functions
 static uint64_t g_perf_last[PERF_N], g_perf_count_last[6], g_perf_count_frame[3];
+static uint64_t g_perf_frame_no;                                  // the frames measured so far (a slow one's number)
 static std::chrono::steady_clock::time_point g_perf_since;
 
 static void perf_frame() {
@@ -773,6 +807,7 @@ static void perf_frame() {
     g_perf_count_frame[1] = g_perf_count[0];
     g_perf_count_frame[2] = g_perf_count[3];
     g_perf_frame_counts.push_back(c);
+    ++g_perf_frame_no;
 }
 
 std::string nds_perf_report() {
@@ -813,8 +848,9 @@ std::string nds_perf_report() {
         const auto& f = fr[order[k]];
         const auto c = order[k] < fc.size() ? fc[order[k]] : std::array<uint64_t, 3>{};
         char one[256];
-        std::snprintf(one, sizeof one, "%s %.1f ms (ARM9 %.1f, ARM7 %.1f, interpreter %.1f, 2D %.1f + %.1f, captures %.1f, 3D %.1f, sound %.1f, "
-                      "other %.1f; code writes %llu, interpreted %llu, stale %llu)", k ? "," : "", frame[order[k]], f[PERF_ARM9] * ms,
+        std::snprintf(one, sizeof one, "%s frame %llu: %.1f ms (ARM9 %.1f, ARM7 %.1f, interpreter %.1f, 2D %.1f + %.1f, captures %.1f, 3D %.1f, sound %.1f, "
+                      "other %.1f; code writes %llu, interpreted %llu, stale %llu)", k ? "," : "",
+                      (unsigned long long)(g_perf_frame_no - n + order[k]), frame[order[k]], f[PERF_ARM9] * ms,
                       f[PERF_ARM7] * ms, f[PERF_INTERP] * ms, f[PERF_2D] * ms, f[PERF_2D_WAIT] * ms, f[PERF_CAPTURE] * ms, f[PERF_3D] * ms,
                       f[PERF_SOUND] * ms, f[PERF_OTHER] * ms, (unsigned long long)c[0], (unsigned long long)c[1], (unsigned long long)c[2]);
         slow += one;
