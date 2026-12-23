@@ -4,7 +4,7 @@
 
 What each version changed, newest first. How each game plays: [COMPATIBILITY.md](COMPATIBILITY.md).
 
-## Unreleased (towards 1.0)
+## 1.0.0 (23 December 2026)
 
 - A crash on the console can be played again on the PC: each session keeps what was pressed, frame by frame
   (`input.txt` beside `log.txt`), and the save as it began (`session.sav`); `tools/repro.py` builds the game from
