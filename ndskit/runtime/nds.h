@@ -214,6 +214,10 @@ void gx_vblank();                       // a SWAP_BUFFERS waiting: the lists go 
 void gx_render_start();                 // the rendering engine starts a frame: its job is taken (render3d.h)
 void gx_line();                         // the geometry FIFO's interrupt, as each line passes
 void gx_fifo_irq();                     // ... again now (IF acknowledged: its request is a level, back while its cause is)
+// what the geometry engine was given, for the speed report (which reads and clears it): words to its FIFO and
+// ports, matrix commands, vertices, polygons given, polygons kept (not culled or clipped away)
+enum { GX_WORDS, GX_MATRIX, GX_VERTICES, GX_POLYS, GX_KEPT, GX_N };
+extern uint64_t g_gx_count[GX_N];
 
 // ---- the cartridge (cart.cpp) ----------------------------------------------------------
 bool cart_open(const std::string& path);

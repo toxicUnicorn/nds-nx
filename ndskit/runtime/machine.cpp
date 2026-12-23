@@ -928,7 +928,7 @@ std::string nds_perf_report() {
         counts[k] = g_perf_count[k] - g_perf_count_last[k];
         g_perf_count_last[k] = g_perf_count[k];
     }
-    if (fr.empty() || first) return "";
+    if (fr.empty() || first) { std::memset(g_gx_count, 0, sizeof g_gx_count); return ""; }
     uint64_t all = 0;
     for (auto& f : fr)
         for (int k = 0; k < PERF_N; ++k) all += f[k];
@@ -991,7 +991,18 @@ std::string nds_perf_report() {
     }
     std::memset(g_interp_spots, 0, sizeof g_interp_spots);
     g_interp_lost = 0;
-    return t + dear + slow;
+    // what the geometry engine was given, a frame
+    std::string gx;
+    if (g_gx_count[GX_WORDS]) {
+        char one[200];
+        const double f = (double)n;
+        std::snprintf(one, sizeof one, "; 3D a frame: %.0f words, %.0f matrix commands, %.0f vertices, %.0f polygons (%.0f kept)",
+                      g_gx_count[GX_WORDS] / f, g_gx_count[GX_MATRIX] / f, g_gx_count[GX_VERTICES] / f, g_gx_count[GX_POLYS] / f,
+                      g_gx_count[GX_KEPT] / f);
+        gx = one;
+    }
+    std::memset(g_gx_count, 0, sizeof g_gx_count);
+    return t + dear + gx + slow;
 }
 
 bool nds_run_frame() {

@@ -216,7 +216,10 @@ template <int comp> static int clip_axis(V* v, int n) {
     return n;
 }
 
+uint64_t g_gx_count[GX_N];
+
 static void submit_poly(const V* in, int n) {
+    ++g_gx_count[GX_POLYS];
     // face culling, on the clip coordinates (melonDS's form: the normal of the
     // triangle (x, y, w) of the first three vertices, against the eye)
     const V &v0 = in[0], &v1 = in[1], &v2 = in[2];
@@ -277,11 +280,13 @@ static void submit_poly(const V* in, int n) {
     ybot = std::clamp(ybot, 0, 255);
     P.sortkey = (uint32_t)ybot << 8 | (uint32_t)ytop;
     g_build.polys.push_back(P);
+    ++g_gx_count[GX_KEPT];
     g_build.nverts_ds += (uint32_t)n;
 }
 
 static void add_vertex() {
     if (prim < 0) return;
+    ++g_gx_count[GX_VERTICES];
     if (tex_param >> 30 == 3) {                     // texture coordinates from the vertex
         for (int i = 0; i < 2; ++i)
             tc[i] = (int16_t)(((int64_t)vtx[0] * mtx_tex[i] + (int64_t)vtx[1] * mtx_tex[4 + i] +
@@ -355,6 +360,7 @@ static int16_t g_vec_result[3];
 
 // ---- the commands -------------------------------------------------------------------------------
 static void exec(uint32_t cmd, const uint32_t* p) {
+    g_gx_count[GX_MATRIX] += cmd - 0x10u < 0x0Du;      // MTX_MODE ... MTX_TRANS
     switch (cmd) {
     case 0x00: break;
     case 0x10: mtx_mode = p[0] & 3; break;
@@ -540,6 +546,7 @@ static void command(uint32_t cmd, const uint32_t* p) {
 }
 
 static void fifo_word(uint32_t v) {
+    ++g_gx_count[GX_WORDS];
     if (g_cur >= 0) {                               // a parameter of the command being gathered
         g_params[g_got++] = v;
         if (g_got < g_need) return;
@@ -576,6 +583,7 @@ static int g_port_got[0x80];
 static uint32_t g_port_params[0x80][32];
 
 static void port_write(uint32_t cmd, uint32_t v) {
+    ++g_gx_count[GX_WORDS];
     int need = kParams[cmd];
     if (need == 0) { command(cmd, g_port_params[cmd]); return; }
     g_port_params[cmd][g_port_got[cmd]++] = v;
