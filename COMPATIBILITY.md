@@ -4,29 +4,29 @@ What each game was seen to do on a Switch, with the build it was played with. Ma
 
 Only the games listed here were tested; nothing is said of the rest of the DS library. A new build makes a game *untested* until it is played again.
 
-⚪ Untested: 35
+🟢 Playable: 4 · 🟡 Minor issues: 5 · 🟠 In-game: 2 · ⚪ Untested: 24
 
 | Game | Code | Status | FPS | Graphics | Audio | Saves | 3D | Build | Tested |
 |---|---|---|---|---|---|---|---|---|---|
-| Animal Crossing: Wild World | ADME USA rev 1 | ⚪ Untested | — | — | — | — | — | — | — |
+| Chrono Trigger | YQUE USA | 🟢 Playable | — | ✅ | — | — | max | `v0.5.0` | 2026-12-23 |
+| Dragon Quest IX: Sentinels of the Starry Skies | YDQE USA | 🟢 Playable | — | ✅ | — | — | max | `v0.5.0` | 2026-12-23 |
+| Final Fantasy III | AFFE USA | 🟢 Playable | — | ✅ | — | — | — | `v0.5.0` | 2026-12-23 |
+| Front Mission | AFOE USA | 🟢 Playable | — | ✅ | — | — | — | `v0.5.0` | 2026-12-23 |
+| Animal Crossing: Wild World | ADME USA rev 1 | 🟡 Minor issues | — | — | — | — | 4x | `v0.5.0` | 2026-12-23 |
+| GoldenEye 007 | BJCE USA | 🟡 Minor issues | — | — | — | — | max | `v0.5.0` | 2026-12-23 |
+| Kingdom Hearts Re:coded | BK9E USA | 🟡 Minor issues | — | — | — | — | 6x | `v0.5.0` | 2026-12-23 |
+| Metal Slug 7 | YM7E USA | 🟡 Minor issues | — | ✅ | — | — | 6x | `v0.5.0` | 2026-12-23 |
+| New Super Mario Bros. | A2DE USA | 🟡 Minor issues | — | — | — | — | 6x | `v0.5.0` | 2026-12-23 |
+| Castlevania: Dawn of Sorrow | ACVE USA | 🟠 In-game | — | — | — | — | 6x | `v0.5.0` | 2026-12-23 |
+| Mario Kart DS | AMCE USA | 🟠 In-game | — | — | — | — | 5x | `v0.5.0` | 2026-12-23 |
 | Brain Age: Train Your Brain in Minutes a Day! | ANDE USA | ⚪ Untested | — | — | — | — | — | — | — |
-| Castlevania: Dawn of Sorrow | ACVE USA | ⚪ Untested | — | — | — | — | — | — | — |
-| Chrono Trigger | YQUE USA | ⚪ Untested | — | — | — | — | — | — | — |
-| Dragon Quest IX: Sentinels of the Starry Skies | YDQE USA | ⚪ Untested | — | — | — | — | — | — | — |
-| Final Fantasy III | AFFE USA | ⚪ Untested | — | — | — | — | — | — | — |
 | Final Fantasy IV | YF4E USA | ⚪ Untested | — | — | — | — | — | — | — |
 | Fire Emblem: Shadow Dragon | YFEE USA | ⚪ Untested | — | — | — | — | — | — | — |
-| Front Mission | AFOE USA | ⚪ Untested | — | — | — | — | — | — | — |
-| GoldenEye 007 | BJCE USA | ⚪ Untested | — | — | — | — | — | — | — |
 | GTA: Chinatown Wars | YGXE USA | ⚪ Untested | — | — | — | — | — | — | — |
 | Inazuma Eleven | YEEP EUR | ⚪ Untested | — | — | — | — | — | — | — |
-| Kingdom Hearts Re:coded | BK9E USA | ⚪ Untested | — | — | — | — | — | — | — |
 | Kirby Super Star Ultra | YKWE USA | ⚪ Untested | — | — | — | — | — | — | — |
 | Mario & Luigi: Bowser's Inside Story | CLJE USA | ⚪ Untested | — | — | — | — | — | — | — |
-| Mario Kart DS | AMCE USA | ⚪ Untested | — | — | — | — | — | — | — |
-| Metal Slug 7 | YM7E USA | ⚪ Untested | — | — | — | — | — | — | — |
 | Metroid Prime Hunters | AMHE USA rev 1 | ⚪ Untested | — | — | — | — | — | — | — |
-| New Super Mario Bros. | A2DE USA | ⚪ Untested | — | — | — | — | — | — | — |
 | Phoenix Wright: Ace Attorney | AGYE USA | ⚪ Untested | — | — | — | — | — | — | — |
 | Pokémon Black Version 2 | IREO USA/EUR | ⚪ Untested | — | — | — | — | — | — | — |
 | Pokémon Diamond | ADAE USA rev 5 | ⚪ Untested | — | — | — | — | — | — | — |
@@ -46,20 +46,45 @@ Only the games listed here were tested; nothing is said of the rest of the DS li
 
 ## Known issues
 
+**Chrono Trigger**
+- About 10 minutes played, docked, 60 FPS, no crash.
+
+**Dragon Quest IX: Sentinels of the Starry Skies**
+- Docked, 60 FPS, no crash.
+
+**Final Fantasy III**
+- 60 FPS in play.
+
+**Front Mission**
+- The top screen stays white for a while before its text appears (not yet known whether the DS shows the same).
+
 **Animal Crossing: Wild World**
+- About 60 FPS shown, yet the game feels slow: frame pacing and the 2D threads' waits to check.
 - Seen with an earlier build: Slower, uneven frame pacing (Dec 2026).
+
+**GoldenEye 007**
+- At stock clocks 43-58 FPS; with the CPU overclocked, 60.
+- Seen with an earlier build: 40-45 FPS at 4x, CPU load 110-140 % (21 Dec 2026).
+
+**Kingdom Hearts Re:coded**
+- FPS drops in some cutscenes (interpreted code, up to 78 ms a frame); fine in play.
+
+**Metal Slug 7**
+- FPS drops in the menus (screen captures take most of the frame); fine in play.
+- Seen with an earlier build: FPS drops (Dec 2026).
+
+**New Super Mario Bros.**
+- FPS drops on the world map (waiting for the GPU); fine in levels.
+
+**Castlevania: Dawn of Sorrow**
+- Crashes after the prologue: no memory for a coroutine's stack.
+
+**Mario Kart DS**
+- Crashes going on to the next track of a Grand Prix (the log ends as the ARM7 runs 0600C180, in VRAM, interpreted).
+- Seen with an earlier build: At 4x: drops to about 30 at a race's start; transparent karts (fixed since), then artifacts and an FPS drop in the course flyover with dual-screen capture (fix not yet seen on the console) (Dec 2026).
 
 **Final Fantasy IV**
 - Seen with an earlier build: 60 FPS at 4x (21 Dec 2026).
-
-**GoldenEye 007**
-- Seen with an earlier build: 40-45 FPS at 4x, CPU load 110-140 % (21 Dec 2026).
-
-**Mario Kart DS**
-- Seen with an earlier build: At 4x: drops to about 30 at a race's start; transparent karts (fixed since), then artifacts and an FPS drop in the course flyover with dual-screen capture (fix not yet seen on the console) (Dec 2026).
-
-**Metal Slug 7**
-- Seen with an earlier build: FPS drops (Dec 2026).
 
 **Metroid Prime Hunters**
 - Seen with an earlier build: FPS drops (Dec 2026).

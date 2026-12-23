@@ -5,18 +5,24 @@
     "game_code": "ADME",
     "region": "USA",
     "revision": 1,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
+    "build": "v0.5.0",
+    "tested_at": "2026-12-23",
+    "status": "minor",
     "fps_average": null,
     "fps_1_percent_low": null,
-    "resolution": null,
+    "resolution": "4x",
     "overclock": false,
     "graphics": null,
     "audio": null,
     "save": null,
-    "issues": [],
-    "last_known": "Slower, uneven frame pacing (Dec 2026)."
+    "issues": [
+      "About 60 FPS shown, yet the game feels slow: frame pacing and the 2D threads' waits to check."
+    ],
+    "last_known": "Slower, uneven frame pacing (Dec 2026).",
+    "issues_uk": [
+      "Показує близько 60 FPS, але гра відчувається повільною: перевірити рівномірність кадрів і очікування потоків 2D."
+    ],
+    "last_known_uk": "Повільніше, нерівномірні кадри (грудень 2026)."
   },
   {
     "name": "brainage",
@@ -42,17 +48,22 @@
     "game_code": "ACVE",
     "region": "USA",
     "revision": 0,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
+    "build": "v0.5.0",
+    "tested_at": "2026-12-23",
+    "status": "ingame",
     "fps_average": null,
     "fps_1_percent_low": null,
-    "resolution": null,
+    "resolution": "6x",
     "overclock": false,
     "graphics": null,
     "audio": null,
     "save": null,
-    "issues": []
+    "issues": [
+      "Crashes after the prologue: no memory for a coroutine's stack."
+    ],
+    "issues_uk": [
+      "Вилітає після прологу: бракує пам’яті на стек корутини."
+    ]
   },
   {
     "name": "chrono",
@@ -60,17 +71,22 @@
     "game_code": "YQUE",
     "region": "USA",
     "revision": 0,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
+    "build": "v0.5.0",
+    "tested_at": "2026-12-23",
+    "status": "playable",
     "fps_average": null,
     "fps_1_percent_low": null,
-    "resolution": null,
+    "resolution": "max",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
-    "issues": []
+    "issues": [
+      "About 10 minutes played, docked, 60 FPS, no crash."
+    ],
+    "issues_uk": [
+      "Близько 10 хвилин гри в доці, 60 FPS, без вильотів."
+    ]
   },
   {
     "name": "dq9",
@@ -78,17 +94,22 @@
     "game_code": "YDQE",
     "region": "USA",
     "revision": 0,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
+    "build": "v0.5.0",
+    "tested_at": "2026-12-23",
+    "status": "playable",
     "fps_average": null,
     "fps_1_percent_low": null,
-    "resolution": null,
+    "resolution": "max",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
-    "issues": []
+    "issues": [
+      "Docked, 60 FPS, no crash."
+    ],
+    "issues_uk": [
+      "У доці 60 FPS, без вильотів."
+    ]
   },
   {
     "name": "ff3",
@@ -96,17 +117,22 @@
     "game_code": "AFFE",
     "region": "USA",
     "revision": 0,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
+    "build": "v0.5.0",
+    "tested_at": "2026-12-23",
+    "status": "playable",
     "fps_average": null,
     "fps_1_percent_low": null,
     "resolution": null,
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
-    "issues": []
+    "issues": [
+      "60 FPS in play."
+    ],
+    "issues_uk": [
+      "60 FPS у грі."
+    ]
   },
   {
     "name": "ff4",
@@ -125,7 +151,8 @@
     "audio": null,
     "save": null,
     "issues": [],
-    "last_known": "60 FPS at 4x (21 Dec 2026)."
+    "last_known": "60 FPS at 4x (21 Dec 2026).",
+    "last_known_uk": "60 FPS на 4x (21 грудня 2026)."
   },
   {
     "name": "fireemblem",
@@ -151,17 +178,22 @@
     "game_code": "AFOE",
     "region": "USA",
     "revision": 0,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
+    "build": "v0.5.0",
+    "tested_at": "2026-12-23",
+    "status": "playable",
     "fps_average": null,
     "fps_1_percent_low": null,
     "resolution": null,
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
-    "issues": []
+    "issues": [
+      "The top screen stays white for a while before its text appears (not yet known whether the DS shows the same)."
+    ],
+    "issues_uk": [
+      "Верхній екран деякий час білий, потім з’являється текст (чи так само на DS — ще не з’ясовано)."
+    ]
   },
   {
     "name": "goldeneye",
@@ -169,18 +201,24 @@
     "game_code": "BJCE",
     "region": "USA",
     "revision": 0,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
+    "build": "v0.5.0",
+    "tested_at": "2026-12-23",
+    "status": "minor",
     "fps_average": null,
     "fps_1_percent_low": null,
-    "resolution": null,
+    "resolution": "max",
     "overclock": false,
     "graphics": null,
     "audio": null,
     "save": null,
-    "issues": [],
-    "last_known": "40-45 FPS at 4x, CPU load 110-140 % (21 Dec 2026)."
+    "issues": [
+      "At stock clocks 43-58 FPS; with the CPU overclocked, 60."
+    ],
+    "last_known": "40-45 FPS at 4x, CPU load 110-140 % (21 Dec 2026).",
+    "issues_uk": [
+      "На штатних частотах 43–58 FPS; з розгоном CPU — 60."
+    ],
+    "last_known_uk": "40–45 FPS на 4x, навантаження CPU 110–140 % (21 грудня 2026)."
   },
   {
     "name": "gtacw",
@@ -224,17 +262,22 @@
     "game_code": "BK9E",
     "region": "USA",
     "revision": 0,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
+    "build": "v0.5.0",
+    "tested_at": "2026-12-23",
+    "status": "minor",
     "fps_average": null,
     "fps_1_percent_low": null,
-    "resolution": null,
+    "resolution": "6x",
     "overclock": false,
     "graphics": null,
     "audio": null,
     "save": null,
-    "issues": []
+    "issues": [
+      "FPS drops in some cutscenes (interpreted code, up to 78 ms a frame); fine in play."
+    ],
+    "issues_uk": [
+      "Просідання FPS у деяких заставках (інтерпретований код, до 78 мс на кадр); у грі все добре."
+    ]
   },
   {
     "name": "kirby",
@@ -278,18 +321,24 @@
     "game_code": "AMCE",
     "region": "USA",
     "revision": 0,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
+    "build": "v0.5.0",
+    "tested_at": "2026-12-23",
+    "status": "ingame",
     "fps_average": null,
     "fps_1_percent_low": null,
-    "resolution": null,
+    "resolution": "5x",
     "overclock": false,
     "graphics": null,
     "audio": null,
     "save": null,
-    "issues": [],
-    "last_known": "At 4x: drops to about 30 at a race's start; transparent karts (fixed since), then artifacts and an FPS drop in the course flyover with dual-screen capture (fix not yet seen on the console) (Dec 2026)."
+    "issues": [
+      "Crashes going on to the next track of a Grand Prix (the log ends as the ARM7 runs 0600C180, in VRAM, interpreted)."
+    ],
+    "last_known": "At 4x: drops to about 30 at a race's start; transparent karts (fixed since), then artifacts and an FPS drop in the course flyover with dual-screen capture (fix not yet seen on the console) (Dec 2026).",
+    "issues_uk": [
+      "Вилітає при переході на наступну трасу турніру (лог обривається, коли ARM7 виконує 0600C180 у VRAM через інтерпретатор)."
+    ],
+    "last_known_uk": "На 4x: просідання до ~30 на старті гонки; прозорі карти (виправлено), потім артефакти й просідання FPS під час прольоту трасою із захопленням двох екранів (виправлення на консолі ще не перевірено) (грудень 2026)."
   },
   {
     "name": "metalslug",
@@ -297,18 +346,24 @@
     "game_code": "YM7E",
     "region": "USA",
     "revision": 0,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
+    "build": "v0.5.0",
+    "tested_at": "2026-12-23",
+    "status": "minor",
     "fps_average": null,
     "fps_1_percent_low": null,
-    "resolution": null,
+    "resolution": "6x",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
-    "issues": [],
-    "last_known": "FPS drops (Dec 2026)."
+    "issues": [
+      "FPS drops in the menus (screen captures take most of the frame); fine in play."
+    ],
+    "last_known": "FPS drops (Dec 2026).",
+    "issues_uk": [
+      "Просідання FPS у меню (більшу частину кадру забирають захоплення екрана); у грі все добре."
+    ],
+    "last_known_uk": "Просідання FPS (грудень 2026)."
   },
   {
     "name": "mph",
@@ -327,7 +382,8 @@
     "audio": null,
     "save": null,
     "issues": [],
-    "last_known": "FPS drops (Dec 2026)."
+    "last_known": "FPS drops (Dec 2026).",
+    "last_known_uk": "Просідання FPS (грудень 2026)."
   },
   {
     "name": "nsmb",
@@ -335,17 +391,22 @@
     "game_code": "A2DE",
     "region": "USA",
     "revision": 0,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
+    "build": "v0.5.0",
+    "tested_at": "2026-12-23",
+    "status": "minor",
     "fps_average": null,
     "fps_1_percent_low": null,
-    "resolution": null,
+    "resolution": "6x",
     "overclock": false,
     "graphics": null,
     "audio": null,
     "save": null,
-    "issues": []
+    "issues": [
+      "FPS drops on the world map (waiting for the GPU); fine in levels."
+    ],
+    "issues_uk": [
+      "Просідання FPS на карті світу (очікування GPU); на рівнях усе добре."
+    ]
   },
   {
     "name": "phoenix",
@@ -418,7 +479,8 @@
     "audio": null,
     "save": null,
     "issues": [],
-    "last_known": "FPS drops (Dec 2026)."
+    "last_known": "FPS drops (Dec 2026).",
+    "last_known_uk": "Просідання FPS (грудень 2026)."
   },
   {
     "name": "pokepearl",
@@ -491,7 +553,8 @@
     "audio": null,
     "save": null,
     "issues": [],
-    "last_known": "60 FPS at 4x (21 Dec 2026)."
+    "last_known": "60 FPS at 4x (21 Dec 2026).",
+    "last_known_uk": "60 FPS на 4x (21 грудня 2026)."
   },
   {
     "name": "starfox",
@@ -528,7 +591,8 @@
     "audio": null,
     "save": null,
     "issues": [],
-    "last_known": "60 FPS at stock clocks, occasional drops in the intro (21 Dec 2026)."
+    "last_known": "60 FPS at stock clocks, occasional drops in the intro (21 Dec 2026).",
+    "last_known_uk": "60 FPS на штатних частотах, окремі просідання в заставці (21 грудня 2026)."
   },
   {
     "name": "zeldaph",
@@ -547,7 +611,8 @@
     "audio": null,
     "save": null,
     "issues": [],
-    "last_known": "60 FPS in play; intros and above all the main menu drop to 30 (21 Dec 2026)."
+    "last_known": "60 FPS in play; intros and above all the main menu drop to 30 (21 Dec 2026).",
+    "last_known_uk": "60 FPS у грі; заставки й насамперед головне меню просідають до 30 (21 грудня 2026)."
   },
   {
     "name": "zeldast",
@@ -566,7 +631,8 @@
     "audio": null,
     "save": null,
     "issues": [],
-    "last_known": "Slow intro (Dec 2026)."
+    "last_known": "Slow intro (Dec 2026).",
+    "last_known_uk": "Повільна заставка (грудень 2026)."
   },
   {
     "name": "twewy",
@@ -585,7 +651,8 @@
     "audio": null,
     "save": null,
     "issues": [],
-    "last_known": "Crashed (Dec 2026)."
+    "last_known": "Crashed (Dec 2026).",
+    "last_known_uk": "Вилітала (грудень 2026)."
   },
   {
     "name": "wario",

@@ -35,7 +35,7 @@ FIELDS = {"title": str, "game_code": str, "region": str, "revision": int, "build
           "tested_at": (str, type(None)), "status": str, "fps_average": (int, float, type(None)),
           "fps_1_percent_low": (int, float, type(None)), "resolution": (str, type(None)), "overclock": bool,
           "graphics": (str, type(None)), "audio": (str, type(None)), "save": (str, type(None)), "issues": list}
-OPTIONAL = {"name": str, "last_known": (str, type(None))}
+OPTIONAL = {"name": str, "last_known": (str, type(None)), "issues_uk": list, "last_known_uk": (str, type(None))}
 
 
 def load():
@@ -73,6 +73,17 @@ def problems(games):
                 out.append("%s: %s %r is not a frame rate" % (at, k, g[k]))
         if "issues" not in bad and not all(isinstance(x, str) for x in g["issues"]):
             out.append(at + ": issues are not all text")
+        if "issues_uk" in g and "issues_uk" not in bad and "issues" not in bad and (
+                len(g["issues_uk"]) != len(g["issues"]) or not all(isinstance(x, str) for x in g["issues_uk"])):
+            out.append(at + ": issues_uk is not the issues in Ukrainian, one for one")
+        blank = lambda v: isinstance(v, str) and not v.strip()
+        if any(blank(x) for k in ("issues", "issues_uk") if k not in bad and isinstance(g.get(k), list) for x in g[k]) \
+                or blank(g.get("last_known")) or blank(g.get("last_known_uk")):
+            out.append(at + ": an empty issue or note")
+        if bool(g.get("last_known")) != bool(g.get("last_known_uk")):
+            out.append(at + ": last_known and last_known_uk go together")
+        if g.get("issues") and "issues_uk" not in g:
+            out.append(at + ": issues with no issues_uk (both pages show them)")
         if g.get("status") != "untested" and not (g.get("build") and g.get("tested_at")):
             out.append(at + ": a status other than untested needs the build and the date it was seen with")
         if "game_code" not in bad and "revision" not in bad:
@@ -131,9 +142,10 @@ def page(games, lang):
         L += ["", "## Known issues" if en else "## Відомі проблеми", ""]
         for g in noted:
             L.append("**%s**" % g["title"])
-            L += ["- " + x for x in g["issues"]]
+            L += ["- " + x for x in (g["issues"] if en else g.get("issues_uk", []))]
             if g.get("last_known"):
-                L.append(("- Seen with an earlier build: " if en else "- З попередньою збіркою: ") + g["last_known"])
+                L.append(("- Seen with an earlier build: " + g["last_known"]) if en else
+                         ("- З попередньою збіркою: " + g["last_known_uk"]))
             L.append("")
     L += ["", "## Statuses" if en else "## Статуси", ""]
     L += ["- %s **%s**: %s" % (v[0], v[1 if en else 2], v[3 if en else 4]) for v in STATUS.values()]

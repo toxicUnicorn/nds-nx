@@ -4,29 +4,29 @@
 
 Перевірено лише ігри з цього списку; про решту бібліотеки DS тут нічого не стверджується. Після нової збірки гра стає *неперевіреною*, доки її не зіграють знову.
 
-⚪ Не перевірено: 35
+🟢 Можна грати: 4 · 🟡 Дрібні вади: 5 · 🟠 У грі: 2 · ⚪ Не перевірено: 24
 
 | Гра | Код | Статус | FPS | Графіка | Звук | Збереження | 3D | Збірка | Перевірено |
 |---|---|---|---|---|---|---|---|---|---|
-| Animal Crossing: Wild World | ADME USA rev 1 | ⚪ Не перевірено | — | — | — | — | — | — | — |
+| Chrono Trigger | YQUE USA | 🟢 Можна грати | — | ✅ | — | — | max | `v0.5.0` | 2026-12-23 |
+| Dragon Quest IX: Sentinels of the Starry Skies | YDQE USA | 🟢 Можна грати | — | ✅ | — | — | max | `v0.5.0` | 2026-12-23 |
+| Final Fantasy III | AFFE USA | 🟢 Можна грати | — | ✅ | — | — | — | `v0.5.0` | 2026-12-23 |
+| Front Mission | AFOE USA | 🟢 Можна грати | — | ✅ | — | — | — | `v0.5.0` | 2026-12-23 |
+| Animal Crossing: Wild World | ADME USA rev 1 | 🟡 Дрібні вади | — | — | — | — | 4x | `v0.5.0` | 2026-12-23 |
+| GoldenEye 007 | BJCE USA | 🟡 Дрібні вади | — | — | — | — | max | `v0.5.0` | 2026-12-23 |
+| Kingdom Hearts Re:coded | BK9E USA | 🟡 Дрібні вади | — | — | — | — | 6x | `v0.5.0` | 2026-12-23 |
+| Metal Slug 7 | YM7E USA | 🟡 Дрібні вади | — | ✅ | — | — | 6x | `v0.5.0` | 2026-12-23 |
+| New Super Mario Bros. | A2DE USA | 🟡 Дрібні вади | — | — | — | — | 6x | `v0.5.0` | 2026-12-23 |
+| Castlevania: Dawn of Sorrow | ACVE USA | 🟠 У грі | — | — | — | — | 6x | `v0.5.0` | 2026-12-23 |
+| Mario Kart DS | AMCE USA | 🟠 У грі | — | — | — | — | 5x | `v0.5.0` | 2026-12-23 |
 | Brain Age: Train Your Brain in Minutes a Day! | ANDE USA | ⚪ Не перевірено | — | — | — | — | — | — | — |
-| Castlevania: Dawn of Sorrow | ACVE USA | ⚪ Не перевірено | — | — | — | — | — | — | — |
-| Chrono Trigger | YQUE USA | ⚪ Не перевірено | — | — | — | — | — | — | — |
-| Dragon Quest IX: Sentinels of the Starry Skies | YDQE USA | ⚪ Не перевірено | — | — | — | — | — | — | — |
-| Final Fantasy III | AFFE USA | ⚪ Не перевірено | — | — | — | — | — | — | — |
 | Final Fantasy IV | YF4E USA | ⚪ Не перевірено | — | — | — | — | — | — | — |
 | Fire Emblem: Shadow Dragon | YFEE USA | ⚪ Не перевірено | — | — | — | — | — | — | — |
-| Front Mission | AFOE USA | ⚪ Не перевірено | — | — | — | — | — | — | — |
-| GoldenEye 007 | BJCE USA | ⚪ Не перевірено | — | — | — | — | — | — | — |
 | GTA: Chinatown Wars | YGXE USA | ⚪ Не перевірено | — | — | — | — | — | — | — |
 | Inazuma Eleven | YEEP EUR | ⚪ Не перевірено | — | — | — | — | — | — | — |
-| Kingdom Hearts Re:coded | BK9E USA | ⚪ Не перевірено | — | — | — | — | — | — | — |
 | Kirby Super Star Ultra | YKWE USA | ⚪ Не перевірено | — | — | — | — | — | — | — |
 | Mario & Luigi: Bowser's Inside Story | CLJE USA | ⚪ Не перевірено | — | — | — | — | — | — | — |
-| Mario Kart DS | AMCE USA | ⚪ Не перевірено | — | — | — | — | — | — | — |
-| Metal Slug 7 | YM7E USA | ⚪ Не перевірено | — | — | — | — | — | — | — |
 | Metroid Prime Hunters | AMHE USA rev 1 | ⚪ Не перевірено | — | — | — | — | — | — | — |
-| New Super Mario Bros. | A2DE USA | ⚪ Не перевірено | — | — | — | — | — | — | — |
 | Phoenix Wright: Ace Attorney | AGYE USA | ⚪ Не перевірено | — | — | — | — | — | — | — |
 | Pokémon Black Version 2 | IREO USA/EUR | ⚪ Не перевірено | — | — | — | — | — | — | — |
 | Pokémon Diamond | ADAE USA rev 5 | ⚪ Не перевірено | — | — | — | — | — | — | — |
@@ -46,41 +46,66 @@
 
 ## Відомі проблеми
 
-**Animal Crossing: Wild World**
-- З попередньою збіркою: Slower, uneven frame pacing (Dec 2026).
+**Chrono Trigger**
+- Близько 10 хвилин гри в доці, 60 FPS, без вильотів.
 
-**Final Fantasy IV**
-- З попередньою збіркою: 60 FPS at 4x (21 Dec 2026).
+**Dragon Quest IX: Sentinels of the Starry Skies**
+- У доці 60 FPS, без вильотів.
+
+**Final Fantasy III**
+- 60 FPS у грі.
+
+**Front Mission**
+- Верхній екран деякий час білий, потім з’являється текст (чи так само на DS — ще не з’ясовано).
+
+**Animal Crossing: Wild World**
+- Показує близько 60 FPS, але гра відчувається повільною: перевірити рівномірність кадрів і очікування потоків 2D.
+- З попередньою збіркою: Повільніше, нерівномірні кадри (грудень 2026).
 
 **GoldenEye 007**
-- З попередньою збіркою: 40-45 FPS at 4x, CPU load 110-140 % (21 Dec 2026).
+- На штатних частотах 43–58 FPS; з розгоном CPU — 60.
+- З попередньою збіркою: 40–45 FPS на 4x, навантаження CPU 110–140 % (21 грудня 2026).
 
-**Mario Kart DS**
-- З попередньою збіркою: At 4x: drops to about 30 at a race's start; transparent karts (fixed since), then artifacts and an FPS drop in the course flyover with dual-screen capture (fix not yet seen on the console) (Dec 2026).
+**Kingdom Hearts Re:coded**
+- Просідання FPS у деяких заставках (інтерпретований код, до 78 мс на кадр); у грі все добре.
 
 **Metal Slug 7**
-- З попередньою збіркою: FPS drops (Dec 2026).
+- Просідання FPS у меню (більшу частину кадру забирають захоплення екрана); у грі все добре.
+- З попередньою збіркою: Просідання FPS (грудень 2026).
+
+**New Super Mario Bros.**
+- Просідання FPS на карті світу (очікування GPU); на рівнях усе добре.
+
+**Castlevania: Dawn of Sorrow**
+- Вилітає після прологу: бракує пам’яті на стек корутини.
+
+**Mario Kart DS**
+- Вилітає при переході на наступну трасу турніру (лог обривається, коли ARM7 виконує 0600C180 у VRAM через інтерпретатор).
+- З попередньою збіркою: На 4x: просідання до ~30 на старті гонки; прозорі карти (виправлено), потім артефакти й просідання FPS під час прольоту трасою із захопленням двох екранів (виправлення на консолі ще не перевірено) (грудень 2026).
+
+**Final Fantasy IV**
+- З попередньою збіркою: 60 FPS на 4x (21 грудня 2026).
 
 **Metroid Prime Hunters**
-- З попередньою збіркою: FPS drops (Dec 2026).
+- З попередньою збіркою: Просідання FPS (грудень 2026).
 
 **Pokémon HeartGold**
-- З попередньою збіркою: FPS drops (Dec 2026).
+- З попередньою збіркою: Просідання FPS (грудень 2026).
 
 **Sonic Rush**
-- З попередньою збіркою: 60 FPS at 4x (21 Dec 2026).
+- З попередньою збіркою: 60 FPS на 4x (21 грудня 2026).
 
 **Super Mario 64 DS**
-- З попередньою збіркою: 60 FPS at stock clocks, occasional drops in the intro (21 Dec 2026).
+- З попередньою збіркою: 60 FPS на штатних частотах, окремі просідання в заставці (21 грудня 2026).
 
 **The Legend of Zelda: Phantom Hourglass**
-- З попередньою збіркою: 60 FPS in play; intros and above all the main menu drop to 30 (21 Dec 2026).
+- З попередньою збіркою: 60 FPS у грі; заставки й насамперед головне меню просідають до 30 (21 грудня 2026).
 
 **The Legend of Zelda: Spirit Tracks**
-- З попередньою збіркою: Slow intro (Dec 2026).
+- З попередньою збіркою: Повільна заставка (грудень 2026).
 
 **The World Ends with You**
-- З попередньою збіркою: Crashed (Dec 2026).
+- З попередньою збіркою: Вилітала (грудень 2026).
 
 
 ## Статуси
