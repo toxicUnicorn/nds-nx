@@ -87,8 +87,9 @@ void coro_jump(Coro* to) { g_self = to; setcontext(&to->uc); std::abort(); }
 bool coro_stack_ok(const Coro* c) {
     const uint8_t* p = (const uint8_t*)c->uc.uc_stack.ss_sp;
     if (!p) return true;
-    for (int i = 0; i < 64; ++i) if (p[i] != 0xA5) return false;
-    return true;
+    uint64_t w[2];                                   // (its top 16 bytes, the first a stack growing down runs into)
+    std::memcpy(w, p + 48, sizeof w);
+    return (w[0] & w[1]) == 0xA5A5A5A5A5A5A5A5ull && (w[0] | w[1]) == 0xA5A5A5A5A5A5A5A5ull;
 }
 #endif
 

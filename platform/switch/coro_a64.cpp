@@ -79,10 +79,11 @@ static Coro* g_self;
 
 // The stack's lowest 64 bytes, a known pattern from its start: gone, the stack ran over its end (coro_stack_ok).
 static void canary_set(void* base) { std::memset(base, 0xA5, 64); }
+// (its top 16 bytes, the first a stack growing down runs into: a switch looks at no more than that)
 static bool canary_ok(const void* base) {
-    const uint8_t* p = (const uint8_t*)base;
-    for (int i = 0; i < 64; ++i) if (p[i] != 0xA5) return false;
-    return true;
+    uint64_t w[2];
+    std::memcpy(w, (const uint8_t*)base + 48, sizeof w);
+    return (w[0] & w[1]) == 0xA5A5A5A5A5A5A5A5ull && (w[0] | w[1]) == 0xA5A5A5A5A5A5A5A5ull;
 }
 
 Coro* coro_main() {
