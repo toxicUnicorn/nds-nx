@@ -2,7 +2,7 @@
 
 ## OPS-03 · Review of the v1.0.0 release
 
-The tag `v1.0.0` (`e2509be`) and the changes since `v0.6.0` in 20 files were checked. At the time of the review the only later change, `8ade6bd`, concerned the Ukrainian documentation. The main areas of the review were data safety, session recordings and the accuracy of diagnostics. The results below do not certify that commercial games can be played through on the Switch.
+The tag `v1.0.0` (`e2509be`) and the changes since `v0.6.0` in 20 files were checked. At the time of the review the only later change, `8ade6bd`, concerned the Ukrainian documentation. The main areas of the review were data safety, session recordings and the accuracy of diagnostics. The results below do not certify that commercial games can be played through on the Switch. The descriptions and line numbers in R1–R3 refer to v1.0.0. All four findings were fixed in v1.0.1 (`f6d2a84`).
 
 ### R1 · P1 · Cache cleanup can delete finished NROs and unrelated files
 
@@ -10,7 +10,7 @@ The tag `v1.0.0` (`e2509be`) and the changes since `v0.6.0` in 20 files were che
 
 **Check.** The unmodified `tree_size` and `prune_work` from the tag were run in a temporary directory with a small test budget. The old folder held `build/`, `recomp/`, `.lock`, `.built`, `cartridge.txt`, a test `A.nro` and `keep.txt`. After the cleanup both of the last two files were gone. Claude confirmed the risk independently while reading the code.
 
-**For 1.0.1.** Before writing anything, check whether the actual paths are the same or nested. Refuse to clean old folders that contain finished results or unknown files, even after the parameters have changed. Add tests for identical and nested paths, a mixed old cache and an ordinary cleanup. Until this is fixed, keep `--work` apart from results and your own files.
+**For 1.0.1.** Before writing anything, check whether the actual paths are the same or nested. Refuse to clean old folders that contain finished results or unknown files, even after the parameters have changed. Add tests for identical and nested paths, a mixed old cache and an ordinary cleanup. With v1.0.0, keep `--work` apart from results and your own files.
 
 **Fixed in 1.0.1, reviewed by Codex.** `build()` refuses the same or nested paths before it writes anything, with links and Windows letter case resolved. `prune_work()` leaves a work folder when anything a build does not put there lies directly in it, or a `.nro`, `.nds` or `.sav` lies anywhere inside. Other files placed inside `build/` or `recomp/` are not protected: those two folders are disposable. Tests in `build.rs` cover identical and nested paths, mixed old folders and an ordinary cleanup.
 
@@ -46,15 +46,19 @@ A community report. The game crashes while the sun is being drawn. The reporter 
 
 **Fixed in 1.0.1, reviewed by Codex.** The rule follows the paths from the target, up to 2,048 instructions in all. A target that gives back stack it did not take is a continuation. Code that takes stack or returns through `lr` is a function, and a target in another overlay stays a call. There are no game addresses in the rule. The unit tests in `discover.rs` and the ROM test `long_branch` failed before the change and pass after it. With the fix, AOT code opens the brush, the game accepts a drawn sun and the next cutscene plays. `tools/validate.py` found no differing calls in that scene, nor in the seven other local games whose generated code changed. The Switch has not been checked.
 
-**For 1.0.1.** Confirm the transition to the next scene on the Switch.
+**Remaining.** Confirm the transition to the next scene on the Switch.
 
 ### OPS-03 kanban
 
-Claude added a separate section to the private board with the open cards R1 (P1), R2 (P2), R3 (P2) and R4 (P1) and read it back. The 1.0 figures, the 12 Lua cards and the 6 GNU/Linux cards did not change. The board marks the 1.0.1 release as a proposal.
+Claude added a separate section to the private board with the cards R1 (P1), R2 (P2), R3 (P2) and R4 (P1). After the release of v1.0.1, R1 and R3 are marked done, and R2 and R4 wait for the console. The 1.0 figures, the 12 Lua cards and the 6 GNU/Linux cards did not change.
 
-### Checks of the release copy
+### Checks of the v1.0.0 release copy
 
 In a separate copy made with `git archive v1.0.0`, the Linux CLI and the Windows EXE were built successfully in WSL with `bash core/build.sh` and a local MinGW. The command `python3 tests/check.py --full` finished successfully. All 12 of 12 groups passed, including 22 synthetic ROMs, the instruction tests, the self-modifying code tests, fuzzing with and without optimisations and the Rust tests. The check of the list of 35 games compares the documentation. Games are not run in this test. The Windows window, the installer and the console were not checked.
+
+### Checks of v1.0.1
+
+`python3 tests/check.py --full` passed 13 of 13 groups, including 23 synthetic ROMs. The installer downloaded from the release page has the SHA-256 given in the release notes. Installing it, the Windows window and the console were not checked.
 
 ## OPS-01 · Coordination and the Lua plan
 

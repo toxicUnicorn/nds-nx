@@ -10,12 +10,14 @@ What comes from ndskit, what is this project's own, and where things are.
 |---|---|---|
 | Recompiler | **this project**, `core/` (Rust) | the cartridge, ARM and Thumb instructions, function discovery, overlays as separate modules, IR, C++ generation |
 | Runtime | ndskit `runtime/` | both CPUs in virtual time, interrupts, the BIOS (HLE), I/O, DMA, timers, the cartridge and saves, the 2D engines, the 3D geometry, sound, an interpreter for code that no module holds |
-| Host | **this project**, `platform/switch/` | the screen, 3D rasterisation, sound output, input, coroutines, `.nro` packing |
+| Host | **this project**, `platform/switch/` | the screen, 3D rasterisation, sound output, input, coroutines |
+| Program | **this project**, `crates/` (Rust) | `nds-build`: the build, `.nro` packing, the Switch tools, sending, reports. `nds-nx`: the command line and the window (Slint) |
 
 ndskit expects a few functions from its host (`ndskit/runtime/display.h`): `display_open`, `display_frame`,
 `display_read3d`, `display_shot`, `audio_open`, `audio_frame`, `audio_close`, and the coroutines of `coro.h`.
-On the PC, ndskit's `display.cpp` + `render_gl.cpp` (SDL3, OpenGL 4.5), `audio.cpp` and `coro.cpp` provide them.
-The Switch build takes all the other files of ndskit's runtime and puts its own in their place.
+On the PC, ndskit's `display.cpp` + `render_gl.cpp` (SDL3, OpenGL 4.5), `audio.cpp` and `coro.cpp` provide them,
+and `platform/headless/` for the checks with no window. The Switch build takes the other files of ndskit's runtime, with
+our changes (`ndskit/VENDORED_FROM.txt`), and puts its own in place of these.
 
 ## The recompiler: `core/`
 
@@ -31,13 +33,17 @@ The Switch build takes all the other files of ndskit's runtime and puts its own 
 
 Overlays are analysed in parallel; descents shared with the main program are reused. The discovery rules come from
 ndskit, and `python core/tests/compare.py core/bin/nds-core --code GAME.nds` compares the generated C++ with its
-output: it is the same for every instruction form and for 35 games (with `--rounds 1`; without it the core finds more,
-since it follows chains of overlays further).
+output. Before 1.0.1 it was the same for every instruction form and for 35 games (with `--rounds 1`; without it the core
+finds more, since it follows chains of overlays further).
+
+Since 1.0.1 the core has a rule of its own for a Thumb `bl` that continues its function in a distant tail: `discover.rs`
+follows the paths from the target to tell such a tail from a function that is called. The code of games that have such
+places can therefore differ from ndskit's. The comparison with ndskit has not been repeated on the 35 games since.
 
 A profile of a game (`tools/profile.py`: a PC build that counts as it plays) can be passed to the core with
 `--profile`: places that ran in the interpreter become functions, calls through registers that nearly always go to
-one function become direct, and the hot functions are compiled harder. A profile only makes a game faster; without
-one, the game runs just as correctly.
+one function become direct, and the hot functions are compiled harder. A profile is there for speed, and a game
+does not need one to run.
 
 ## Is the code in memory still the same
 
@@ -58,11 +64,12 @@ interpreter.
 
 ## Compatibility checks
 
-`python tools/validate.py FOLDER` (Linux or WSL) converts each game, builds it for the PC and plays it three times:
-recompiled code, the interpreter alone, and a check where function calls are run both ways and the results compared.
-`PASS` means all three runs got to the end without errors, the comparisons happened and agreed, and the picture moved.
+`python tools/validate.py FOLDER` (Linux or WSL) converts each game, builds it for the PC and plays it four times:
+recompiled code, the interpreter alone, a check where function calls are run both ways and the results compared, and
+recompiled code with the 2D on threads, as on the console. `PASS` means all four runs got to the end without errors, the
+comparisons happened and agreed, threads changed nothing, and the picture moved.
 Otherwise it is `BUILD_FAILED`, `TIMEOUT`, `INTERPRETER_CRASH` (the machine is at fault), `NATIVE_CRASH` (the
-recompiler is), `CHECK_FAILED`, `CHECK_INCOMPLETE`, `SEMANTIC_MISMATCH` or `NO_PROGRESS` (often the game simply waits
+recompiler is), `CHECK_FAILED`, `CHECK_INCOMPLETE`, `SEMANTIC_MISMATCH`, `THREAD_MISMATCH` or `NO_PROGRESS` (often the game simply waits
 for other input: `--input`).
 
 A call that disagreed with the interpreter is kept in `case-*.bin` together with all of memory. It can be replayed on
@@ -77,7 +84,8 @@ rest as fast as before.
 
 | Check | What it compares |
 |---|---|
-| `cargo test` in `core/` | Each module of the core, on small programs |
+| `cargo test -p nds-core` | Each module of the core, on small programs |
+| `cargo test -p nds-build --no-default-features` | The build: work folders and their clean-up, build IDs, reports |
 | `tests/instructions.py` | Every form of every instruction: registers, flags, memory |
 | `tests/code_changes.py` | Code and constants that change in memory: a synthetic cartridge |
 | `tests/fuzz.py` | Random ARM and Thumb programs (10–500 instructions: loops, pools, calls, memory): the reference model `armemu`, the interpreter and the core's code must reach the same result; reproducible by seed |

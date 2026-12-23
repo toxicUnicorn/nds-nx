@@ -2,22 +2,22 @@
 
 ## Technical plan behind the kanban cards
 
-**Status.** The tag v1.0.0 exists (`e2509be`). Retesting on the Switch is pending. The analysis of the example in 8.1 is finished. The Lua implementation has not been started. Stages 8 and 9 are not part of the v1.0 completion percentage. Versions v1.1 and v1.2 are tentative.
+**Status.** The latest release is v1.0.1 (`f6d2a84`), after v1.0.0 (`e2509be`). It has been checked on the PC only. Retesting on the Switch is pending. The analysis of the example in 8.1 is finished. The Lua implementation has not been started. Stages 8 and 9 are not part of the v1.0 completion percentage. Versions v1.1 and v1.2 are tentative.
 
-**Retesting games.** The next full manual run on the Switch is planned for v1.0. Until then, use automated tests and input recordings. If needed, reproduce only a specific regression. Keep the earlier reports with the numbers of their builds.
+**Retesting games.** The full manual run on the Switch planned for v1.0 is still pending. The games prepared for it were built with v1.0.0 and must be built again to include the fixes of v1.0.1. Until then, use automated tests and input recordings. If needed, reproduce only a specific regression. Keep the earlier reports with the numbers of their builds.
 
-On v1.0, record baseline results without scripts. For each game, note the build, the ROM revision, the console mode, the clocks, the resolution, the scene and the result. Check separately the transition to the next track in Mario Kart, the completion of the prologue in Castlevania and the smoothness of Animal Crossing at a reading of 60 FPS. For Lua acceptance in v1.1, limit the manual run to control scenarios and related regressions.
+In that run, record baseline results without scripts. For each game, note the build, the ROM revision, the console mode, the clocks, the resolution, the scene and the result. Check separately the transition to the next track in Mario Kart, the completion of the prologue in Castlevania and the smoothness of Animal Crossing at a reading of 60 FPS. For Lua acceptance in v1.1, limit the manual run to control scenarios and related regressions.
 
-## v1.0.1 · Candidates for fixing
+## v1.0.1 · Released on 23 December 2026
 
-| ID | Priority | Task | Acceptance criterion |
-|---|---|---|---|
-| R1 | P1 | Protect finished files during cache cleanup | Overlapping paths and mixed folders do not lead to data loss. |
-| R4 | P1 | Ōkamiden, crash while the sun is drawn in the intro | Reproduce, find the cause, check the transition to the next scene on the Switch. |
-| R2 | P2 | Consistent rotation of the log, the input and the starting save | After an early exit, files of different sessions are not mixed. |
-| R3 | P2 | Accuracy of the verdict that a crash was repeated | Two different crashes of the same kind on neighbouring frames are not taken for a confirmed repeat. |
+| ID | Priority | Task | Acceptance criterion | Status |
+|---|---|---|---|---|
+| R1 | P1 | Protect finished files during cache cleanup | Overlapping paths and mixed folders do not lead to data loss. | Fixed, checked on the PC |
+| R4 | P1 | Ōkamiden, crash while the sun is drawn in the intro | Reproduce, find the cause, check the transition to the next scene on the Switch. | Fixed, the scene passes on the PC. The Switch is pending |
+| R2 | P2 | Consistent rotation of the log, the input and the starting save | After an early exit, files of different sessions are not mixed. | Fixed, tested on the PC. The Switch is pending |
+| R3 | P2 | Accuracy of the verdict that a crash was repeated | Two different crashes of the same kind on neighbouring frames are not taken for a confirmed repeat. | Fixed, checked on the PC |
 
-The [release review](REVIEW.md) gives the evidence for R1–R3. R4 came from the community. According to the report, a clean ROM without an AP patch was used. The reporter's game is USA, code BOOE, revision 0, and the build is v0.6.0 (`69d6e68`). The crash was reproduced on the PC with v1.0.0 and a local copy of the same revision. All four fixes are written for 1.0.1 with tests of the shared mechanisms and have passed Codex's review. What remains for R4 is to repeat the scene on the console.
+The [release review](REVIEW.md) gives the evidence for R1–R3. R4 came from the community. According to the report, a clean ROM without an AP patch was used. The reporter's game is USA, code BOOE, revision 0, and the build is v0.6.0 (`69d6e68`). The crash was reproduced on the PC with v1.0.0 and a local copy of the same revision. All four fixes are in v1.0.1 with tests of the shared mechanisms. What remains on the console is the scene of R4 and the session files of R2.
 
 ## GNU/Linux · Graphical client and installation
 
@@ -25,7 +25,7 @@ The [release review](REVIEW.md) gives the evidence for R1–R3. R4 came from the
 
 ### L1 · Audit of the shared client
 
-Keep one Rust/Slint interface in `crates/nds-nx` and the `nds-build` library. The README still mentions PySide6. Check the actual build on Linux with the commands `cargo build --locked --release -p nds-nx --no-default-features` and `cargo build --locked --release -p nds-nx --features gui`. Keep separate results for the CLI and the GUI. Document the libraries needed to run, the system utilities needed for conversion and the development dependencies separately.
+Keep one Rust/Slint interface in `crates/nds-nx` and the `nds-build` library. The old PySide6 window in `client/` is kept for reference only. Check the actual build on Linux with the commands `cargo build --locked --release -p nds-nx --no-default-features` and `cargo build --locked --release -p nds-nx --features gui`. Keep separate results for the CLI and the GUI. Document the libraries needed to run, the system utilities needed for conversion and the development dependencies separately.
 
 ### L2 · The window and process handling
 
