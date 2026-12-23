@@ -456,6 +456,12 @@ pub fn build(a: &Request, say: &(dyn Fn(&str) + Sync)) -> Result<PathBuf, String
     let stem = a.rom.file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
     let mut name = clean(a.name.as_deref().unwrap_or(&stem));
     if a.name.is_none() {
+        let latin = |t: &str| t.chars().any(|c| c.is_ascii_alphanumeric());
+        if !latin(&stem) {
+            // a file's name of no Latin letter or digit (Cyrillic, Japanese...): the cartridge's own title, else its code
+            let title: String = info.title.chars().take(32).collect();
+            name = clean(if latin(&title) { &title } else { &info.code });
+        }
         name = own_name(&a.out, &name, &info.code);
     }
     let title = a.title.clone().unwrap_or(info.title.clone()).trim().to_string();
