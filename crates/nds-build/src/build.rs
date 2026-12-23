@@ -648,15 +648,134 @@ pub fn build(a: &Request, say: &(dyn Fn(&str) + Sync)) -> Result<PathBuf, String
     std::fs::write(dir.join("cartridge.txt"), format!("{code}\n")).map_err(io)?;
     let kept = buildid::archive(&home(), &build, &manifest, &title).map_err(io)?;
     say(&format!("== build {} (its ELF: {})", manifest["build_id"].as_str().unwrap_or(""), kept.display()));
+    {   // when it was built last (prune_work): made anew, not written through a link that may be there
+        let mark = work.join(".built");
+        let _ = std::fs::remove_file(&mark);
+        let _ = std::fs::OpenOptions::new().write(true).create_new(true).open(&mark);
+    }
+    let gone = prune_work(&std::path::absolute(&a.work).map_err(io)?, &work, WORK_BUDGET);
+    if !gone.is_empty() {
+        let names: Vec<String> = gone.iter().filter_map(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).collect();
+        say(&format!("== the work folders past {} GiB, those built longest ago, taken away: {} (a build of them starts anew)",
+                     WORK_BUDGET >> 30, names.join(", ")));
+    }
     say(&format!("== done: {}", out.display()));
     say(&format!("   on the SD card: sdmc:/switch/{name}.nro"));
     Ok(out)
+}
+
+/// How much the games' work folders may hold together (their objects: a build of one again is quick).
+pub const WORK_BUDGET: u64 = 3 << 30;
+
+fn tree_size(p: &Path) -> u64 {
+    let Ok(m) = std::fs::symlink_metadata(p) else { return 0 };
+    if m.file_type().is_symlink() {
+        return 0;                                                     // (a link is not followed)
+    }
+    if !m.is_dir() {
+        return m.len();
+    }
+    std::fs::read_dir(p).map(|d| d.flatten().map(|e| tree_size(&e.path())).sum()).unwrap_or(0)
+}
+
+/// The work folders under root but `current`, the longest built ago first, taken away while they all hold more than
+/// `budget`; only folders a build made (recomp/, build/, .lock and .built in them, no link), and none another build
+/// holds (its .lock). What was taken away.
+pub fn prune_work(root: &Path, current: &Path, budget: u64) -> Vec<PathBuf> {
+    // (a folder of ours: a real folder holding real recomp/, build/ and .lock, no link anywhere on the way; what cannot
+    // be looked at is not taken for one)
+    let ours = |p: &Path| {
+        let real = |q: &Path| std::fs::symlink_metadata(q).ok().filter(|m| !m.file_type().is_symlink());
+        real(p).is_some_and(|m| m.is_dir())
+            && real(&p.join("recomp")).is_some_and(|m| m.is_dir())
+            && real(&p.join("build")).is_some_and(|m| m.is_dir())
+            && real(&p.join(".lock")).is_some_and(|m| m.is_file())
+            && real(&p.join(".built")).is_some_and(|m| m.is_file())     // (written by a build of this version on)
+    };
+    let free = |p: &Path| {
+        std::fs::OpenOptions::new().write(true).open(p.join(".lock")).ok().filter(|l| l.try_lock().is_ok())
+    };
+    let mut total = tree_size(current);
+    let mut others = vec![];
+    for e in std::fs::read_dir(root).into_iter().flatten().flatten() {
+        let p = e.path();
+        if p == current || !ours(&p) {
+            continue;
+        }
+        if e.file_name().to_string_lossy().starts_with(".gone-") {
+            if let Some(_held) = free(&p) {
+                let _ = std::fs::remove_dir_all(&p);                  // (one a run before could not finish taking away)
+            }
+            continue;
+        }
+        let when = std::fs::symlink_metadata(p.join(".built")).or_else(|_| std::fs::symlink_metadata(p.join("build"))).and_then(|m| m.modified());
+        let size = tree_size(&p);
+        total += size;
+        others.push((when.unwrap_or(std::time::UNIX_EPOCH), size, p));
+    }
+    others.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut gone = vec![];
+    for (_, size, p) in others {
+        if total <= budget {
+            break;
+        }
+        if !ours(&p) {
+            continue;                                                 // (changed since it was looked at)
+        }
+        let Some(held) = free(&p) else { continue };                 // (being built now)
+        // out of the way first, whole, then taken away: never half a folder left under its name. Its lock is held
+        // through the move where a folder with an open file may move (Linux); on Windows it may not, so the lock is
+        // let go first, and a build that opens it meanwhile keeps the folder where it is
+        if cfg!(windows) {
+            drop(held);
+        }
+        let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let trash = root.join(format!(".gone-{name}-{}", std::process::id()));
+        let moved = std::fs::rename(&p, &trash).is_ok();
+        if !moved {
+            continue;
+        }
+        let _ = std::fs::remove_dir_all(&trash);
+        total = total.saturating_sub(size);
+        gone.push(p);
+    }
+    gone
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::{Duration, SystemTime};
+
+    #[test]
+    fn work_folders_past_the_budget_go_oldest_first() {
+        let root = scratch("prune");
+        let make = |n: &str, bytes: usize, age: u64| {
+            let d = root.join(n);
+            for f in ["recomp", "build"] {
+                std::fs::create_dir_all(d.join(f)).unwrap();
+            }
+            std::fs::write(d.join(".lock"), b"").unwrap();
+            std::fs::write(d.join("build").join("o"), vec![0u8; bytes]).unwrap();
+            let f = std::fs::File::create(d.join(".built")).unwrap();
+            f.set_modified(SystemTime::now() - Duration::from_secs(age)).unwrap();
+            d
+        };
+        let cur = make("now", 100, 0);
+        make("old", 100, 300);
+        make("older", 100, 600);
+        make("new", 100, 60);
+        std::fs::create_dir_all(root.join("mine")).unwrap();          // (not a work folder: left alone)
+        std::fs::write(root.join("mine").join("x"), vec![0u8; 1000]).unwrap();
+        let gone = prune_work(&root, &cur, 250);
+        let names: Vec<_> = gone.iter().map(|p| p.file_name().unwrap().to_string_lossy().to_string()).collect();
+        assert_eq!(names, ["older", "old"]);
+        assert!(cur.exists() && root.join("new").exists() && root.join("mine").exists());
+        let held = std::fs::OpenOptions::new().write(true).open(root.join("new").join(".lock")).unwrap();
+        held.try_lock().unwrap();
+        assert!(prune_work(&root, &cur, 0).is_empty(), "one being built is left");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     fn scratch(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("nds-build-test-{name}-{}", std::process::id()));
