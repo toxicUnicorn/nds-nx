@@ -66,6 +66,12 @@ The app is available in English and Ukrainian: switch the language at the bottom
 
 Without the installer: `nds-nx.bat` (needs Python 3.10+); the Switch tools come from a button on the Setup page.
 
+**Updating.** Run the new version's installer over the old one: it replaces the program and keeps your settings, the
+downloaded tools and the built games (Documents\nds-nx). A game gets a new version's fixes only when it is built
+again: build it again and send the new `.nro`. Saves on the console are kept by every version (each session also
+leaves `session.sav`, the save as it began). To go back, run an older version's installer from Releases; each
+release names its installer's SHA-256 to check the download against.
+
 ## Building a game: command line (Windows, Linux)
 
 You need Python 3.10+, Ninja (`pip install ninja`) and the Switch tools: those `python tools/get_toolchain.py` installs,
