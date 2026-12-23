@@ -6,7 +6,7 @@ Only the games listed here were tested; nothing is said of the rest of the DS li
 
 🟢 Playable: 4 · 🟡 Minor issues: 5 · 🟠 In-game: 2 · ⚪ Untested: 24
 
-| Game | Code | Status | FPS | Graphics | Audio | Saves | 3D | Build | Tested |
+| Game | Code | Status | FPS | Graphics | Audio | Saves | Resolution | Build | Tested |
 |---|---|---|---|---|---|---|---|---|---|
 | Chrono Trigger | YQUE USA | 🟢 Playable | — | ✅ | — | — | max, docked | `v0.5.0` | 2026-12-23 |
 | Dragon Quest IX: Sentinels of the Starry Skies | YDQE USA | 🟢 Playable | — | ✅ | — | — | max, docked | `v0.5.0` | 2026-12-23 |
@@ -118,4 +118,4 @@ Only the games listed here were tested; nothing is said of the rest of the DS li
 - ⚫ **Broken**: it does not start
 - ⚪ **Untested**: not played with this build
 
-Graphics, audio, saves: ✅ fine, ⚠️ small faults, ❌ broken, — not seen. 3D: the resolution it was played at (OC: CPU overclocked); in brackets, the scale the log shows (lowered by the runtime when the GPU is late).
+Graphics, audio, saves: ✅ fine, ⚠️ small faults, ❌ broken, — not seen. Resolution: the one it was played at (OC: CPU overclocked); in brackets, the scale the log shows (lowered by the runtime when the GPU is late).

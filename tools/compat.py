@@ -127,8 +127,8 @@ def page(games, lang):
               "збірки гра стає *неперевіреною*, доки її не зіграють знову.", ""]
     L.append(" · ".join("%s %s: %d" % (STATUS[s][0], STATUS[s][1 if en else 2], count[s]) for s in STATUS if count[s]))
     L.append("")
-    head = (["Game", "Code", "Status", "FPS", "Graphics", "Audio", "Saves", "3D", "Build", "Tested"] if en else
-            ["Гра", "Код", "Статус", "FPS", "Графіка", "Звук", "Збереження", "3D", "Збірка", "Перевірено"])
+    head = (["Game", "Code", "Status", "FPS", "Graphics", "Audio", "Saves", "Resolution", "Build", "Tested"] if en else
+            ["Гра", "Код", "Статус", "FPS", "Графіка", "Звук", "Збереження", "Роздільна здатність", "Збірка", "Перевірено"])
     L += ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for g in games:
         st = STATUS[g["status"]]
@@ -149,10 +149,10 @@ def page(games, lang):
             L.append("")
     L += ["", "## Statuses" if en else "## Статуси", ""]
     L += ["- %s **%s**: %s" % (v[0], v[1 if en else 2], v[3 if en else 4]) for v in STATUS.values()]
-    L += ["", ("Graphics, audio, saves: ✅ fine, ⚠️ small faults, ❌ broken, — not seen. 3D: the resolution it was "
+    L += ["", ("Graphics, audio, saves: ✅ fine, ⚠️ small faults, ❌ broken, — not seen. Resolution: the one it was "
                "played at (OC: CPU overclocked); in brackets, the scale the log shows (lowered by the runtime when the "
                "GPU is late).") if en else
-          ("Графіка, звук, збереження: ✅ гаразд, ⚠️ дрібні вади, ❌ не працює, — не перевірено. 3D: роздільність, "
+          ("Графіка, звук, збереження: ✅ гаразд, ⚠️ дрібні вади, ❌ не працює, — не перевірено. Роздільна здатність: та, "
            "з якою грали (OC: розгін CPU); у дужках — масштаб за логом (рантайм знижує його, коли GPU не встигає)."), ""]
     return "\n".join(L)
 
