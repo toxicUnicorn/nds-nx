@@ -22,6 +22,8 @@ The idea and the look of the menus come from [3ds-nx](https://github.com/Olmectr
 >
 > - **On the Switch:** results depend on the game and the build. The [compatibility table](https://github.com/toxicUnicorn/nds-nx/blob/main/COMPATIBILITY.md) shows which
 >   build each game was played with.
+> - **v1.0.2:** fixes the text in Dragon Quest IX and Link's shadow in Phantom Hourglass, checked on the PC. It has not been
+>   played on the console yet.
 > - **v1.0.1:** 17 games were played on the console on 23 December 2026. Ōkamiden no longer crashes when you draw the sun
 >   in the intro, on the PC and on the Switch.
 >
@@ -276,10 +278,10 @@ The architecture: static recompilation (AOT), an interpreter for code that was n
 of the game (PGO). A profile is there for speed, and a game does not need one to run. No JIT is planned
 unless measurements on the console show the interpreter taking a noticeable share of the time.
 
-None of this is in v1.0.1, and version numbers are tentative:
+None of this is in v1.0.2, and version numbers are tentative:
 
-1. Fix what the console run of v1.0.1 showed: the text in Dragon Quest IX, the shadows in Zelda, the pace of Animal
-   Crossing, and FPS at the highest resolution. Play the games not yet tested.
+1. Check v1.0.2 on the console: the text in Dragon Quest IX, the shadows in Zelda, and the speed of display captures.
+   Then the pace of Animal Crossing, GoldenEye's speed and FPS at the highest resolution. Play the games not yet tested.
 2. Hardware accuracy and speed, by what those runs show, each fix with a small test of its own.
 3. Analog control and Lua scripts for controls (v1.1), then scripts from the community (v1.2).
 4. The window and a package for GNU/Linux.

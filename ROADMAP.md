@@ -19,6 +19,19 @@ When a game is played, record baseline results without scripts. For each game, n
 
 The [release review](REVIEW.md) gives the evidence for R1–R3. R4 came from the community. According to the report, a clean ROM without an AP patch was used. The reporter's game is USA, code BOOE, revision 0, and the build is v0.6.0 (`69d6e68`). The crash was reproduced on the PC with v1.0.0 and a local copy of the same revision. All four fixes are in v1.0.1 with tests of the shared mechanisms. The owner has confirmed the scene of R4 on the Switch. What remains is to examine R2's input and save files from the console.
 
+## v1.0.2 · What the console run of v1.0.1 showed
+
+| ID | Task | Status |
+|---|---|---|
+| S1 | Text in Dragon Quest IX's battles | Fixed, checked on the PC. The Switch is pending |
+| S2 | Link's shadow in Phantom Hourglass comes and goes | Fixed, checked on the PC. The Switch is pending |
+| S3 | Animal Crossing feels like 30 FPS at a reading of 60 | No defect proven. melonDS changes the picture at a similar pace in the scene compared. Not changed |
+| S4 | Waits for the GPU inside display captures | "Lower it when slow" now counts them, and the read-back has less work. The gain has to be measured on the Switch |
+| S5 | GoldenEye below 60 FPS | Open. The time goes to ARM9 code and to geometry |
+| S6 | FPS at 6x in New Super Mario Bros., Super Mario 64 DS, GTA and Zelda | Open. It can only be measured on the Switch |
+
+The [review](REVIEW.md) gives the evidence for S1, S2 and S4.
+
 ## GNU/Linux · Graphical client and installation
 
 **Planned after v1.0.** The date and the release number are open. The proposal for the first build is x86_64, a portable archive and installation for the current user. The work is independent of Lua. It is ready when, on a clean system, a user opens the client from the graphical menu, chooses their own dump, gets an NRO and copies it to the SD card or sends it over FTP.

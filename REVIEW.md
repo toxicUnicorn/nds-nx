@@ -60,6 +60,20 @@ In a separate copy made with `git archive v1.0.0`, the Linux CLI and the Windows
 
 `python3 tests/check.py --full` passed 13 of 13 groups, including 23 synthetic ROMs. The installer downloaded from the release page has the SHA-256 given in the release notes. Installing it and the Windows window were not checked. The console run that followed is OPS-05 in [TASKS.md](TASKS.md).
 
+## v1.0.2 · Fixes after the console run
+
+All three are shared rules of the Switch's renderer. None names a game. The Switch has not been checked with them.
+
+**S1 · Text in Dragon Quest IX.** The edge-marking pass compared polygon IDs of neighbouring pixels, so it also coloured the outline of the transparent parts of a texture. A letter drawn as one textured polygon lost its strokes. The DS marks only pixels on a polygon's own border. Each vertex now carries its distance to the polygon's sides (`edges.h`). Frames that mark no edges read no second vertex stream. With the shipped GLSL run on a PC's OpenGL, the text area went from 3.4% of pixels unlike melonDS's to none, and figures keep their outlines.
+
+**S2 · Link's shadow.** The shadow is a translucent polygon in the plane of the ground with the depth test "equal". The DS allows a difference of 0x200 in Z or 0xFF in W there, and the renderer allowed none. Such polygons are now brought nearer by that much (`depth.h`). 88 frames of Link walking were drawn at 1x, 3x and 6x. In the 15 looked at by eye, the shadow is missing from many before the change and is there after it wherever melonDS draws it. At 1x 8,867 pixels changed, 8,632 of them towards melonDS and 229 away from it. In 30 frames of Animal Crossing 116 pixels changed, 106 of them towards melonDS. The frames taken from Mario Kart DS, GoldenEye, Dragon Quest IX and Metal Slug 7 have no such polygons and did not change.
+
+*Remaining risk.* An "equal" polygon that writes its depth leaves it nearer by the same amount, so something drawn later within that distance behind it is hidden. None of the 231 such polygons in these frames writes its depth. An "equal" polygon in front of the surface by more than the allowance is still drawn, as before, where the DS leaves it out. The depth is kept from going below zero, so a corner at the near plane is not cut.
+
+**S4 · Captures.** The console's logs show 7–14 ms a frame of waiting for the GPU inside display captures, which "Lower it when slow" did not count, and about 8.7 ms of converting the picture from uncached memory. The first is now counted, and lowering stops when a step does not shorten the wait. The second copies a row at a time out of uncached memory before converting it, with the same resulting words. The gain has not been measured.
+
+`tests/display.py` covers the three rules without a GPU and is part of `tests/check.py`. `python3 tests/check.py --full` passed 14 of 14 groups. The packaged Windows program built Phantom Hourglass into an NRO that holds the rebuilt shaders. That NRO was not run, and the installer was built but not installed.
+
 ## OPS-01 · Coordination and the Lua plan
 
 Claude Code reviewed the plan, and Codex checked the proposals against the code at `8ade6bd`. The corrections concern documentation only.

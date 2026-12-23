@@ -28,6 +28,9 @@
 #include "display.h"
 #include "menu.h"
 #include "render3d.h"
+#include "depth.h"
+#include "edges.h"
+#include "pace.h"
 #include <deko3d.h>
 #include <switch.h>
 #include <algorithm>
@@ -56,6 +59,7 @@ struct Vtx {
     float wraw;
     uint32_t poly[4];
 };
+struct Side { float d[kEdgeSides]; };                 // a vertex's distances to its polygon's sides, in a frame that marks edges
 
 // ---- memory: bump allocators over a few blocks --------------------------------------------
 struct Block {
@@ -198,7 +202,8 @@ std::string load_text;                              // what the last second said
 u64 read_conv;                                      // ... the 3D read back turned into the DS's colours (ticks)
 u64 read_wait;                                      // ... of it, for a 3D read back (a capture) (ticks)
 u64 gpu_wait;                                       // the time since fps_since spent waiting for the GPU (ticks)
-int res_cap = 6, slow_seconds;                      // the scale "Lower it when slow" came down to
+int res_cap = 6;                                    // the scale "Lower it when slow" came down to
+ScaleWatch scale_watch;
 
 // ---- small helpers ------------------------------------------------------------------------
 bool load_shader(Shader& s, const char* path) {
@@ -284,14 +289,17 @@ float zdepth(int32_t z, int32_t w) { return w ? (float)((double)z / w * 0.5 + 0.
 
 void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     static std::vector<Vtx> vs;
+    static std::vector<Side> sides;                 // beside vs, only when the frame marks edges (DISP3DCNT bit 5)
+    const bool marks_edges = (J.disp3dcnt & 0x20) != 0;
     // kind: 0 opaque, 1 translucent, 2 translucent + depth, 3 lines, 4 shadow mask (ID 0), 5 shadow (ID 1-63),
     // 6 shadow + depth; id: the polygon ID, for the kinds that write it (0, 3), look at it (5, 6) or keep to it (1, 2)
-    // eq: the depth test "equal" (attr bit 14), as melonDS's OpenGL renderer has it: less or equal
+    // eq: the depth test "equal" (attr bit 14): less or equal, with the room the DS gives it (depth.h)
     // 7: the opaque pixels of a translucent polygon of alpha 31 (a texture with alpha of its own), drawn as opaque
     // just before its translucent ones; each such polygon alone, as melonDS does
     struct Run { uint32_t first, n; int kind, id; bool eq; };
     static std::vector<Run> runs;
     vs.clear();
+    sides.clear();
     runs.clear();
     bool snap = T.scale == 1;                       // the DS's own size: positions on whole pixels
     for (size_t pi = 0; pi < J.polys.size(); ++pi) {
@@ -312,11 +320,25 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
             v.col[0] = g.r; v.col[1] = g.g; v.col[2] = g.b;
             v.tc[0] = g.s; v.tc[1] = g.t;
             v.wraw = (float)g.w;
+            if (p.attr & 0x4000) equal_depth(v.pos[2], v.wraw);
             v.poly[0] = p.attr; v.poly[1] = p.tex; v.poly[2] = p.pal; v.poly[3] = part;
             vs.push_back(v);
         };
+        if (p.n < 3 || p.n > 10) continue;          // (never: gx.cpp clips a quad by six planes into 10 corners at most)
         const GxVertex* g = &J.verts[p.first];
-        auto fan = [&] { for (uint32_t i = 1; i + 1 < p.n; ++i) { put(g[0]); put(g[i]); put(g[i + 1]); } };
+        const int corners = (int)p.n;
+        float px[10], py[10];
+        if (marks_edges)
+            for (int i = 0; i < corners; ++i) { px[i] = snap ? (float)g[i].ix : g[i].sx; py[i] = snap ? (float)g[i].iy : g[i].sy; }
+        auto fan = [&] {
+            for (uint32_t i = 1; i + 1 < p.n; ++i) {
+                put(g[0]); put(g[i]); put(g[i + 1]);
+                if (!marks_edges) continue;
+                float d[3][kEdgeSides];
+                edge_distances(px, py, corners, (int)i, d);
+                for (auto& c : d) { Side s; std::copy(c, c + kEdgeSides, s.d); sides.push_back(s); }
+            }
+        };
         int id = kind == 4 ? -1 : (int)(p.attr >> 24 & 63);
         bool eq = (p.attr & 0x4000) != 0;
         if (split) {
@@ -328,6 +350,7 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
         }
         if (kind == 3) {
             for (uint32_t i = 0; i < p.n; ++i) { put(g[i]); put(g[(i + 1) % p.n]); }
+            if (marks_edges) sides.resize(vs.size());   // (a wireframe is all sides: distance 0)
         } else fan();
         uint32_t n = (uint32_t)vs.size() - first;
         // (a scene of very many runs keeps its IDs no longer: the command memory would not hold their draws)
@@ -346,31 +369,40 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
         v.poly[0] = 31u << 16;                      // opaque, untextured: no fragment discarded
         vs.push_back(v);
     }
-    size_t bytes = vs.size() * sizeof(Vtx);
-    if (bytes > kVtxBytes) {
+    if (marks_edges) sides.resize(vs.size());
+    // (the vertices, then their sides in the same buffer)
+    const size_t each = sizeof(Vtx) + (marks_edges ? sizeof(Side) : 0);
+    size_t held = vs.size();
+    if (held * each > kVtxBytes) {
         nds_once("display", 1, "display: a frame's 3D is larger than its vertex buffer, cut");
-        bytes = kVtxBytes / sizeof(Vtx) * sizeof(Vtx);
+        held = kVtxBytes / each;
     }
+    const size_t bytes = held * sizeof(Vtx);
     std::memcpy(b_data.cpu(S.vtx), vs.data(), bytes);
+    if (marks_edges) std::memcpy((uint8_t*)b_data.cpu(S.vtx) + bytes, sides.data(), held * sizeof(Side));
     if (S.tex_serial != J.tex_serial) {
         std::memcpy(b_data.cpu(S.tex), J.tex.data(), std::min<size_t>(J.tex.size(), kTexBytes));
         std::memcpy(b_data.cpu(S.pal), J.texpal.data(), std::min<size_t>(J.texpal.size(), kPalBytes));
         S.tex_serial = J.tex_serial;
     }
 
-    static const DkVtxAttribState attribs[] = {
+    const uint32_t fixed = marks_edges ? 0 : 1;      // (no edges marked: a constant, nothing read)
+    const DkVtxAttribState attribs[] = {
         {0, 0, offsetof(Vtx, pos), DkVtxAttribSize_4x32, DkVtxAttribType_Float, 0},
         {0, 0, offsetof(Vtx, col), DkVtxAttribSize_3x32, DkVtxAttribType_Float, 0},
         {0, 0, offsetof(Vtx, tc), DkVtxAttribSize_2x32, DkVtxAttribType_Float, 0},
         {0, 0, offsetof(Vtx, wraw), DkVtxAttribSize_1x32, DkVtxAttribType_Float, 0},
         {0, 0, offsetof(Vtx, poly), DkVtxAttribSize_4x32, DkVtxAttribType_Uint, 0},
+        {1, fixed, 0, DkVtxAttribSize_4x32, DkVtxAttribType_Float, 0},
+        {1, fixed, 16, DkVtxAttribSize_1x32, DkVtxAttribType_Float, 0},
     };
-    static const DkVtxBufferState vbuf = {sizeof(Vtx), 0};
+    static const DkVtxBufferState vbuf[2] = {{sizeof(Vtx), 0}, {sizeof(Side), 0}};
     const DkShader* sh[] = {&s_render_v.sh, J.wbuffer ? &s_render_w.sh : &s_render_f.sh};
     dkCmdBufBindShaders(cmd, DkStageFlag_GraphicsMask, sh, 2);
-    dkCmdBufBindVtxAttribState(cmd, attribs, 5);
-    dkCmdBufBindVtxBufferState(cmd, &vbuf, 1);
+    dkCmdBufBindVtxAttribState(cmd, attribs, 7);
+    dkCmdBufBindVtxBufferState(cmd, vbuf, marks_edges ? 2 : 1);
     dkCmdBufBindVtxBuffer(cmd, 0, b_data.gpu(S.vtx), (uint32_t)bytes);
+    if (marks_edges) dkCmdBufBindVtxBuffer(cmd, 1, b_data.gpu(S.vtx) + bytes, (uint32_t)(held * sizeof(Side)));
     dkCmdBufBindStorageBuffer(cmd, DkStage_Fragment, 0, b_data.gpu(S.tex), kTexBytes);
     dkCmdBufBindStorageBuffer(cmd, DkStage_Fragment, 1, b_data.gpu(S.pal), kPalBytes);
     struct { uint32_t disp, alpharef, wbuf, pad; uint32_t toon[32]; } u{};
@@ -675,12 +707,7 @@ void read3d(uint32_t* out) {
     read_serial = ~0ull;
     u64 t0 = armGetSystemTick();
     const uint8_t* px = (const uint8_t*)b_read.cpu(read_off);
-    auto u6 = [](uint8_t v) { return (uint32_t)((v * 63 + 127) / 255); };
-    for (int y = 0; y < 192; ++y)
-        for (int x = 0; x < 256; ++x) {
-            const uint8_t* q = &px[((size_t)(191 - y) * 256 + x) * 4];   // rows bottom first, as in OpenGL
-            out[y * 256 + x] = u6(q[0]) | u6(q[1]) << 6 | u6(q[2]) << 12 | (uint32_t)((q[3] * 31 + 127) / 255) << 18;
-        }
+    capture_words(px, out);                         // (rows bottom first, as in OpenGL)
     kept.assign(out, out + 256 * 192);
     kept_serial = gx_job().serial;
     read_conv += armGetSystemTick() - t0;
@@ -832,7 +859,7 @@ void apply_settings() {
         }
     }
     int want = docked() ? g_set.res_docked : g_set.res_handheld;
-    if (want != chosen || !g_set.auto_res) { chosen = want; res_cap = 6; slow_seconds = 0; }
+    if (want != chosen || !g_set.auto_res) { chosen = want; res_cap = 6; scale_watch.reset(); }
     int res = std::min(want, res_cap);
     if (!t_win || t_win->scale != res) {
         dkQueueWaitIdle(queue);                       // the targets' descriptors change under the frames in flight
@@ -865,15 +892,13 @@ void apply_settings() {
 
 // Each second: the 3D a step down when the frames are late because of the GPU.
 void watch_speed() {
-    bool late = g_set.auto_res && fps_shown < 57 && armTicksToNs(gpu_wait) > 100000000ull && t_win->scale > 1;
-    slow_seconds = late ? slow_seconds + 1 : 0;
-    if (slow_seconds < 2) return;
-    slow_seconds = 0;
-    // the GPU's time goes as the pixels, the scale squared: as far down as the frames last seen say, with a margin
-    // (at least a step)
-    int fit = (int)(t_win->scale * std::sqrt(std::max(fps_shown, 1) / 60.0) * 0.9);
-    res_cap = std::clamp(fit, 1, t_win->scale - 1);
-    nds_note("display: %d frames a second at %dx: the GPU is late, a step down", fps_shown, t_win->scale);
+    if (!g_set.auto_res) return;
+    const double window = (double)armTicksToNs(gpu_wait) / 1e6, capture = (double)armTicksToNs(read_wait) / 1e6;
+    const int to = scale_watch.look(fps_shown, window, capture, t_win->scale);
+    if (to == t_win->scale) return;
+    res_cap = to;
+    nds_note("display: %d frames a second at %dx: the GPU is late%s, a step down", fps_shown, t_win->scale,
+             window > 100 ? "" : " for the captures");
 }
 
 // ---- the overlay: the menu's picture and the FPS ---------------------------------------------

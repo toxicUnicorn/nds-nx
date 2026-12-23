@@ -31,6 +31,7 @@ def checks(full):
         ("validate.py's verdicts", [PY, "tests/validate_status.py"]),
         ("switch_logs.py", [PY, "tests/switch_logs.py"]),
         ("sessions and repro.py", [PY, "tests/sessions.py"]),
+        ("the Switch's renderer, without a GPU", [PY, "tests/display.py"]),
         ("compatibility list", [PY, "tools/compat.py", "--check"]),
     ]
     cargo = shutil.which("cargo") or os.path.expanduser("~/.cargo/bin/cargo")

@@ -6,10 +6,14 @@ layout(location = 1) in vec3 a_col;     // 0-31
 layout(location = 2) in vec2 a_tc;      // texels
 layout(location = 3) in float a_wraw;   // w as the DS keeps it (20.12, as an integer)
 layout(location = 4) in uvec4 a_poly;   // POLYGON_ATTR, TEXIMAGE_PARAM, PLTT_BASE, flags
+layout(location = 5) in vec4 a_side;    // edge marking: the distance to the polygon's own sides (edges.h) ...
+layout(location = 6) in float a_side4;  // ... five of them; constant when the frame marks no edges
 layout(location = 0) out vec3 v_col;
 layout(location = 1) out vec2 v_tc;
 layout(location = 2) out float v_wraw;
 layout(location = 4) flat out uvec4 v_poly;
+layout(location = 5) noperspective out vec4 v_side;
+layout(location = 6) noperspective out float v_side4;
 void main() {
     float w = a_pos.w;
     gl_Position = vec4((a_pos.x / 128.0 - 1.0) * w, (1.0 - a_pos.y / 96.0) * w, (a_pos.z * 2.0 - 1.0) * w, w);
@@ -17,4 +21,6 @@ void main() {
     v_tc = a_tc;
     v_wraw = a_wraw;
     v_poly = a_poly;
+    v_side = a_side;
+    v_side4 = a_side4;
 }

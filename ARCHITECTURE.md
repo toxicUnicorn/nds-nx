@@ -91,6 +91,7 @@ rest as fast as before.
 | `tests/fuzz.py` | Random ARM and Thumb programs (10–500 instructions: loops, pools, calls, memory): the reference model `armemu`, the interpreter and the core's code must reach the same result; reproducible by seed |
 | `tests/roms.py` | Small cartridges, each about one thing a DS does (literals, unaligned reads, code by copy and by DMA, the cache, timers and interrupts, IntrWait, IPC, memory shared by both CPUs, DMA in step with the display, main memory display, a Thumb `bl` as a long branch); each writes PASS or FAIL itself |
 | `tests/sessions.py` | The files sessions leave on the console (log, input, starting save) one after another, and what `tools/repro.py` makes of them and of two ends |
+| `tests/display.py` | The parts of the Switch's renderer that need no GPU: which pixels edge marking may touch, the room of the depth test "equal", when "Lower it when slow" acts, the words of a display capture |
 | `tests/fuzz.py --minimise`, `--regressions` | A failing function reduced to the smallest one that still fails and kept in `tests/regressions/`; all kept cases again |
 | `tools/diagnose.py` | Which optimisation a game's disagreement with the interpreter comes from |
 | `tools/coverage.py` | Which of everything there is (instruction forms, IR steps, hardware registers, DMA modes, interrupts) the games have met; what none has met needs a synthetic test |
@@ -118,6 +119,11 @@ uniforms, and its own fence.
 
 The vertex gives the depth, so the GPU rejects hidden pixels before the fragment shader. Only frames with a w-buffer
 have a second shader variant (`WBUFFER`) that writes the depth itself.
+
+Two of the DS's rules the GPU does not have are worked out per vertex. Edge marking touches only pixels on a polygon's
+own sides, so in frames that use it each vertex carries its distance to them (`edges.h`). The depth test "equal" lets a
+decal be off by 0x200 of the depth or 0xFF of W, so such a polygon is brought nearer by that much (`depth.h`, with the
+differences from the DS that stay).
 
 How the shaders differ from ndskit's: uniforms are grouped into blocks (uam accepts no loose uniforms), and the DS's
 texture and palette slots are read as storage buffers of words instead of buffer textures.

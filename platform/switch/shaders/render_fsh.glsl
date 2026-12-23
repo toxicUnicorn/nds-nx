@@ -9,6 +9,8 @@ layout(location = 0) in vec3 v_col;
 layout(location = 1) in vec2 v_tc;
 layout(location = 2) in float v_wraw;
 layout(location = 4) flat in uvec4 v_poly;
+layout(location = 5) noperspective in vec4 v_side;     // edge marking: how far the polygon's own sides are
+layout(location = 6) noperspective in float v_side4;
 layout(std430, binding = 0) readonly buffer TexSlots { uint tex_w[]; };   // 512 KiB
 layout(std430, binding = 1) readonly buffer PalSlots { uint pal_w[]; };   // 96 KiB
 layout(std140, binding = 0) uniform Params {
@@ -133,9 +135,13 @@ void main() {
     if (v_poly.w == 1u && a < 31u) discard;
     if (v_poly.w == 2u && a >= 31u) discard;
     o_col = vec4(vec3(rgb) / 63.0, float(a) / 31.0);
-    // r: the fog flag; g: the polygon ID, b: an opaque polygon drawn here (for edge marking; a translucent
-    // polygon's draw writes r alone, as in melonDS's software renderer the opaque ID stays under it)
-    o_attr = vec4((attr & 0x8000u) != 0u ? 1.0 : 0.0, float(attr >> 24 & 63u) / 63.0, 1.0, 1.0);
+    // r: the fog flag; g: the polygon ID, b: an opaque polygon's pixel on one of its own sides, the only ones the DS
+    // marks as edges (edges.h; not looked at in a frame that marks none). A translucent polygon's draw writes r
+    // alone, as in melonDS's software renderer the opaque ID and the side stay under it
+    float side = 1.0;
+    if ((u_disp & 0x20u) != 0u)
+        side = min(min(min(v_side.x, v_side.y), min(v_side.z, v_side.w)), v_side4) < 1.0 ? 1.0 : 0.0;
+    o_attr = vec4((attr & 0x8000u) != 0u ? 1.0 : 0.0, float(attr >> 24 & 63u) / 63.0, side, 1.0);
 #ifdef WBUFFER
     gl_FragDepth = clamp(v_wraw / 16777215.0, 0.0, 1.0);
 #endif

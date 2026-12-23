@@ -49,8 +49,8 @@ void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
     vec4 c = texelFetch(u_col, p, 0);
     vec4 at = texelFetch(u_attr, p, 0);
-    // edge marking (GPU3D_Soft): an opaque polygon's pixel next to one of another ID that lies deeper takes the
-    // edge colour of its ID's group of 8
+    // edge marking (GPU3D_Soft): an opaque polygon's pixel on one of its own sides (at.b, render_fsh) next to one of
+    // another ID that lies deeper takes the edge colour of its ID's group of 8
     if ((u_disp & 0x20u) != 0u && at.b > 0.5) {
         float d, dn;
         uint id = id_at(p, d);

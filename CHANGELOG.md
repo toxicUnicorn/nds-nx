@@ -4,6 +4,20 @@
 
 What each version changed, newest first. How each game plays: [COMPATIBILITY.md](COMPATIBILITY.md).
 
+## 1.0.2 (24 December 2026)
+
+Checked on the PC, not yet on the console. A game gets the fixes once it is built again.
+
+- Text drawn as textured polygons keeps its strokes (the battle messages of Dragon Quest IX). In frames with edge
+  marking, the outline of the holes in a texture was coloured as if it were the polygon's edge. Now only a polygon's own
+  sides are marked, as on the DS.
+- Shadows and other pictures laid on the ground no longer come and go (Link's shadow in Phantom Hourglass). The DS's depth
+  test "equal" allows a small difference, and ours allowed none.
+- "Lower it when slow" also counts the time a game waits for the GPU while it captures the 3D picture (the opening of
+  Phantom Hourglass, the course preview in Mario Kart DS). It stops lowering the resolution for that when a step does
+  not shorten the wait. A capture's picture is also read from the GPU's memory in larger pieces. What this gives on the
+  console is not measured yet.
+
 ## 1.0.1 (23 December 2026)
 
 - Ōkamiden no longer crashes when the brush is opened to draw the sun in the opening (checked on the PC, not yet on
