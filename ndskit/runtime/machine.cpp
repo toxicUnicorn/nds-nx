@@ -159,12 +159,22 @@ struct Thread {
     uint32_t key;                       // where it was last switched in (its entry, first)
     bool saved;                         // a context save returned in it and it has not run on since
     uint32_t saved_sp;
+    bool left;                          // switched away from by an exception return (arm_exception_return)
+    bool restart;                       // taken again for a new thread: to its base, then to its key
     std::vector<std::pair<const uint32_t*, uint32_t>> landings;   // of the calls in it that wait for one (ArmLanding)
 };
 static std::vector<Thread*> g_threads[2];
 static Thread* g_cur[2];
 static Coro* g_main_co;
 static const size_t kStack = 16u << 20;
+static int g_restarts[2];
+
+// The SDK's threads come and go (a loader made for each scene, ended by OS_ExitThread); each of ours holds a host
+// stack. A thread left by an exception return with no context saved in it since it last ran can never be taken up
+// again: thread_for goes to a thread by its saved context's sp, or by the marker of an interrupt taken in it (which
+// leaves it in nds_irq_return, not here). Such a thread is taken for the next new one instead of another stack. A
+// thread whose saved context's sp another thread has since saved at is one too (arm_context_saved).
+struct ThreadRestart {};
 
 static int ci(int cpu) { return cpu == 9 ? 0 : 1; }
 static bool is_marker(uint32_t a) { return (a & 0xFFF0000Fu) == 0x0F000000u; }
@@ -179,6 +189,10 @@ static void thread_main(void* p) {
             arm_call(c, key);
         } catch (const ArmUnwind& u) {
             nds_fatal("thread %d: an unwind to %08X reached its base", t->num, u.pc);
+        } catch (const ThreadRestart&) {
+            key = t->key;                   // a new thread in this one's place: its context is loaded already
+            perf_to(t->cpu == 9 ? PERF_ARM9 : PERF_ARM7);   // (its time to its CPU, as a new thread's)
+            continue;
         }
         // (code nobody knew beforehand, such as a few instructions written on the stack, is interpreted)
         uint8_t b[4];
@@ -189,6 +203,14 @@ static void thread_main(void* p) {
 }
 
 static Thread* new_thread(int cpu, uint32_t key) {
+    for (Thread* t : g_threads[ci(cpu)])
+        if (t->left && !t->saved && !t->restart && t != g_cur[ci(cpu)]) {
+            t->restart = true;
+            t->key = key;
+            ++g_restarts[ci(cpu)];
+            nds_trace("ARM%d: thread %d starts again, at %08X", cpu, t->num, key);
+            return t;
+        }
     Thread* t = new Thread{};
     t->cpu = cpu;
     t->num = (int)g_threads[ci(cpu)].size();
@@ -197,6 +219,9 @@ static Thread* new_thread(int cpu, uint32_t key) {
     t->co = coro_new(thread_main, t, kStack);
     g_threads[ci(cpu)].push_back(t);
     nds_trace("ARM%d: thread %d starts at %08X", cpu, t->num, key);
+    if (t->num >= 8)                    // (a game's own threads are few: a count past them is worth a line in the log)
+        nds_note("ARM%d: thread %d starts at %08X (%d MiB of stacks; %d threads taken again)", cpu, t->num, key,
+                 (int)(g_threads[ci(cpu)].size() * (kStack >> 20)), g_restarts[ci(cpu)]);
     return t;
 }
 
@@ -242,6 +267,10 @@ void arm_context_saved(ArmContext& c) {
     Thread* t = g_cur[ci(c.cpu)];
     t->saved = true;
     t->saved_sp = c.r[13];
+    // another thread saved at this sp before is gone: the guest's stack there is this one's now (a thread made again
+    // on the same stack), so nothing can go back to it; it is taken for the next new thread (new_thread)
+    for (Thread* o : g_threads[ci(c.cpu)])
+        if (o != t && o->saved && o->saved_sp == t->saved_sp) o->saved = false;
 }
 
 static uint32_t ld_insn(int cpu, uint32_t a) {
@@ -257,7 +286,13 @@ void arm_exception_return(ArmContext& c, uint32_t target) {
     Thread* self = g_cur[ci(c.cpu)];
     Thread* t = thread_for(c, c.pc);
     if (t == self) nds_fatal("an exception return to %08X in its own thread", c.pc);
+    self->left = true;
     switch_to(c.cpu, t, c.pc);
+    self->left = false;
+    if (self->restart) {                // taken for a new thread: what it was doing is over
+        self->restart = false;
+        throw ThreadRestart{};
+    }
     // switched back in: at the return of a context save (`bx lr` there)
     uint32_t k = self->key;
     uint32_t ins = ld_insn(c.cpu, k);
