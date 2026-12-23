@@ -2,22 +2,32 @@
 
 **English** | [Українська](README.uk.md)
 
-Turns **your own** Nintendo DS games into native Nintendo Switch programs (NRO) by static recompilation: the game's
-ARM code is converted to C++ on the PC, then compiled for the Switch's CPU. It is not an emulator: each game becomes a
-program of its own. The same idea as [3ds-nx](https://github.com/Olmectron/3ds-nx) for the 3DS.
+**Turn your own Nintendo DS dumps into native Nintendo Switch programs.**
 
-Built on [ndskit](https://github.com/vs-sr-dev/ndskit) (MIT), which provides the runtime standing in for the DS's
-hardware (both CPUs, 2D and 3D, sound) and the code analysis rules. This project's own parts: the recompiler in Rust
-(`core/`) and the **Switch** side: deko3d graphics, sound, input and `.nro` packing.
+### [⬇ Download for Windows](https://github.com/toxicUnicorn/nds-nx/releases/latest)
 
-> **Status:** on the console at stock clocks, 60 fps in Super Mario 64 DS, Final Fantasy IV, Sonic Rush and The Legend
-> of Zelda: Phantom Hourglass (some drops in cutscenes and menus). 35 games are checked automatically on the PC: 34 pass
-> the comparison against the interpreter. How each game plays on the console: [COMPATIBILITY.md](COMPATIBILITY.md) (filled in as they are played with each build).
+[Compatibility](COMPATIBILITY.md) · [Changelog](CHANGELOG.md)
 
-Windows installer: see [Releases](https://github.com/toxicUnicorn/nds-nx/releases). What each version changed:
-[CHANGELOG.md](CHANGELOG.md).
+nds-nx converts a game's ARM code to C++ and compiles it for the Switch, all on your PC. This is called static
+recompilation. Each game becomes its own `.nro`, ready for the Homebrew Menu.
 
-The project holds no games, BIOS, firmware or any other Nintendo files. Everything comes from your own dumps.
+- **Recompiler:** written in Rust. It translates the game's code ahead of time.
+- **Runtime:** based on [ndskit](https://github.com/vs-sr-dev/ndskit) (MIT). It emulates the rest of the DS hardware
+  and interprets code that could not be translated ahead of time.
+- **Switch side:** deko3d graphics, sound, controls and touch.
+
+The idea and the look of the menus come from [3ds-nx](https://github.com/Olmectron/3ds-nx), which does the same for the 3DS.
+
+> **Status**
+>
+> - **On the Switch:** results depend on the game and the build. The [compatibility table](COMPATIBILITY.md) shows which
+>   build each game was played with.
+> - **On the PC, v1.0.1:** Ōkamiden no longer crashes when you draw the sun in the intro. This has not been checked on
+>   the console yet.
+>
+> **After updating nds-nx, build your games again to get the fixes.** Your saves on the console are kept.
+
+nds-nx includes no games, BIOS, firmware or other Nintendo files. Use only dumps of games you own.
 
 ## Why not an emulator?
 
