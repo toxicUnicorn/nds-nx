@@ -48,6 +48,7 @@ extern "C" const char nds_build_info[] __attribute__((weak));
 [[noreturn]] void nds_fatal(const char* fmt, ...);
 void nds_coverage(const char* path);
 void nds_profile_write(const char* path);                 // NDS_PROFILE builds: what was measured (core.cpp)                      // the I/O registers, DMA modes and interrupts used, counted
+extern void (*g_session_hook)();                          // the host's summary of the run, before the log's exit line
 extern void (*g_exit_hook)();                             // called by nds_fatal before it leaves: the host's own things
 void nds_once(const char* what, uint32_t key, const char* fmt, ...);   // the first time only
 

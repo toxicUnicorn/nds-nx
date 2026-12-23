@@ -22,6 +22,7 @@
 
 void display_close();                              // display_dk.cpp
 bool display_start_screen();
+void display_session_report();                     // the run's frame times, before the log's exit line
 void display_game_time(uint64_t ticks);
 
 static void fail(const char* what) {
@@ -169,6 +170,7 @@ int main(int argc, char** argv) {
 
     menu_read_banner(cfg.rom);
     g_exit_hook = display_close;                   // on a fatal error too the GPU is given back, or the console goes down
+    g_session_hook = display_session_report;
     bool ok = display_open(true);
     if (ok && g_set.start_screen && !display_start_screen()) {
         nds_note("exit: NORMAL_EXIT");             // (left from the start screen: the log's last line)

@@ -148,6 +148,49 @@ int fps_shown = -1, fps_count;
 int new_shown = -1, new_count;
 uint64_t new_2d_hash, new_3d_serial = ~0ull;
 u64 frame_at, worst_gap, worst_shown;
+double fps_exact = -1;                                // the last second's frames over its own length (it runs a little over)
+int fps_frames = 1;                                   // ... and its frames, for the times a frame
+
+// Every frame's time since the one before, for the run (session_report): 0.1 ms steps up to 200 ms, 1 ms steps up
+// to 5 s, then one more (those kept as they were: their sum and the longest).
+constexpr int kFine = 2000, kHist = kFine + 4800 + 1;
+uint32_t frame_hist[kHist];
+uint64_t frames_all, frames_ns, frames_max, over_ns, frames_late;   // (late: over two frames of the DS, 33.4 ms)
+
+int hist_step(uint64_t ns) {
+    if (ns < 200000000ull) return (int)(ns / 100000);
+    if (ns < 5000000000ull) return kFine + (int)((ns - 200000000ull) / 1000000);
+    return kHist - 1;
+}
+double step_ms(int b) {                               // a step's middle, in ms; the last: its frames' mean
+    if (b < kFine) return (b + 0.5) / 10.0;
+    if (b < kHist - 1) return 200.0 + (b - kFine) + 0.5;
+    return frame_hist[b] ? over_ns / 1e6 / frame_hist[b] : 5000.0;
+}
+
+void session_report() {
+    if (!frames_all) return;
+    double secs = frames_ns / 1e9;
+    // 1% low: the frame rate of the worst 1% of frame times, on average (from the slowest down)
+    uint64_t want = std::max<uint64_t>(1, frames_all / 100), got = 0;
+    double worst_ms = 0;
+    for (int b = kHist - 1; b >= 0 && got < want; --b) {
+        uint64_t take = std::min<uint64_t>(frame_hist[b], want - got);
+        worst_ms += take * step_ms(b);
+        got += take;
+    }
+    worst_ms /= (double)got;
+    uint64_t seen = 0;
+    double p99_ms = -1;
+    for (int b = 0; b < kHist; ++b) {
+        seen += frame_hist[b];
+        if (p99_ms < 0 && seen * 100 >= frames_all * 99)      // (a step's top; the last: the longest)
+            p99_ms = b < kFine ? (b + 1) / 10.0 : b < kHist - 1 ? 200.0 + (b - kFine) + 1 : frames_max / 1e6;
+    }
+    nds_note("session: %llu frames in %.1f s: %.2f FPS on average, 1%% low %.1f FPS (its frames %.1f ms), "
+             "99%% of frames within %.1f ms, %llu over 33.4 ms, the longest %.1f ms", (unsigned long long)frames_all, secs,
+             frames_all / secs, 1000.0 / worst_ms, worst_ms, p99_ms, (unsigned long long)frames_late, frames_max / 1e6);
+}
 u64 fps_since;
 u64 shown_wait;                                     // ... and for the screen to take a picture
 u64 emu_time, draw_time;                            // the game's frames, and drawing them (waits included)
@@ -828,7 +871,7 @@ void fps_draw() {
 // CPU: the core the game runs on, its waits left out; 2D: of that, waiting for the 2D engines'
 // cores; GPU waited for: more than nothing means the GPU is what is slow.
 void load_tell() {
-    int n = std::max(fps_shown, 1);
+    int n = fps_frames;                               // (the times a frame: over the frames the sample had)
     auto ms = [&](u64 ticks) { return (double)armTicksToNs(ticks) / 1e6 / n; };
     double game = ms(emu_time), draw = ms(draw_time > gpu_wait + shown_wait ? draw_time - gpu_wait - shown_wait : 0);
     double two = (double)g_2d_wait_ns / 1e6 / n, wait = ms(gpu_wait);
@@ -837,13 +880,13 @@ void load_tell() {
                   clk_cpu.rate() / 1000000, clk_gpu.rate() / 1000000, clk_mem.rate() / 1000000);
     load_text = t;
     static int second, slow;
-    slow += fps_shown < 58;
+    slow += fps_exact < 58;
     if (++second % 10 == 0) {
         char fresh[32] = "";
         if (new_shown >= 0) std::snprintf(fresh, sizeof fresh, "%d new pictures, ", new_shown);
-        nds_note("speed: %d FPS, %sthe longest frame %.1f ms (%d of the last 10 s below 58); a frame: game %.1f ms "
+        nds_note("speed: %.1f FPS, %sthe longest frame %.1f ms (%d of the last 10 s below 58); a frame: game %.1f ms "
                  "(2D waited for %.1f, a 3D read back for %.1f), drawing %.1f, GPU waited for %.1f; 3D %dx; CPU/GPU/memory %u/%u/%u MHz",
-                 fps_shown, fresh, (double)armTicksToNs(worst_shown) / 1e6, slow, game, two, ms(read_wait), draw, wait, t_win->scale,
+                 fps_exact, fresh, (double)armTicksToNs(worst_shown) / 1e6, slow, game, two, ms(read_wait), draw, wait, t_win->scale,
                  clk_cpu.rate() / 1000000, clk_gpu.rate() / 1000000, clk_mem.rate() / 1000000);
         std::string perf = nds_perf_report();
         if (!perf.empty()) nds_note("%s", perf.c_str());
@@ -1089,6 +1132,8 @@ bool display_open(bool vis) {
     return true;
 }
 
+void display_session_report() { session_report(); }
+
 // The start screen. False: back to the Homebrew Menu.
 bool display_start_screen() { return run_menu(false); }
 
@@ -1101,7 +1146,18 @@ bool display_frame() {
 
     ++fps_count;                                      // the game's frames in the last second
     u64 now = armGetSystemTick();
-    if (frame_at) worst_gap = std::max(worst_gap, now - frame_at);
+    if (frame_at) {
+        u64 gap = now - frame_at;
+        worst_gap = std::max(worst_gap, gap);
+        u64 ns = armTicksToNs(gap);
+        int step = hist_step(ns);
+        ++frame_hist[step];
+        if (step == kHist - 1) over_ns += ns;
+        frames_late += ns > 33400000ull;
+        ++frames_all;
+        frames_ns += ns;
+        frames_max = std::max<uint64_t>(frames_max, ns);
+    }
     frame_at = now;
     if (g_set.show_fps || g_set.show_load) {          // (a look at the whole picture: only while it is shown)
         // the two screens' pixels (as words of 32 bits: their own type), which engine is on top, and the 3D when
@@ -1117,7 +1173,9 @@ bool display_frame() {
     }
     if (!fps_since) fps_since = now;
     if (armTicksToNs(now - fps_since) >= 1000000000ull) {
-        fps_shown = fps_count;
+        fps_exact = fps_count * 1e9 / (double)armTicksToNs(now - fps_since);    // (the frames over the time they took)
+        fps_frames = std::max(fps_count, 1);
+        fps_shown = (int)std::lround(fps_exact);
         fps_count = 0;
         new_shown = (g_set.show_fps || g_set.show_load) ? new_count : -1;
         new_count = 0;

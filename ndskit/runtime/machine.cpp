@@ -117,6 +117,7 @@ static void trail_interpreted(int cpu, const char* what, uint32_t key, uint32_t 
 }
 
 void (*g_exit_hook)();
+void (*g_session_hook)();
 
 // How the run ended, in the log's last line (`exit: KIND`): a log with none was cut short (INCOMPLETE_LOG).
 static const char* g_exit_kind = "GUEST_FATAL";
@@ -134,6 +135,7 @@ void nds_fatal(const char* fmt, ...) {
     va_list ap; va_start(ap, fmt); vlog(tag(), fmt, ap); va_end(ap);
     if (std::strcmp(g_exit_kind, "OUT_OF_MEMORY") != 0) report();   // (the report's tables need memory there is not)
     cart_save();                                // the player's save is not the fault's: keep it
+    if (g_session_hook) g_session_hook();
     nds_note("exit: %s", g_exit_kind);          // (the log's last line)
     std::fflush(stderr);
     if (g_exit_hook) g_exit_hook();
@@ -1002,6 +1004,7 @@ void nds_finish() {
     report();
     if (g_cfg.dump) dump();
     cart_save();
+    if (g_session_hook) g_session_hook();
     nds_note("exit: NORMAL_EXIT");              // (the log's last line)
     std::fflush(stderr);
     std::fflush(stdout);
