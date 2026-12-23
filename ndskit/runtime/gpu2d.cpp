@@ -690,6 +690,7 @@ void gpu2d_threads(int n) {
 void gpu2d_abandon() { g_abandoned = true; }
 
 uint64_t g_2d_wait_ns;
+uint64_t g_capture_ns;
 
 void gpu2d_sync() {
     if (g_abandoned) return;
@@ -787,6 +788,7 @@ void gpu2d_capture() {
             std::memset(p3, 0, sizeof p3);
         }
     }
+    auto t0 = std::chrono::steady_clock::now();
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             uint16_t a = 0, b = 0;
@@ -822,6 +824,7 @@ void gpu2d_capture() {
             dst[o] = (uint8_t)out;
             dst[o + 1] = (uint8_t)(out >> 8);
         }
+    g_capture_ns += (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
     ++g_vram_writes;
     io_set16(9, 0x04000066u, io_reg16(9, 0x04000066u) & 0x7FFF);
 }

@@ -183,6 +183,7 @@ void gpu2d_line(int y);                 // both engines draw line y (0-191)
 void gpu2d_mmem_line(int y);            // main memory display: the FIFO fills line y from here on
 void gpu2d_mmem_write(uint32_t v);      // DISP_MMEM_FIFO: two pixels
 void gpu2d_threads(int n);                              // the engines on n threads of their own (0-2; 0: on the caller's)
+extern uint64_t g_capture_ns;                          // a display capture's own work: its pixels made and written (the host reads and clears it)
 extern uint64_t g_2d_wait_ns;                           // how long gpu2d_sync has waited (the host reads and clears it)
 void gpu2d_sync();                                      // waits until every line started is drawn: before a write to what they read
 extern void (*g_thread_hook)(int n);                    // called by each of them as it starts (1, 2): the host's choice of core

@@ -195,6 +195,7 @@ u64 fps_since;
 u64 shown_wait;                                     // ... and for the screen to take a picture
 u64 emu_time, draw_time;                            // the game's frames, and drawing them (waits included)
 std::string load_text;                              // what the last second said of all this
+u64 read_conv;                                      // ... the 3D read back turned into the DS's colours (ticks)
 u64 read_wait;                                      // ... of it, for a 3D read back (a capture) (ticks)
 u64 gpu_wait;                                       // the time since fps_since spent waiting for the GPU (ticks)
 int res_cap = 6, slow_seconds;                      // the scale "Lower it when slow" came down to
@@ -618,14 +619,35 @@ void submit(Slot& S, bool wait, bool flush = false) {
 // reads the frame's 3D at its line 192, the picture known since the frame before's line 215: begun
 // then (read3d_start, in a slot of its own), the GPU has it done while the frame runs, where read
 // at once it would wait for all the GPU has before it (the last frame's picture, at 4x).
+// A 3D picture that is only its clear plane, which lets all through (alpha 0, no clear image, no fog on it): known
+// without the GPU, its pixels each the clear colour (as the renderer turns it into 6 bits) with alpha 0.
+bool plain_clear(const Render3dJob& J) {
+    return (!J.valid || J.polys.empty()) && !(J.clear_color >> 16 & 31) && !(J.disp3dcnt & 0x4000) &&
+           !((J.disp3dcnt & 0x80) && (J.clear_color & 0x8000));
+}
+uint32_t clear_px(const Render3dJob& J) {
+    // (as the clear of the picture makes it, (c * 2 + 1) / 63 in 8 bits, and read3d turns 8 bits back into 6)
+    auto u6 = [](uint32_t c5) {
+        uint32_t v8 = c5 ? (uint32_t)std::lround((c5 * 2 + 1) / 63.0 * 255.0) : 0;
+        return (v8 * 63 + 127) / 255;
+    };
+    uint32_t c = J.clear_color;
+    return u6(c & 31) | u6(c >> 5 & 31) << 6 | u6(c >> 10 & 31) << 12;
+}
+
 std::vector<uint32_t> kept;                         // the last answer, for as long as the picture is the same
 uint64_t kept_serial = ~0ull, read_serial = ~0ull;  // ... and the picture being read (~0: none)
 
 void read3d_start() {
     const uint64_t serial = gx_job().serial;
-    if (serial == read_serial || (serial == kept_serial && !kept.empty())) return;
+    if (serial == read_serial || (serial == kept_serial && !kept.empty()) || plain_clear(gx_job())) return;
     Slot& S = slots[kSlots];
-    if (S.busy) { dkFenceWait(&S.fence, -1); S.busy = false; }
+    if (S.busy) {
+        u64 t = armGetSystemTick();
+        dkFenceWait(&S.fence, -1);
+        read_wait += armGetSystemTick() - t;
+        S.busy = false;
+    }
     dkCmdBufClear(S.cmd);
     dkCmdBufAddMemory(S.cmd, b_data.mem, S.ubo + kUboBytes, kCmdBytes);
     int id = render_draw(S.cmd, S, gx_job(), t_one);
@@ -640,6 +662,7 @@ void read3d_start() {
 }
 
 void read3d(uint32_t* out) {
+    if (plain_clear(gx_job())) { std::fill(out, out + 256 * 192, clear_px(gx_job())); return; }   // (no GPU: read3d_start sent none)
     if (kept_serial == gx_job().serial && !kept.empty()) { std::memcpy(out, kept.data(), kept.size() * 4); return; }
     read3d_start();
     Slot& S = slots[kSlots];
@@ -650,6 +673,7 @@ void read3d(uint32_t* out) {
         S.busy = false;
     }
     read_serial = ~0ull;
+    u64 t0 = armGetSystemTick();
     const uint8_t* px = (const uint8_t*)b_read.cpu(read_off);
     auto u6 = [](uint8_t v) { return (uint32_t)((v * 63 + 127) / 255); };
     for (int y = 0; y < 192; ++y)
@@ -659,6 +683,7 @@ void read3d(uint32_t* out) {
         }
     kept.assign(out, out + 256 * 192);
     kept_serial = gx_job().serial;
+    read_conv += armGetSystemTick() - t0;
 }
 
 // ---- input ------------------------------------------------------------------------------------
@@ -885,15 +910,17 @@ void load_tell() {
         char fresh[32] = "";
         if (new_shown >= 0) std::snprintf(fresh, sizeof fresh, "%d new pictures, ", new_shown);
         nds_note("speed: %.1f FPS, %sthe longest frame %.1f ms (%d of the last 10 s below 58); a frame: game %.1f ms "
-                 "(2D waited for %.1f, a 3D read back for %.1f), drawing %.1f, GPU waited for %.1f; 3D %dx; CPU/GPU/memory %u/%u/%u MHz",
-                 fps_exact, fresh, (double)armTicksToNs(worst_shown) / 1e6, slow, game, two, ms(read_wait), draw, wait, t_win->scale,
+                 "(2D waited for %.1f; captures: the GPU waited for %.1f, its 3D converted %.1f, composed %.1f), drawing %.1f, "
+                 "GPU waited for %.1f; 3D %dx; CPU/GPU/memory %u/%u/%u MHz",
+                 fps_exact, fresh, (double)armTicksToNs(worst_shown) / 1e6, slow, game, two, ms(read_wait), ms(read_conv),
+                 (double)g_capture_ns / 1e6 / n, draw, wait, t_win->scale,
                  clk_cpu.rate() / 1000000, clk_gpu.rate() / 1000000, clk_mem.rate() / 1000000);
         std::string perf = nds_perf_report();
         if (!perf.empty()) nds_note("%s", perf.c_str());
         slow = 0;
     }
-    emu_time = draw_time = shown_wait = read_wait = 0;
-    g_2d_wait_ns = 0;
+    emu_time = draw_time = shown_wait = read_wait = read_conv = 0;
+    g_2d_wait_ns = g_capture_ns = 0;
 }
 
 // Records the copy of what changed on the canvas into the GPU's image.
@@ -1038,8 +1065,8 @@ bool run_menu(bool in_game) {
     menu_on = false;
     canvas.clear(0, 0, Canvas::W, Canvas::H);
     fps_draw();
-    gpu_wait = shown_wait = emu_time = draw_time = 0;
-    g_2d_wait_ns = 0;
+    gpu_wait = shown_wait = emu_time = draw_time = read_wait = read_conv = 0;
+    g_2d_wait_ns = g_capture_ns = 0;
     mask_keys = true;
     // (the menu's time is no frame's: the counts start again)
     fps_count = new_count = 0;
@@ -1200,7 +1227,9 @@ void display_read3d_soon() {
 
 bool display_read3d(uint32_t* out) {
     if (!dev) return false;
-    read3d(out);
+    // nothing drawn and a clear plane that lets all through (alpha 0, no clear image): a picture of nothing, with
+    // no wait for the GPU (it would wait for all the GPU has before it)
+    read3d(out);                        // (a picture of the clear plane alone: known with no wait, plain_clear)
     return true;
 }
 
