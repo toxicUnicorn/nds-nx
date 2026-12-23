@@ -740,8 +740,7 @@ In read_input() {
     }
     uint16_t kin = (uint16_t)(~keys & 0x3FF);
     uint16_t ext = (uint16_t)(0x7F & ~((keys >> 10) & 3) & ~(pen ? 0x40 : 0));
-    mmio_set_keys(kin, ext);
-    spi_set_pen(pen, dx, dy);
+    input_host(kin, ext, pen, dx, dy);               // (noted in input.txt: the session can be played again)
     return In::Play;
 }
 

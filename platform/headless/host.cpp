@@ -7,7 +7,8 @@
 // NDS_PERF=1 (where the host's time went, by part, a frame: one line at the end),
 // NDS_COVERAGE=FILE (the I/O registers, DMA modes and interrupts the game used, counted), NDS_PEEK=ADDR,... (the ARM9's words there at the end, as "peek ADDR VALUE"), NDS_INTERP=1 (no recompiled code: all of the game interpreted),
 // NDS_CHECK=1 (built with CHECKED: each function's first calls, recompiled, against the interpreter; exit code 3 if some differ;
-// those are kept in NDS_OUT as case-*.bin), NDS_REPLAY=FILE (no game: such a call alone, compared again).
+// those are kept in NDS_OUT as case-*.bin), NDS_REPLAY=FILE (no game: such a call alone, compared again),
+// NDS_INPUT_FILE=FILE (a session's input.txt from the console, played again).
 #include "rt.h"
 #include "display.h"
 #include "render3d.h"
@@ -96,6 +97,9 @@ int main(int argc, char** argv) {
     }
     if (std::getenv("NDS_OUT")) g_arm_cases = cfg.out;
 #endif
+    // NDS_INPUT_FILE: a session's input.txt from the console, played again (after each frame, as the console set it)
+    if (const char* f = std::getenv("NDS_INPUT_FILE"))
+        if (!input_replay(f)) { std::fprintf(stderr, "NDS_INPUT_FILE: %s is not a session's input\n", f); return 1; }
     if (const char* t = std::getenv("NDS_2D_THREADS")) gpu2d_threads(std::atoi(t));
     g_perf = on("NDS_PERF");
     std::string shots = std::string(",") + (std::getenv("NDS_SHOTS") ? std::getenv("NDS_SHOTS") : "") + ",";
@@ -109,6 +113,7 @@ int main(int argc, char** argv) {
     for (; n < frames; ++n) {
         g_2d_on = true;
         if (!nds_run_frame()) break;
+        input_replay_frame();
         sound_samples().clear();
         cart_autosave();
         if (shots.find("," + std::to_string(n) + ",") != std::string::npos) {

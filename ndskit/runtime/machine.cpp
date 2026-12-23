@@ -134,6 +134,7 @@ void nds_out_of_memory() {
 void nds_fatal(const char* fmt, ...) {
     va_list ap; va_start(ap, fmt); vlog(tag(), fmt, ap); va_end(ap);
     if (std::strcmp(g_exit_kind, "OUT_OF_MEMORY") != 0) report();   // (the report's tables need memory there is not)
+    else input_record_flush();                  // (its buffer is its own: no memory asked for)
     cart_save();                                // the player's save is not the fault's: keep it
     if (g_session_hook) g_session_hook();
     nds_note("exit: %s", g_exit_kind);          // (the log's last line)
@@ -745,6 +746,7 @@ static void report() {
     static bool once;
     if (once) return;
     once = true;
+    input_record_flush();                           // (this session's input, to play it again)
     std::fprintf(stderr, "  %llu VBlanks, %.3f s of DS time\n", (unsigned long long)g_vblanks,
                  nds_now() / 67027964.0);
     // what changed in the game's code before it (oldest first): an overlay's module, built code written over,

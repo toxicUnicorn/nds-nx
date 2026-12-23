@@ -242,6 +242,15 @@ const uint8_t* firmware_user_settings();                // 0x70 bytes, as the fi
 // ---- input from a script (input.cpp) ----------------------------------------------------
 void input_parse(const std::string& script);
 void input_vblank(uint64_t vblank);     // sets the buttons and the stylus held at this VBlank
+// A session's input, kept to be played again (a crash's run on the PC): the host sets what is held between frames
+// with input_host, which notes each change in DIR/input.txt ("VBLANK KEYS EXTKEYS PEN X Y", KEYS and EXTKEYS as
+// KEYINPUT and EXTKEYIN have them, in hex) once input_record(DIR) has started it; the one before is input.txt.prev.
+// input_replay(FILE) plays such a file: input_replay_frame after each frame sets what was held from then on.
+void input_host(uint16_t keys, uint16_t ext, bool pen, int x, int y);
+void input_record(const std::string& dir);
+void input_record_flush();
+bool input_replay(const std::string& file);
+void input_replay_frame();
 
 // ---- sound (sound.cpp) -----------------------------------------------------------------
 // The sound unit runs in virtual time: sound_sync mixes up to a time (each quantum, each register access).

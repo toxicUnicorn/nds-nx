@@ -10,6 +10,8 @@
 //   sdmc:/switch/nds-nx/<code>/save.sav       the cartridge's save (save2.sav ... save9.sav: the other slots)
 //   sdmc:/switch/nds-nx/<code>/settings.ini   the menu's settings (+ and - together)
 //   sdmc:/switch/nds-nx/<code>/log.txt        the run's notes (log.txt.prev: the run before)
+//   sdmc:/switch/nds-nx/<code>/input.txt      what was pressed, and session.sav the save as the run began: the run
+//                                             played again on the PC (tools/repro.py); .prev: the run before
 // What an earlier version kept in sdmc:/nds-nx/saves/<code>/ is copied over at the first start (and left there).
 #include "display.h"
 #include "menu.h"
@@ -188,6 +190,15 @@ int main(int argc, char** argv) {
     // the game on this core (0), the DS's two 2D engines on the other two a homebrew may use
     g_thread_hook = [](int n) { svcSetThreadCoreMask(CUR_THREAD_HANDLE, n, 1u << n); };
     gpu2d_threads(2);
+    {   // the save as this session starts (as booting left it: a .new taken back), and (input_record) what is pressed
+        // in it: a crash's run, played again on the PC (tools/repro.py); the session before's beside them as .prev
+        const std::string at = cfg.out + "/session.sav";
+        std::remove((at + ".prev").c_str());
+        std::rename(at.c_str(), (at + ".prev").c_str());
+        if (exists(cfg.save) && !copy_file(cfg.save, at))
+            nds_note("saves: %s cannot be copied: this session cannot be played again from its save", at.c_str());
+    }
+    input_record(cfg.out);
     for (;;) {
         g_2d_on = true;
         u64 t = armGetSystemTick();
