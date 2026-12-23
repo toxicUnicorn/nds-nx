@@ -1,22 +1,22 @@
-# NDS-NX · Передача роботи
+# NDS-NX · Handover
 
-Поточні картки й пріоритети містить канбан Claude. Тут зберігаємо контекст для відновлення роботи між сесіями.
+Claude's kanban board holds the current cards and priorities. This file keeps the context needed to resume work between sessions.
 
-- **Ролі.** Codex доручає й рецензує, Claude Code виконує всі зміни, тести, коміти та push. [Рішення D06](DECISIONS.md).
-- **OPS-01.** Codex передав Claude план, отримав рев’ю та доручив оновити канбан. [Результат перевірки](REVIEW.md).
-- **OPS-02.** [GNU/Linux L1–L6](ROADMAP.md) охоплює спільний Rust/Slint клієнт, інсталятор та приймання на чистих системах. Реалізація й номер релізу очікують визначення пріоритету.
-- **OPS-03.** [Рев’ю v1.0.0](REVIEW.md) дало кандидатів R1–R3 для 1.0.1, від спільноти надійшов R4. Усі чотири картки є на дошці поза показниками 1.0. Виправлення не розпочато.
-- **R4 · Ōkamiden.** Відтворення на ПК доручено Claude Code. Локальна копія — USA, код BOOE, ревізія 0, CRC архіву перевірено. Виліт ще не відтворено, причина невідома. Регіон і збірка автора звіту теж невідомі, тому результат локальної копії може відрізнятися. Наступний крок — дійти сценарієм вводу до малювання сонця.
-- **Switch v1.0.0.** Очікуємо ручний прогін власника. Після отримання логів зіставити build ID і сцену, відтворити збій на відповідній ревізії, сформувати задачу за спільним механізмом. Не приписувати попередні результати новій збірці.
-- **Lua.** [План 8–9](ROADMAP.md) є робочою версією для репозиторію. Перший можливий крок реалізації — 8.2. Код ще не змінювали.
+- **Roles.** Codex delegates and reviews, Claude Code makes all changes, tests, commits and pushes. [Decision D06](DECISIONS.md).
+- **OPS-01.** Codex gave Claude the plan, received a review and asked for the kanban board to be updated. [Result of the check](REVIEW.md).
+- **OPS-02.** [GNU/Linux L1–L6](ROADMAP.md) covers the shared Rust/Slint client, the installer and acceptance on clean systems. Implementation and the release number wait for a priority to be set.
+- **OPS-03.** The [v1.0.0 review](REVIEW.md) produced candidates R1–R3 for 1.0.1, and R4 came from the community. All four cards are on the board, outside the 1.0 figures. Fixes have not been started.
+- **R4 · Ōkamiden.** Reproduction on the PC is assigned to Claude Code. The reporter's game is BOOE revision 0, built with v0.6.0 (`69d6e68`), and the local copy is the same revision. The crash is reproduced on the PC with v1.0.0 AOT code and scripted input, with the reported signature from the [review](REVIEW.md). Its cause is unknown, and it is not confirmed on the Switch with v1.0.0. The next step is to open the brush at the same point with the interpreter and compare.
+- **Switch v1.0.0.** We are waiting for the owner's manual run. Once the logs arrive, match the build ID and the scene, reproduce the failure on the matching revision and define a task by the shared mechanism. Do not attribute earlier results to a new build.
+- **Lua.** [Plan 8–9](ROADMAP.md) is the working version for the repository. The first possible implementation step is 8.2. The code has not been changed yet.
 
-## Після випуску 1.0.1
+## After the 1.0.1 release
 
-Чек-лист починається лише тоді, коли реліз доступний на GitHub. Це не список дефектів і не обіцянка випуску.
+The checklist starts only when the release is available on GitHub. It is not a list of defects and not a promise of a release.
 
-- [ ] Перевірити сторінку релізу, файли й контрольну суму інсталятора.
-- [ ] Звірити опис релізу та [сторінку сумісності](COMPATIBILITY.md) з фактичними результатами.
-- [ ] Claude готує для власника чернетку оголошення англійською для GBAtemp. У ній мають бути посилання на реліз і його опис та на COMPATIBILITY.md, лише перевірені зміни та коротка інструкція, як повідомити про проблему через `nds-nx report` без сейвів і ROM.
-- [ ] Codex рецензує чернетку. Публікує її тільки власник.
+- [ ] Check the release page, the files and the installer's checksum.
+- [ ] Check the release notes and the [compatibility page](COMPATIBILITY.md) against the actual results.
+- [ ] Claude prepares a draft announcement in English for GBAtemp for the owner. It must have links to the release and its notes and to COMPATIBILITY.md, verified changes only, and short instructions for reporting a problem with `nds-nx report`, without saves or ROMs.
+- [ ] Codex reviews the draft. Only the owner posts it.
 
-Для наступної передачі вкажи ID картки, межі, очікуваний результат, докази перевірки та відкладені зміни дошки, якщо такі є.
+For the next handover, give the card's ID, the limits, the expected result, the evidence of the checks and any postponed board changes.

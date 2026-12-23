@@ -1,62 +1,64 @@
-# NDS-NX · Журнал рев’ю
+# NDS-NX · Review log
 
-## OPS-03 · Рев’ю релізу v1.0.0
+## OPS-03 · Review of the v1.0.0 release
 
-Перевірено тег `v1.0.0` (`e2509be`) і зміни від `v0.6.0` у 20 файлах. На момент рев’ю єдина наступна зміна `8ade6bd` стосувалася української документації. Основні напрями рев’ю — безпека даних, записи сеансів і точність діагностики. Результати нижче не засвідчують проходження комерційних ігор на Switch.
+The tag `v1.0.0` (`e2509be`) and the changes since `v0.6.0` in 20 files were checked. At the time of the review the only later change, `8ade6bd`, concerned the Ukrainian documentation. The main areas of the review were data safety, session recordings and the accuracy of diagnostics. The results below do not certify that commercial games can be played through on the Switch.
 
-### R1 · P1 · Очищення кешу може видалити готові NRO й сторонні файли
+### R1 · P1 · Cache cleanup can delete finished NROs and unrelated files
 
-`crates/nds-nx/src/main.rs:82–83` приймає незалежні шляхи `--out` і `--work`. У `crates/nds-build/src/build.rs:468–479` до обох додається ім’я гри. Якщо корені збігаються, у теці одночасно є результат, робочі файли й маркери кешу. Після перевищення 3 ГіБ `prune_work()` (рядки 690–749) може видалити таку теку цілком після наступної збірки. Стандартні шляхи розділені.
+`crates/nds-nx/src/main.rs:82–83` accepts independent paths for `--out` and `--work`. In `crates/nds-build/src/build.rs:468–479` the game's name is added to both. If the roots are the same, one folder holds the result, the work files and the cache markers together. Once 3 GiB is exceeded, `prune_work()` (lines 690–749) can delete such a folder whole after the next build. The default paths are separate.
 
-**Перевірка.** У тимчасовому каталозі запущено незмінені `tree_size` та `prune_work` із тега з малим тестовим бюджетом. Стара тека містила `build/`, `recomp/`, `.lock`, `.built`, `cartridge.txt`, тестовий `A.nro` та `keep.txt`. Після очищення зникли обидва останні файли. Claude незалежно підтвердив ризик під час читання коду.
+**Check.** The unmodified `tree_size` and `prune_work` from the tag were run in a temporary directory with a small test budget. The old folder held `build/`, `recomp/`, `.lock`, `.built`, `cartridge.txt`, a test `A.nro` and `keep.txt`. After the cleanup both of the last two files were gone. Claude confirmed the risk independently while reading the code.
 
-**Для 1.0.1.** До запису перевіряти збіг та вкладеність фактичних шляхів. Відмовлятися від очищення старих тек, які містять готові результати чи невідомі файли, навіть після зміни параметрів. Додати тести для однакових і вкладених шляхів, змішаного старого кешу та звичайного очищення. До виправлення тримати `--work` окремо від результатів і власних файлів.
+**For 1.0.1.** Before writing anything, check whether the actual paths are the same or nested. Refuse to clean old folders that contain finished results or unknown files, even after the parameters have changed. Add tests for identical and nested paths, a mixed old cache and an ordinary cleanup. Until this is fixed, keep `--work` apart from results and your own files.
 
-### R2 · P2 · Журнал та ввід можуть належати різним сеансам
+### R2 · P2 · The log and the input can belong to different sessions
 
-У `platform/switch/main_switch.cpp:166–201` ротація журналу передує стартовому екрану. Ротація `session.sav` та виклик `input_record()` відбуваються після запуску гри й аудіо. Якщо після сеансу A вийти зі стартового екрана B, `log.txt.prev` належить A, а `input.txt.prev` може бути ще старішим. Аналогічний ризик виникає при помилці запуску.
+In `platform/switch/main_switch.cpp:166–201` the log is rotated before the start screen. The rotation of `session.sav` and the call to `input_record()` happen after the game and the audio have started. If, after session A, the user leaves from the start screen of B, `log.txt.prev` belongs to A, while `input.txt.prev` may be older still. A similar risk arises when the start fails.
 
-**Перевірка.** Змодельовано порядок ротації на тестових файлах. Справжній `nds-nx report` запакував різні покоління записів без попередження. Сейви у ZIP не потрапили. Сценарій на консолі не перевірявся.
+**Check.** The order of rotation was modelled on test files. The real `nds-nx report` packed different generations of recordings without a warning. No saves got into the ZIP. The scenario was not checked on the console.
 
-**Для 1.0.1.** Ввести спільний ідентифікатор сеансу, узгодити момент ротації трьох файлів і явно позначати відсутній запис. Тести мають охопити запуск A, ранній вихід B, помилку завантаження та наступний успішний запуск. Зберегти можливість зіставити останній виліт із правильним вводом без додавання сейвів до звіту.
+**For 1.0.1.** Introduce a shared session identifier, align the moment at which the three files are rotated and mark a missing recording explicitly. The tests must cover a run of A, an early exit from B, a loading error and the next successful run. Keep it possible to match the last crash with the right input without adding saves to the report.
 
-### R3 · P2 · Збіг класу завершення може приховати різні збої
+### R3 · P2 · A match in the kind of ending can hide different failures
 
-`tools/repro.py:55–108` виводить ID збірки, але не зіставляє наданий ROM із відбитком у журналі. Для позитивного результату досить однакового типу вильоту та відстані до трьох кадрів. Така евристика відповідає опису утиліти, але її недостатньо для закриття дефекту.
+`tools/repro.py:55–108` prints the build ID but does not compare the supplied ROM with the fingerprint in the log. The same kind of crash within three frames is enough for a positive result. This heuristic matches the tool's description, but it is not enough to close a defect.
 
-**Перевірка.** У тесті з підміненою компіляцією й запуском справжня функція `main()` отримала два різних повідомлення `GUEST_FATAL` на ARM9 і ARM7 у кадрах 80 та 81. Вона надрукувала `the same end: yes` і повернула 0. Це перевірка класифікації, без запуску гри.
+**Check.** In a test with compilation and running stubbed out, the real `main()` function received two different `GUEST_FATAL` messages, on ARM9 and ARM7, at frames 80 and 81. It printed `the same end: yes` and returned 0. This is a check of the classification, with no game run.
 
-**Для 1.0.1.** Перевіряти доступний відбиток ROM, ревізію й дані збірки. Розрізняти можливий збіг, підтверджений збіг за CPU, адресою та причиною і нестачу даних. Додати негативні тести для різних помилок на сусідніх кадрах, іншого ROM та неповного журналу.
+**For 1.0.1.** Check the available ROM fingerprint, the revision and the build data. Tell apart a possible match, a match confirmed by CPU, address and reason, and insufficient data. Add negative tests for different errors on neighbouring frames, another ROM and an incomplete log.
 
-### R4 · P1 · Ōkamiden, виліт у вступі
+### R4 · P1 · Ōkamiden, crash in the intro
 
-Звіт спільноти. Гра вилітає під час малювання сонця, автор використав чистий ROM без AP-патча. Його збірка, регіон і ревізія невідомі, журналу та запису вводу немає.
+A community report. The game crashes while the sun is being drawn. The reporter used a clean ROM without an AP patch: USA, code BOOE, revision 0. Their build is v0.6.0 (`69d6e68`). There is no input recording: v0.6.0 does not make one.
 
-**Перевірка.** Для відтворення є локальна копія USA, код BOOE, ревізія 0. CRC її архіву перевірено. Виліт ще не відтворено, тому висновків про причину немає.
+**Reported signature.** ARM9 loads overlay 10. An indirect jump to `020D2A88` is then interpreted. The run ends with `GUEST_FATAL`: ARM9 returned to `020381A8`, expected `020F2A73`. This describes the failure, not its cause.
 
-**Для 1.0.1.** Спочатку відтворити збій, потім діагностувати. Перехід до наступної сцени підтвердити на Switch.
+**Check.** A local copy of the same code and revision is available for reproduction. Its archive's CRC has been verified. The crash is reproduced on the PC with v1.0.0: the headless host, AOT code without a profile, scripted input from a new game. After the prompt to draw a circle, opening the brush with L or R loads overlay 10. The run ends 32 frames later with the reported jump and the same two return addresses, before the scripted stroke begins. Three input variants ended identically. An interpreter run with an earlier input script did not open the brush, so the interpreter has not been compared at this point. There are no conclusions about the cause, and v1.0.0 has not been checked on the Switch.
 
-### Канбан OPS-03
+**For 1.0.1.** Compare AOT with the interpreter at the reproduced point, then find the cause. Confirm the transition to the next scene on the Switch.
 
-Claude додав на приватну дошку окремий розділ із відкритими картками R1 (P1), R2 (P2), R3 (P2) і R4 (P1) та перечитав його. Показники 1.0, 12 карток Lua і 6 карток GNU/Linux не змінилися. Випуск 1.0.1 на дошці позначено як пропозицію.
+### OPS-03 kanban
 
-### Перевірки релізної копії
+Claude added a separate section to the private board with the open cards R1 (P1), R2 (P2), R3 (P2) and R4 (P1) and read it back. The 1.0 figures, the 12 Lua cards and the 6 GNU/Linux cards did not change. The board marks the 1.0.1 release as a proposal.
 
-В окремій копії `git archive v1.0.0` у WSL успішно зібрано Linux CLI та Windows EXE через `bash core/build.sh` із локальним MinGW. Команда `python3 tests/check.py --full` завершилась успішно. Пройшли 12 із 12 груп, зокрема 22 синтетичні ROM, тести інструкцій, змінюваного коду, фазинг з оптимізаціями та без них і тести Rust. Перевірка списку 35 ігор звіряє документацію. Ігри в цьому тесті не запускаються. Вікно Windows, інсталятор і консоль не перевірялися.
+### Checks of the release copy
 
-## OPS-01 · Координація та план Lua
+In a separate copy made with `git archive v1.0.0`, the Linux CLI and the Windows EXE were built successfully in WSL with `bash core/build.sh` and a local MinGW. The command `python3 tests/check.py --full` finished successfully. All 12 of 12 groups passed, including 22 synthetic ROMs, the instruction tests, the self-modifying code tests, fuzzing with and without optimisations and the Rust tests. The check of the list of 35 games compares the documentation. Games are not run in this test. The Windows window, the installer and the console were not checked.
 
-Claude Code переглянув план, Codex звірив пропозиції з кодом на `8ade6bd`. Виправлення стосуються лише документації.
+## OPS-01 · Coordination and the Lua plan
 
-| Зауваження | Перевірка й рішення |
+Claude Code reviewed the plan, and Codex checked the proposals against the code at `8ade6bd`. The corrections concern documentation only.
+
+| Finding | Check and decision |
 |---|---|
-| Прямий запис кнопок оминав би журнал вводу | `platform/switch/display_dk.cpp:743` викликає `input_host()` з `ndskit/runtime/input.cpp:113`. У 8.2 збережено цей шлях. |
-| Старий запис не містить осей | `input_replay()` перевіряє заголовок і шість полів. У 8.2 фізичні дані тестів зберігаються окремо. |
-| Не визначено власника лічильників жесту | У 8.5 описано стан хоста й умови скидання. Змінні стороннього скрипта незалежні. |
-| Статус v1.0 потребував уточнення | `git rev-parse --short v1.0.0^{}` повернув `e2509be`. Прогін на консолі очікується. |
+| Writing the buttons directly would bypass the input log | `platform/switch/display_dk.cpp:743` calls `input_host()` from `ndskit/runtime/input.cpp:113`. 8.2 keeps this path. |
+| The old recording does not contain the axes | `input_replay()` checks the header and six fields. In 8.2 the physical test data is stored separately. |
+| No owner was defined for the gesture counters | 8.5 describes the host's state and the reset conditions. A third-party script's variables are independent. |
+| The v1.0 status needed clarifying | `git rev-parse --short v1.0.0^{}` returned `e2509be`. The console run is pending. |
 
-**Повторна перевірка OPS-01.** Claude підтвердив закриття чотирьох зауважень і перечитав версію канбану. Додано 12 карток етапів 8–9. Показники 1.0 на момент перевірки збережено (17 виконано, 9 очікують, 1 відкладено, 63%). Codex перевірив локальні посилання, блоки коду та 12 підрозділів плану.
+**OPS-01 recheck.** Claude confirmed that the four findings were closed and read back the kanban version. 12 cards for stages 8–9 were added. The 1.0 figures were unchanged at the time of the check (17 done, 9 waiting, 1 postponed, 63%). Codex checked the local links, the code blocks and the plan's 12 subsections.
 
 ## OPS-02 · GNU/Linux
 
-Claude оновив приватну дошку й перечитав її. Є 6 карток GNU/Linux та 12 карток Lua поза показниками 1.0. Codex звірив із кодом зауваження щодо зупинки процесів, буфера обміну, тимчасових тек, версії інструментів, ресурсів і USB. Ці перевірки внесено в L2–L5. Збірку на Linux у межах планування не запускали.
+Claude updated the private board and read it back. It has 6 GNU/Linux cards and 12 Lua cards outside the 1.0 figures. Codex checked against the code the findings on stopping processes, the clipboard, temporary folders, tool versions, resources and USB. These checks were added to L2–L5. No Linux build was run as part of the planning.

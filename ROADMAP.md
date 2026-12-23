@@ -1,174 +1,174 @@
-# NDS-NX · Клієнт GNU/Linux та Lua після v1.0
+# NDS-NX · GNU/Linux client and Lua after v1.0
 
-## Технічний план до карток канбану
+## Technical plan behind the kanban cards
 
-**Статус.** Є тег v1.0.0 (`e2509be`). Повторне тестування на Switch очікується. Аналіз прикладу в 8.1 завершено. Реалізацію Lua ще не розпочато. Етапи 8 і 9 не входять у відсоток готовності v1.0. Версії v1.1 і v1.2 орієнтовні.
+**Status.** The tag v1.0.0 exists (`e2509be`). Retesting on the Switch is pending. The analysis of the example in 8.1 is finished. The Lua implementation has not been started. Stages 8 and 9 are not part of the v1.0 completion percentage. Versions v1.1 and v1.2 are tentative.
 
-**Повторне тестування ігор.** Наступний повний ручний прогін на Switch заплановано на v1.0. До цього використовувати автотести й записи вводу. За потреби відтворювати лише конкретну регресію. Зберегти попередні звіти з номерами їхніх збірок.
+**Retesting games.** The next full manual run on the Switch is planned for v1.0. Until then, use automated tests and input recordings. If needed, reproduce only a specific regression. Keep the earlier reports with the numbers of their builds.
 
-На v1.0 зафіксувати базові результати без скриптів. Для кожної гри записати збірку, ревізію ROM, режим консолі, частоти, роздільну здатність, сцену й результат. Окремо перевірити перехід на наступну трасу в Mario Kart, завершення прологу в Castlevania та плавність Animal Crossing за показника 60 FPS. Для приймання Lua у v1.1 обмежити ручний прогін сценаріями керування та пов’язаними регресіями.
+On v1.0, record baseline results without scripts. For each game, note the build, the ROM revision, the console mode, the clocks, the resolution, the scene and the result. Check separately the transition to the next track in Mario Kart, the completion of the prologue in Castlevania and the smoothness of Animal Crossing at a reading of 60 FPS. For Lua acceptance in v1.1, limit the manual run to control scenarios and related regressions.
 
-## v1.0.1 · Кандидати до виправлення
+## v1.0.1 · Candidates for fixing
 
-| ID | Пріоритет | Завдання | Критерій приймання |
+| ID | Priority | Task | Acceptance criterion |
 |---|---|---|---|
-| R1 | P1 | Захист готових файлів при очищенні кешу | Перетин шляхів і змішані теки не призводять до втрати даних. |
-| R4 | P1 | Ōkamiden, виліт під час малювання сонця у вступі | Відтворити, встановити причину, перевірити перехід до наступної сцени на Switch. |
-| R2 | P2 | Узгоджена ротація журналу, вводу та початкового сейва | Після раннього виходу файли різних сеансів не змішуються. |
-| R3 | P2 | Точність висновку про повторення вильоту | Два різні вильоти одного типу на сусідніх кадрах не вважаються підтвердженим повтором. |
+| R1 | P1 | Protect finished files during cache cleanup | Overlapping paths and mixed folders do not lead to data loss. |
+| R4 | P1 | Ōkamiden, crash while the sun is drawn in the intro | Reproduce, find the cause, check the transition to the next scene on the Switch. |
+| R2 | P2 | Consistent rotation of the log, the input and the starting save | After an early exit, files of different sessions are not mixed. |
+| R3 | P2 | Accuracy of the verdict that a crash was repeated | Two different crashes of the same kind on neighbouring frames are not taken for a confirmed repeat. |
 
-У [рев’ю релізу](REVIEW.md) наведено докази для R1–R3. R4 надійшов від спільноти. За повідомленням, використано чистий ROM без AP-патча. Версія збірки, регіон і ревізія в автора невідомі. Для локальної перевірки є копія USA, код BOOE, ревізія 0, CRC архіву перевірено. На ній виліт ще не відтворено. Від автора потрібні журнал та ввід саме з сеансу, що завершився вильотом. Зіставити build ID, відтворити жест стилуса на ПК, порівняти AOT та інтерпретатор і локалізувати першу розбіжність. Якщо обидва шляхи падають однаково, перевірити спільний рантайм. Після локалізації додати мінімальний тест спільного механізму й повторити сцену на консолі.
+The [release review](REVIEW.md) gives the evidence for R1–R3. R4 came from the community. According to the report, a clean ROM without an AP patch was used. The reporter's game is USA, code BOOE, revision 0, and the build is v0.6.0 (`69d6e68`). The crash is reproduced on the PC with v1.0.0 and a local copy of the same revision, with the signature given in the review. It happens when the brush is opened, before the stroke. It is not confirmed on the Switch with v1.0.0. Next, compare AOT with the interpreter and locate the first divergence. If both paths fail in the same way, check the shared runtime. Once located, add a minimal test of the shared mechanism and repeat the scene on the console.
 
-## GNU/Linux · Графічний клієнт і встановлення
+## GNU/Linux · Graphical client and installation
 
-**Заплановано після v1.0.** Дата й номер релізу відкриті. Пропозиція для першої збірки — x86_64, переносний архів і встановлення для поточного користувача. Робота незалежна від Lua. Критерій готовності — на чистій системі користувач із графічного меню відкриває клієнт, вибирає власний дамп, отримує NRO і копіює його на SD або передає через FTP.
+**Planned after v1.0.** The date and the release number are open. The proposal for the first build is x86_64, a portable archive and installation for the current user. The work is independent of Lua. It is ready when, on a clean system, a user opens the client from the graphical menu, chooses their own dump, gets an NRO and copies it to the SD card or sends it over FTP.
 
-### L1 · Аудит спільного клієнта
+### L1 · Audit of the shared client
 
-Зберегти один інтерфейс Rust/Slint у `crates/nds-nx` і бібліотеку `nds-build`. У README ще згадується PySide6. Перевірити фактичну збірку в Linux командами `cargo build --locked --release -p nds-nx --no-default-features` та `cargo build --locked --release -p nds-nx --features gui`. Зберегти окремі результати для CLI й GUI. Задокументувати бібліотеки для запуску, системні утиліти для конвертації та залежності для розробки окремо.
+Keep one Rust/Slint interface in `crates/nds-nx` and the `nds-build` library. The README still mentions PySide6. Check the actual build on Linux with the commands `cargo build --locked --release -p nds-nx --no-default-features` and `cargo build --locked --release -p nds-nx --features gui`. Keep separate results for the CLI and the GUI. Document the libraries needed to run, the system utilities needed for conversion and the development dependencies separately.
 
-### L2 · Вікно та робота з процесами
+### L2 · The window and process handling
 
-Перевірити Wayland і X11, вибір файлів, перетягування, масштабування, українські шрифти, шляхи з пробілами й кирилицею та відкриття результату через `xdg-open`. Врахувати відсутність `~/Documents` і зберегти наявні дані `~/.nds-nx`. Перевірити `kill_tree()` у `gui.rs`. Після скасування не повинні лишатися процеси Ninja, компілятора чи завантажувача. Повторна збірка має запускатися без ручного очищення.
+Check Wayland and X11, file selection, drag and drop, scaling, Ukrainian fonts, paths with spaces and Cyrillic letters, and opening the result with `xdg-open`. Allow for a missing `~/Documents` and keep the existing data in `~/.nds-nx`. Check `kill_tree()` in `gui.rs`. After a cancellation, no Ninja, compiler or downloader processes may be left. A repeat build must start without manual cleanup.
 
-Для Linux перевірити завершення всієї групи дочірніх процесів. Зараз `kill_tree()` викликає лише `Child::kill()` поза Windows. Реалізувати копіювання журналу в буфер і протестувати його в обох графічних сесіях. Зараз `copy_text()` поза Windows повертає `false`.
+For Linux, check that the whole group of child processes is stopped. At present `kill_tree()` only calls `Child::kill()` outside Windows. Implement copying the log to the clipboard and test it in both kinds of graphical session. At present `copy_text()` returns `false` outside Windows.
 
-### L3 · Збірка NRO поза репозиторієм
+### L3 · Building an NRO outside the repository
 
-Скласти перелік ресурсів із реального процесу збірки й зібрати їх поряд із клієнтом. Функція `root()` у `crates/nds-build/src/build.rs` шукає `ndskit/runtime/arm.h`. Перевірити запуск із меню з довільною робочою текою без `NDS_NX_ROOT`. Протестувати власний devkitPro та завантаження через наявну функцію `linux()` у `toolchain.rs`. Перевірити відсутні залежності, обрив завантаження, відновлення й повторну збірку офлайн після підготовки інструментів. Зіставити результат GUI і CLI на однаковому тестовому образі.
+List the resources from the real build process and package them next to the client. The function `root()` in `crates/nds-build/src/build.rs` looks for `ndskit/runtime/arm.h`. Check a start from the menu with an arbitrary working directory and no `NDS_NX_ROOT`. Test the user's own devkitPro and the download through the existing `linux()` function in `toolchain.rs`. Check missing dependencies, an interrupted download, recovery and a repeat offline build once the tools are ready. Compare the results of the GUI and the CLI on the same test image.
 
-Після примусової зупинки перевірити очищення саме каталогу цієї операції. У Linux тимчасова тека `devkitpro-part-<pid>-…` створюється в батьківському каталозі, а наявне очищення шукає `part-<pid>-…`. Не зачіпати сусідні збірки. Для повторюваної інсталяції зафіксувати перевірений digest образу devkitPro замість залежності від рухомого тегу `latest`. Виводити версію компілятора в діагностиці.
+After a forced stop, check that exactly this operation's directory is cleaned up. On Linux the temporary folder `devkitpro-part-<pid>-…` is created in the parent directory, while the existing cleanup looks for `part-<pid>-…`. Do not touch neighbouring builds. For a repeatable installation, pin a verified digest of the devkitPro image instead of depending on the moving `latest` tag. Show the compiler version in the diagnostics.
 
-### L4 · Передача на Switch
+### L4 · Transfer to the Switch
 
-Перший обсяг — змонтована SD-карта та FTP. Перевірити права запису, відсутність місця, від’єднання пристрою, скасування й повтор передачі. Не запускати `powershell.exe` із Linux. Вимкнути Windows USB/MTP у вікні й обробити збережений вибір USB та прапорець CLI з поясненням доступних способів. Нативний MTP оцінити окремо.
+The first scope is a mounted SD card and FTP. Check write permissions, a lack of space, a device being disconnected, cancellation and repeating the transfer. Do not run `powershell.exe` from Linux. Disable Windows USB/MTP in the window, and handle a saved choice of USB and the CLI flag with an explanation of the ways available. Evaluate native MTP separately.
 
-### L5 · Пакет та інсталятор без прав адміністратора
+### L5 · Package and installer without administrator rights
 
-Підготувати версіонований `.tar.gz` із контрольним значенням SHA-256, ліцензіями, ресурсами й інструкцією. Додати опційне встановлення в домашню теку з ярликом `.desktop`, іконкою і командою CLI. Запропонувати оновлення з відкатом та видалення лише встановлених компонентів. Зберігати налаштування, ігри, інструменти й результати збірок. Перевірити запуск без встановлення, оновлення з попереднього пакета та видалення.
+Prepare a versioned `.tar.gz` with a SHA-256 checksum, the licences, the resources and instructions. Add an optional installation into the home folder with a `.desktop` shortcut, an icon and a CLI command. Offer updating with rollback, and removal of the installed components only. Keep settings, games, tools and build results. Check running without installation, updating from the previous package and removal.
 
-### L6 · Приймання й документація
+### L6 · Acceptance and documentation
 
-Перевірити пакет на чистих Ubuntu та Fedora без дерева проєкту. Записати версії систем, тип сесії, результати L1–L5 та обмеження. У CI збирати CLI й GUI, виконати короткий тест запуску та конвертацію синтетичного образу без комерційних ROM. На Windows перевірити, що спільні зміни зберегли USB і штатну збірку. В README українською й англійською розділити встановлення клієнта і збірку з вихідного коду. Повторний прогін бібліотеки ігор для перевірки інсталятора не потрібний.
+Check the package on clean Ubuntu and Fedora without the project tree. Record the system versions, the session type, the results of L1–L5 and the limitations. In CI, build the CLI and the GUI and run a short start test and a conversion of a synthetic image, without commercial ROMs. On Windows, check that the shared changes have kept USB and the regular build working. In the README, in Ukrainian and in English, separate installing the client from building from source. A repeat run of the game library is not needed to check the installer.
 
-## Lua та аналогове керування
+## Lua and analog control
 
-**Мета.** Гравець додає локальний скрипт керування до сумісного NRO без повторної конвертації ROM. Розробники підтримують один API для всіх ігор. Перший сценарій — плавний рух лівим стіком у Super Mario 64 DS і перевірка на окремому ROM-хаку.
+**Goal.** A player adds a local control script to a compatible NRO without converting the ROM again. The developers maintain one API for all games. The first scenario is smooth movement with the left stick in Super Mario 64 DS, plus a check on a separate ROM hack.
 
-### v1.1 · Етап 8 · Lua та аналогове керування
+### v1.1 · Stage 8 · Lua and analog control
 
-- ✅ **8.1 Аналіз прикладу спільноти.** Розібрано `Super Mario 64 DS.lua` для DraStic. Скрипт використовує кнопки, осі й стилус без доступу до RAM. Перевірку на Switch заплановано в 8.8.
-- ○ **8.2 Єдина обробка вводу.** Зберегти значення обох стіків до переведення в D-pad. Розділити системні дії Switch, фізичний ввід і результуючі кнопки та дотик DS. Використати спільний шлях на Switch і в тестах ПК.
-- ○ **8.3 Нативний аналоговий профіль.** Додати універсальне перетворення стіка на жест стилуса з налаштуваннями центра, радіуса, мертвої зони й відпускання. Перевірити рух у грі до інтеграції Lua.
-- ○ **8.4 Обмежений Lua-рантайм.** Один локальний текстовий скрипт на гру, один виклик на кадр DS, обмеження пам’яті й роботи. При помилці поточний кадр отримує штатне керування. Скрипти вимкнено за замовчуванням.
-- ○ **8.5 API вводу v1.** Читання кнопок і стіків, формування кнопок DS та одного дотику. Системне меню завжди доступне. Прямий доступ до пам’яті, файлів і мережі до першої версії не входить.
-- ○ **8.6 Адаптер DraStic.** Реалізувати підмножину API вводу для запуску наданого файлу без правок. Перевірити таймінги й відсутність подвійного вводу на ПК.
-- ○ **8.7 Керування скриптами на Switch.** Вибір, увімкнення, вимкнення, перезавантаження з меню та запуск без скриптів. Показувати версію API, відповідність ROM і причину вимкнення.
-- ○ **8.8 Перевірка та випуск.** Тести на ПК, у портативному режимі й у доці. Порівняти штатне керування, нативний профіль та Lua. Опублікувати документацію UK/EN, приклади й перелік перевірених ревізій.
+- ✅ **8.1 Analysis of a community example.** `Super Mario 64 DS.lua` for DraStic has been examined. The script uses buttons, axes and the stylus without access to RAM. The check on the Switch is planned in 8.8.
+- ○ **8.2 Unified input handling.** Keep the values of both sticks before they are turned into the D-pad. Separate the Switch's system actions, the physical input and the resulting DS buttons and touch. Use a shared path on the Switch and in the PC tests.
+- ○ **8.3 Native analog profile.** Add a universal conversion of the stick into a stylus gesture, with settings for the centre, the radius, the dead zone and the release. Check movement in the game before integrating Lua.
+- ○ **8.4 Restricted Lua runtime.** One local text script per game, one call per DS frame, limits on memory and work. On an error the current frame gets the regular controls. Scripts are off by default.
+- ○ **8.5 Input API v1.** Reading buttons and sticks, producing DS buttons and one touch. The system menu is always available. Direct access to memory, files and the network is not part of the first version.
+- ○ **8.6 DraStic adapter.** Implement the subset of the input API needed to run the supplied file unmodified. Check the timings and the absence of double input on the PC.
+- ○ **8.7 Script management on the Switch.** Choosing, enabling, disabling and reloading from the menu, and starting without scripts. Show the API version, whether the ROM matches and the reason for disabling.
+- ○ **8.8 Testing and release.** Tests on the PC, in handheld mode and in the dock. Compare the regular controls, the native profile and Lua. Publish UK/EN documentation, examples and a list of the revisions checked.
 
-### v1.2 · Етап 9 · Скрипти спільноти
+### v1.2 · Stage 9 · Community scripts
 
-- ○ **9.1 Формат пакета.** Маніфест, автор, ліцензія, API, версія, відповідні ревізії ROM, інструкція й контрольні записи вводу.
-- ○ **9.2 Сумісність зі сторонніми скриптами.** Описати підтримані функції фактичних скриптів. Додати адаптери лише для перевірених операцій. Окремо ухвалити рішення про доступ до гостьової пам’яті.
-- ○ **9.3 Каталог та імпорт.** Перевірюваний каталог на GitHub, локальний імпорт через Rust GUI та CLI, перевірка сумісності перед передачею на SD. Оновлення з явним підтвердженням і відкатом.
-- ○ **9.4 Перевірка внесків.** Автоматичні тести маніфесту, лімітів і записаних дій. Окремі статуси сумісності гри й скрипта. Приклади внеску, звіту про помилку та відкликання проблемної версії.
+- ○ **9.1 Package format.** Manifest, author, licence, API, version, matching ROM revisions, instructions and reference input recordings.
+- ○ **9.2 Compatibility with third-party scripts.** Describe the supported functions of actual scripts. Add adapters only for verified operations. Decide on access to guest memory separately.
+- ○ **9.3 Catalogue and import.** A reviewed catalogue on GitHub, local import through the Rust GUI and CLI, a compatibility check before the transfer to the SD card. Updates with explicit confirmation and rollback.
+- ○ **9.4 Checking contributions.** Automated tests of the manifest, the limits and the recorded actions. Separate compatibility statuses for the game and the script. Examples of a contribution, a bug report and the withdrawal of a problematic version.
 
 ---
 
-## Технічний план реалізації
+## Technical implementation plan
 
-### 8.1 · Аналіз Super Mario 64 DS.lua — завершено
+### 8.1 · Analysis of Super Mario 64 DS.lua — finished
 
-Архів `Super Mario 64 DS.zip` містить один файл розміром 1964 байти. Статичний аналіз підтвердив, що скрипт не читає RAM, не змінює код гри й не потребує хуків ARM. Усі потрібні операції можна реалізувати на рівні вводу. Ревізія ROM, режим керування в грі та сумісність на Switch ще не перевірені.
+The archive `Super Mario 64 DS.zip` contains one file of 1964 bytes. Static analysis confirmed that the script does not read RAM, does not change the game's code and does not need ARM hooks. All the operations it needs can be implemented at the input level. The ROM revision, the control mode in the game and compatibility on the Switch have not been checked yet.
 
-| Дія | Поведінка оригінального скрипта |
+| Action | Behaviour of the original script |
 |---|---|
-| Увімкнення | Початково вимкнений. Після одночасного натискання L і R режим перемикається, коли відпущені обидві кнопки. |
-| Кнопки | В активному режимі замінює Y на A навіть під час ручного дотику. |
-| Мертва зона | Рух починається, якщо модуль хоча б однієї осі строго більший за 0,1. Зона квадратна. |
-| Початок руху | Перші 10 послідовних викликів із відхиленням утримують стилус у центрі (128, 96). З 11-го координати залежать від стіка. |
-| Напрямок і сила | Вектор множиться на 35, довжина обмежується 35 пікселями. Обидва зміщення округлюються вниз до додавання центра. |
-| Повернення в центр | Стилус утримується в центрі ще 5 викликів, на 6-му дотик зникає. Лічильник початку руху скидається. |
-| Ручний дотик | За встановленого біта TOUCH скрипт пропускає обробку осей і залишає лічильники без змін. |
+| Enabling | Initially off. After L and R are pressed together, the mode switches once both buttons are released. |
+| Buttons | In the active mode it replaces Y with A, even during a manual touch. |
+| Dead zone | Movement starts if the magnitude of at least one axis is strictly greater than 0.1. The zone is square. |
+| Start of movement | The first 10 consecutive calls with a deflection hold the stylus at the centre (128, 96). From the 11th on, the coordinates depend on the stick. |
+| Direction and strength | The vector is multiplied by 35 and its length is limited to 35 pixels. Both offsets are rounded down before the centre is added. |
+| Return to the centre | The stylus is held at the centre for 5 more calls, and on the 6th the touch disappears. The start-of-movement counter is reset. |
+| Manual touch | While the TOUCH bit is set, the script skips the handling of the axes and leaves the counters unchanged. |
 
-**Крайовий випадок.** Лічильник `release` починається з нуля. Якщо ввімкнути режим із нейтральним стіком, скрипт створить до п’яти центральних дотиків. Перемикання L + R саме по собі не скидає лічильників.
+**Edge case.** The `release` counter starts from zero. If the mode is enabled with the stick in neutral, the script produces up to five touches at the centre. Switching with L + R does not by itself reset the counters.
 
-**Маршрут для 8.8.** Записати режим керування в грі, регіон і ревізію ROM. Перевірити повільну ходу, біг, повне коло, діагоналі, зупинку, вхід у меню й повернення. Для доступного хака окремо зазначити версію патча, відбиток образу та результат. За відсутності хака залишити його статус неперевіреним.
+**Route for 8.8.** Record the control mode in the game, the region and the ROM revision. Check slow walking, running, a full circle, diagonals, stopping, entering the menu and returning. For an available hack, note the patch version, the image's fingerprint and the result separately. If there is no hack, leave its status as unchecked.
 
-### 8.2 · Розділити фізичний ввід і стан Nintendo DS
+### 8.2 · Separate the physical input from the Nintendo DS state
 
-Орієнтири за локальним кодом на коміті `8ade6bd`. Перед реалізацією звірити з поточною збіркою.
+The references are to the local code at commit `8ade6bd`. Check them against the current build before implementing.
 
-| Де | Чинна поведінка | Запропонована зміна |
+| Where | Current behaviour | Proposed change |
 |---|---|---|
-| `platform/switch/display_dk.cpp` · `read_input()` | Напрямки лівого стіка об’єднуються з D-pad. Правий стік веде курсор, ZR імітує дотик. | Зняти обидві осі кожного стіка й окремий стан фізичного D-pad. Координати пальця перевести в систему нижнього екрана. |
-| `platform/switch/main_switch.cpp` · цикл гри | Викликає `nds_run_frame()`, далі звук, автозбереження і `display_frame()`. | Використовувати останній повний знімок вводу. Перевірити перший кадр і затримку до та після зміни. |
-| `ndskit/runtime/input.cpp` · `input_vblank()` | Сценарії тестів задають кнопки й стилус за VBlank. | Відокремити готовий ввід DS для чинних тестів від запису фізичного вводу для перевірки профілів. |
-| `ndskit/runtime/machine.cpp` · `nds_count_vblank()` | Позначає кадр DS і викликає обробку сценарію. | Визначити єдину точку застосування результату. Не запускати Lua повторно через малювання чи в обох CPU. |
-| `crates/nds-build/src/build.rs` та збірка headless | Компілюють рантайм для різних платформ. | Підключити однакову версію Lua та спільний модуль вводу. Зберегти тестову конфігурацію без Lua. |
+| `platform/switch/display_dk.cpp` · `read_input()` | The left stick's directions are merged with the D-pad. The right stick moves the cursor, ZR imitates a touch. | Read both axes of each stick and a separate state of the physical D-pad. Convert the finger's coordinates into the lower screen's system. |
+| `platform/switch/main_switch.cpp` · game loop | Calls `nds_run_frame()`, then the sound, the autosave and `display_frame()`. | Use the last complete input snapshot. Check the first frame and the latency before and after the change. |
+| `ndskit/runtime/input.cpp` · `input_vblank()` | Test scenarios set the buttons and the stylus by VBlank. | Separate ready DS input for the existing tests from a recording of physical input for checking profiles. |
+| `ndskit/runtime/machine.cpp` · `nds_count_vblank()` | Marks a DS frame and calls the handling of the scenario. | Define a single point at which the result is applied. Do not run Lua again because of drawing or on both CPUs. |
+| `crates/nds-build/src/build.rs` and the headless build | Compile the runtime for different platforms. | Include the same Lua version and a shared input module. Keep a test configuration without Lua. |
 
-Запропонований потік даних
+Proposed data flow
 
 ~~~text
-Joy-Con / Pro Controller / сенсор / запис із ПК
-    → системні дії Switch та пауза
-    → знімок фізичного вводу
-    → штатна розкладка DS
-    → один вибраний режим (стандартний, нативний профіль або Lua)
-    → перевірка результату та пріоритет реального дотику
-    → input_host (застосування вводу DS і запис змін у input.txt)
+Joy-Con / Pro Controller / touch screen / recording from the PC
+    → Switch system actions and pause
+    → snapshot of the physical input
+    → regular DS layout
+    → one selected mode (standard, native profile or Lua)
+    → check of the result and priority of a real touch
+    → input_host (applies the DS input and records changes in input.txt)
 ~~~
 
-Зберегти момент передачі вводу з `read_input()` у `input_host()`. Обчислювати зміни перед цим викликом у циклі хоста. Уникати другого застосування з VBlank. Перевірити перший кадр і затримку відносно v1.0.
+Keep the moment at which input passes from `read_input()` to `input_host()`. Compute changes before this call, in the host's loop. Avoid applying them a second time from VBlank. Check the first frame and the latency relative to v1.0.
 
-**Відтворення.** Зберегти `nds-input 1` і шість полів запису без змін. У `input.txt` потрапляє кінцевий ввід DS, включно з результатом Lua або штатним вводом після помилки. Відтворення через `input_replay_frame()` обходить профілі й Lua. Для тестів самих профілів зберігати окремий набір фізичних даних із номером кадру, осями, кнопками, дотиком та подіями паузи. Порівнювати кінцевий ввід із записом DS покадрово.
+**Replay.** Keep `nds-input 1` and the recording's six fields unchanged. `input.txt` receives the final DS input, including the result of Lua or the regular input after an error. Replay through `input_replay_frame()` bypasses the profiles and Lua. For tests of the profiles themselves, store a separate set of physical data with the frame number, the axes, the buttons, the touch and the pause events. Compare the final input with the DS recording frame by frame.
 
-**Правила конфліктів.** Під час системного меню Lua не працює. Комбінація відкриття меню та зміна розкладки залишаються в хоста. Реальний дотик на нижньому екрані має пріоритет над віртуальним. При активному аналоговому русі прибирати тільки напрямки, створені лівим стіком. Фізична хрестовина лишається доступною. При паузі, від’єднанні контролера чи втраті фокусу скидати синтетичні натискання.
+**Conflict rules.** Lua does not run while the system menu is open. The combination that opens the menu and the change of layout stay with the host. A real touch on the lower screen has priority over a virtual one. During active analog movement, remove only the directions created by the left stick. The physical D-pad stays available. On a pause, a controller disconnection or a loss of focus, reset synthetic presses.
 
-**Умова завершення.** Запис фізичного вводу відтворюється на ПК. При вимкнених профілях старі тести дають ті самі кнопки та координати DS. У меню, після паузи та під час пропуску малювання немає повторних викликів.
+**Completion condition.** A recording of physical input can be replayed on the PC. With the profiles off, the old tests give the same DS buttons and coordinates. There are no repeated calls in the menu, after a pause or while drawing is skipped.
 
-### 8.3 · Нативний профіль Stick to Stylus
+### 8.3 · Native Stick to Stylus profile
 
-Це перший прототип для перевірки гіпотези про SM64DS. Він також стане доступним із Lua, щоб автори скриптів могли повторно використати перевірену математику.
+This is the first prototype for checking the hypothesis about SM64DS. It will also be available from Lua, so that script authors can reuse the verified maths.
 
-- Нормалізувати стік у діапазоні від −1 до 1. Узгодити напрямок осі Y між контролером і екраном.
-- Визначити довжину вектора, застосувати кругову мертву зону і перенормувати залишок діапазону. Обмежити радіус, щоб діагональ не давала більшої швидкості.
-- Зробити тривалість початкового утримання центра й затримку відпускання налаштовуваними в кадрах DS. Нуль означає негайну дію. Для порівняння з прикладом взяти 10 і 5 кадрів.
-- Координати обмежити до X 0–255 та Y 0–191. Передбачити різні пороги початку й завершення дотику для захисту від тремтіння.
-- Додати параметри центра, радіуса, мертвої зони, чутливості та кнопки активації. Дати змогу швидко повернути звичайне керування в меню гри.
+- Normalise the stick to the range from −1 to 1. Align the direction of the Y axis between the controller and the screen.
+- Compute the vector's length, apply a circular dead zone and renormalise the rest of the range. Limit the radius so that a diagonal does not give a higher speed.
+- Make the length of the initial hold at the centre and the release delay configurable in DS frames. Zero means immediate action. For a comparison with the example, use 10 and 5 frames.
+- Limit the coordinates to X 0–255 and Y 0–191. Provide different thresholds for starting and ending a touch, to protect against jitter.
+- Add parameters for the centre, the radius, the dead zone, the sensitivity and the activation button. Make it possible to return quickly to the regular controls in the game's menu.
 
-**Перевірка.** На одному маршруті пройти прямо на трьох відхиленнях стіка, виконати коло через проміжні кути, різко змінити напрямок і зупинитися. Оцінити зміни швидкості та напрямку самого персонажа. Зафіксувати потрібний режим керування в грі. Повторити на одному доступному ROM-хаку.
+**Check.** On one route, walk straight at three stick deflections, make a circle through the intermediate angles, change direction sharply and stop. Assess the changes in the speed and direction of the character itself. Record the control mode needed in the game. Repeat on one available ROM hack.
 
-**Рішення після прототипу.** Якщо сенсорний режим дає лише дискретний рух, так і зазначити в документації. Підтримка Lua для кнопок і стилуса сама по собі не розширить можливості цієї схеми. Пряме керування через RAM розглядати окремо в 9.2.
+**Decision after the prototype.** If the touch mode gives only discrete movement, say so in the documentation. Lua support for buttons and the stylus will not by itself extend what this scheme can do. Consider direct control through RAM separately in 9.2.
 
-### 8.4 · Lua у рантаймі
+### 8.4 · Lua in the runtime
 
-Запропонований варіант — вбудований інтерпретатор Lua 5.4 без JIT. Зафіксувати перевірену версію джерел і ліцензійні повідомлення. Не змінювати генерацію ARM/Thumb, IR або правила вибору між AOT та інтерпретатором DS.
+The proposed option is an embedded Lua 5.4 interpreter without JIT. Pin a verified version of the sources and the licence notices. Do not change the ARM/Thumb generation, the IR or the rules for choosing between AOT and the DS interpreter.
 
-**Життєвий цикл.** Створювати одне середовище Lua лише після явного ввімкнення. Прочитати скрипт один раз, прийняти лише текстове джерело. Обмежити розмір до завантаження. Перевірити версію API та наявність функції обробки. У процесі гри не читати файл з SD на кожному кадрі. Перезавантаження — лише через меню, з новим середовищем і скиданням старого вводу.
+**Life cycle.** Create one Lua environment, and only after it is explicitly enabled. Read the script once and accept only text source. Limit the size before loading. Check the API version and that the handler function exists. During the game, do not read the file from the SD card on every frame. Reload only through the menu, with a new environment and the old input reset.
 
-**Межі виконання.** Відкрити лише потрібні функції математики, рядків і таблиць. Не надавати файлової системи, мережі, ОС, debug, package, динамічного завантаження, байткоду, системних вказівників чи довільних бібліотек. Застосувати облік пам’яті, лічильник інструкцій і межі для дорогих викликів хоста. Ліміти діють також під час ініціалізації. Не дозволяти скрипту скидати або обходити лічильник.
+**Execution limits.** Expose only the maths, string and table functions that are needed. Do not provide the file system, the network, the OS, debug, package, dynamic loading, bytecode, system pointers or arbitrary libraries. Apply memory accounting, an instruction counter and limits for expensive host calls. The limits also apply during initialisation. Do not let the script reset or bypass the counter.
 
-**Стартові межі для прототипу.** До 64 КіБ вихідного тексту, до 1 МіБ пам’яті Lua, до 50 000 інструкцій на обробку кадру. Уточнити після вимірів. Окремо обмежити складність відкритих бібліотечних операцій, обсяг і частоту повідомлень. Ці межі не є гарантією безпеки довільного стороннього коду.
+**Starting limits for the prototype.** Up to 64 KiB of source text, up to 1 MiB of Lua memory, up to 50,000 instructions for handling a frame. Refine them after measurements. Separately limit the complexity of the exposed library operations and the volume and frequency of messages. These limits do not guarantee the safety of arbitrary third-party code.
 
-**Відновлення.** Обчислювати зміни у тимчасовому об’єкті. Публікувати їх лише після успішного завершення та перевірки. За помилки, нестачі пам’яті, перевищення бюджету чи неправильних координат відкинути весь результат, вимкнути скрипт і застосувати штатне керування в тому самому кадрі. У журнал записати ідентифікатор, версію, кадр і коротку причину. Не перезапускати несправний скрипт у циклі.
+**Recovery.** Compute changes in a temporary object. Publish them only after successful completion and a check. On an error, a lack of memory, an exceeded budget or invalid coordinates, discard the whole result, disable the script and apply the regular controls in the same frame. Write the identifier, the version, the frame and a short reason to the log. Do not restart a faulty script in a loop.
 
-### 8.5 · Мінімальний API v1
+### 8.5 · Minimal API v1
 
-Нижче наведено запропонований контракт. Поля та приклад описують майбутню реалізацію.
+The proposed contract is given below. The fields and the example describe a future implementation.
 
-| Елемент | Значення |
+| Element | Meaning |
 |---|---|
-| `on_input(frame)` | Один виклик на логічний кадр гри. Функція повертає зміни або nil для штатної розкладки. |
-| `frame.index` | Порядковий номер кадру DS для відтворюваних сценаріїв. |
-| `frame.left`, `frame.right` | Нормалізовані поля x та y обох стіків. |
-| `frame.buttons`, `frame.touch` | Фізичні кнопки без системних комбінацій, стан дотику та його координати DS. |
-| `frame.ds` | Початковий стан кнопок і стилуса після штатного перетворення. |
-| `input.stick_to_stylus(stick, options)` | Нативний помічник повертає координати та стан натискання. |
-| `buttons`, `touch`, `consume_left_stick` | У відповіді змінюються лише названі поля. Невідомі кнопки або невалідні значення відхиляються. |
+| `on_input(frame)` | One call per logical frame of the game. The function returns changes, or nil for the regular layout. |
+| `frame.index` | The sequence number of the DS frame, for reproducible scenarios. |
+| `frame.left`, `frame.right` | Normalised x and y fields of both sticks. |
+| `frame.buttons`, `frame.touch` | The physical buttons without the system combinations, the state of the touch and its DS coordinates. |
+| `frame.ds` | The initial state of the buttons and the stylus after the regular conversion. |
+| `input.stick_to_stylus(stick, options)` | The native helper returns the coordinates and the pressed state. |
+| `buttons`, `touch`, `consume_left_stick` | In the response, only the named fields change. Unknown buttons or invalid values are rejected. |
 
 ~~~lua
--- Демонстрація API. Координати не відкалібровані для конкретної гри.
+-- API demonstration. The coordinates are not calibrated for a specific game.
 function on_input(frame)
     if frame.touch.down then return nil end
     local pen = input.stick_to_stylus(frame.left, {
@@ -179,69 +179,69 @@ function on_input(frame)
 end
 ~~~
 
-Щокадру починати зі свіжого штатного стану. Повернення nil після відхилення стіка має відпустити віртуальний стилус, якщо інших джерел дотику немає. Скрипт не отримує посилань на змінювані структури хоста.
+Start every frame from a fresh regular state. Returning nil after a stick deflection must release the virtual stylus if there are no other sources of touch. The script gets no references to mutable host structures.
 
-**Стан помічника.** Хост зберігає лічильники початку та відпускання окремо для активного профілю й стіка. Оновлювати їх не більше одного разу на кадр. Скидати при ручному дотику, паузі, від’єднанні, зміні профілю, помилці або перезавантаженні. Ці правила стосуються нативного помічника. Власними лічильниками DraStic-скрипта керує сам скрипт.
+**Helper state.** The host keeps the start and release counters separately for the active profile and stick. Update them no more than once per frame. Reset them on a manual touch, a pause, a disconnection, a change of profile, an error or a reload. These rules concern the native helper. A DraStic script manages its own counters itself.
 
-### 8.6 · Адаптер DraStic для вводу
+### 8.6 · DraStic adapter for input
 
-**Мета v1.1.** Запустити оригінальний файл без редагування. Підтримку обмежити наведеними операціями. Розширення API розглядати в 9.2 за реальними прикладами.
+**Goal for v1.1.** Run the original file without editing. Limit support to the operations listed. Consider extending the API in 9.2 on real examples.
 
-| API скрипта | Контракт адаптера |
+| Script API | Adapter contract |
 |---|---|
-| `on_load(game)`, `on_unload()` | Викликати при завантаженні й завершенні. У прикладі обидві функції порожні. |
-| `on_frame_update()` | Один виклик на кадр DS замість `on_input(frame)`, навіть при пропуску показу кадру. |
-| `drastic.get_buttons()` | Маска з одиницями для натиснутих кнопок. Урахувати ручний дотик і курсор із ZR. |
-| `drastic.C` | Надати `BUTTON_L`, `BUTTON_R`, `BUTTON_Y`, `BUTTON_A`, `BUTTON_TOUCH`. Перетворення на активний низький рівень DS лишити хосту. |
-| `drastic.set_buttons(mask)` | Записати маску у тимчасовий стан. Біт TOUCH визначає натискання стилуса. |
-| `drastic.set_touch(x, y)` | Зберегти координати до завершення виклику. Застосувати разом із кінцевою маскою. |
-| `android.get_axis_lx()`, `android.get_axis_ly()` | Повернути нормалізовані осі лівого стіка Switch. Перевірити знак Y рухом угору й униз. |
-| `math.atan2(a, b)` | Надати сумісний виклик через двоаргументний `math.atan(a, b)` зі збереженням порядку аргументів. |
+| `on_load(game)`, `on_unload()` | Call on loading and on finishing. In the example both functions are empty. |
+| `on_frame_update()` | One call per DS frame in place of `on_input(frame)`, even when showing the frame is skipped. |
+| `drastic.get_buttons()` | A mask with ones for pressed buttons. Take the manual touch and the cursor with ZR into account. |
+| `drastic.C` | Provide `BUTTON_L`, `BUTTON_R`, `BUTTON_Y`, `BUTTON_A`, `BUTTON_TOUCH`. Leave the conversion to the DS's active-low level to the host. |
+| `drastic.set_buttons(mask)` | Write the mask into the temporary state. The TOUCH bit determines whether the stylus is pressed. |
+| `drastic.set_touch(x, y)` | Keep the coordinates until the call ends. Apply them together with the final mask. |
+| `android.get_axis_lx()`, `android.get_axis_ly()` | Return the normalised axes of the Switch's left stick. Check the sign of Y by moving up and down. |
+| `math.atan2(a, b)` | Provide a compatible call through the two-argument `math.atan(a, b)`, keeping the order of the arguments. |
 
-**Подвійний рух.** У профілі адаптера передбачити опцію окремої обробки лівого стіка. Для цього прикладу подавати в `get_buttons()` фізичний D-pad без напрямків стіка. Якщо скрипт не викликав `set_buttons()`, залишити штатний ввід разом зі стіком. Якщо викликав, використати повернену маску. Так після вимкнення через L + R відновиться звичайне керування. Не читати внутрішню змінну `enable` і не перевіряти назву гри в ядрі.
+**Double movement.** Provide an option in the adapter's profile for handling the left stick separately. For this example, pass the physical D-pad to `get_buttons()` without the stick's directions. If the script did not call `set_buttons()`, leave the regular input together with the stick. If it did, use the returned mask. This way the normal controls come back after disabling with L + R. Do not read the internal variable `enable` and do not check the game's name in the core.
 
-**Контрольний запис на ПК.** На кадрі активації відхилити стік праворуч. Подати 11 кадрів із осями (1, 0), потім 6 нейтральних. Очікувати центр на кадрах 1–10, (163, 96) на 11-му, центр на 12–16-му і відпускання на 17-му. Окремо перевірити активацію в спокої, пару осей (0.09, 0.09), поріг 0,1, діагоналі, Y → A, ручний дотик і повторне перемикання. Нативний профіль із круговою мертвою зоною може відрізнятися від скрипта біля центра.
+**Reference recording on the PC.** On the activation frame, deflect the stick to the right. Feed 11 frames with the axes (1, 0), then 6 neutral ones. Expect the centre on frames 1–10, (163, 96) on the 11th, the centre on the 12th–16th and a release on the 17th. Check separately activation at rest, the pair of axes (0.09, 0.09), the threshold 0.1, diagonals, Y → A, a manual touch and switching again. The native profile with its circular dead zone may differ from the script near the centre.
 
-**Умова завершення.** Незмінений файл проходить контрольні записи на ПК в тому самому обмеженому середовищі, що й API v1. Непідтримувана функція дає зрозумілу помилку й повертає штатний ввід. До публікації чужого файлу перевірити умови поширення.
+**Completion condition.** The unmodified file passes the reference recordings on the PC in the same restricted environment as API v1. An unsupported function gives a clear error and returns the regular input. Before publishing someone else's file, check its distribution terms.
 
-### 8.7 · Меню й розміщення файлів
+### 8.7 · Menu and file placement
 
-Для v1.1 дозволити вибрати локальний файл `.lua` без маніфесту в каталозі `scripts/`. У меню вручну вказати API NDS-NX v1 або DraStic Input та опцію окремої обробки стіка. Зберегти вибір у налаштуваннях гри. За відсутності метаданих показувати «невідомо». Для пакетів v1.2 передбачити таку структуру.
+For v1.1, allow choosing a local `.lua` file without a manifest in the `scripts/` directory. In the menu, the user sets by hand the API, NDS-NX v1 or DraStic Input, and the option for handling the stick separately. Save the choice in the game's settings. When there is no metadata, show "unknown". For v1.2 packages, provide the following structure.
 
 ~~~text
-sdmc:/switch/nds-nx/<код>/scripts/<ідентифікатор>/
+sdmc:/switch/nds-nx/<code>/scripts/<identifier>/
     manifest.json
     main.lua
     README.md
 ~~~
 
-У меню Controls → Scripts показати штатне керування, нативний профіль і список локальних скриптів. Перед увімкненням вивести автора, версію, потрібний API та підтримку цієї ревізії ROM. Додати Disable, Reload і запуск без скриптів через зарезервовану кнопку до ініціалізації Lua.
+In the menu Controls → Scripts, show the regular controls, the native profile and the list of local scripts. Before enabling, show the author, the version, the required API and whether this ROM revision is supported. Add Disable, Reload and a start without scripts through a reserved button, before Lua is initialised.
 
-Прив’язати вибір до відбитка ROM, оскільки оригінал і хак можуть мати однаковий код. Після заміни вмісту пакета вимагати повторного ввімкнення. Невідомий ROM не успадковує активний скрипт від іншого образу.
+Bind the choice to the ROM's fingerprint, since the original and a hack may have the same code. After the contents of a package are replaced, require it to be enabled again. An unknown ROM does not inherit an active script from another image.
 
-**Перехід зі старих версій.** Для NRO, зібраного до підтримки Lua, потрібна одноразова повторна збірка з новим рантаймом. Потім заміна сумісного скрипта на SD не вимагає повторної конвертації. Не змінювати формат ігрових збережень.
+**Moving from older versions.** An NRO built before Lua support needs a one-time rebuild with the new runtime. After that, replacing a compatible script on the SD card does not require another conversion. Do not change the format of game saves.
 
-### 8.8 · Приймальні тести v1.1
+### 8.8 · Acceptance tests for v1.1
 
-| Сценарій | Очікуваний результат |
+| Scenario | Expected result |
 |---|---|
-| Оригінальний Super Mario 64 DS.lua | Завантажується без змін. Пройдені записи 8.6 і маршрут 8.1. Перевірені напрямки, зміна швидкості й повернення штатного керування. |
-| Скрипти вимкнено | Lua не ініціалізується. Штатне керування і контрольні тести збігаються з базою v1.0. |
-| Короткий запис вводу повторено двічі | Послідовність кнопок, координат і відпускань ідентична за кадрами. |
-| Діагональ, центр, дрейф, обрив контролера | Немає завислого дотику, подвійного D-pad чи стрибка при відпусканні. |
-| Палець, курсор ZR, стік і системне меню | Реальний дотик має пріоритет. Вихід у меню завжди працює. |
-| Помилка синтаксису, цикл, перевитрата пам’яті, заборонена операція | Скрипт не запускається або вимикається. Гра працює далі зі штатним вводом. |
-| Скрипт змінено або він належить іншій ревізії | Немає автоматичної активації. Користувач бачить причину. |
-| 100 перезавантажень і 30 хвилин гри | Немає сталого росту пам’яті, подвійних викликів чи зміни збережень через завантажувач. |
-| Switch у доці та портативно | Перевірено стіки, зміну розкладки екранів, паузу, вихід зі сну й роботу без сенсорного екрана. |
+| The original Super Mario 64 DS.lua | Loads unmodified. The recordings of 8.6 and the route of 8.1 are passed. Directions, the change of speed and the return of the regular controls are checked. |
+| Scripts are off | Lua is not initialised. The regular controls and the reference tests match the v1.0 baseline. |
+| A short input recording is repeated twice | The sequence of buttons, coordinates and releases is identical frame by frame. |
+| Diagonal, centre, drift, controller cut off | There is no stuck touch, double D-pad or jump on release. |
+| Finger, ZR cursor, stick and system menu | A real touch has priority. Opening the menu always works. |
+| Syntax error, endless loop, excess memory use, forbidden operation | The script does not start or is disabled. The game goes on with the regular input. |
+| The script was changed or belongs to another revision | There is no automatic activation. The user sees the reason. |
+| 100 reloads and 30 minutes of play | There is no steady memory growth, no double calls and no change to saves caused by the loader. |
+| Switch docked and handheld | The sticks, the change of screen layout, pause, waking from sleep and working without the touch screen are checked. |
 
-Для продуктивності порівняти однакові сцени в трьох режимах — штатному, нативному та Lua. Провести мінімум три парні повтори на штатних частотах. Записати P95/P99 часу кадру, окремий час Lua разом зі збиранням сміття, максимум пам’яті та пропущені покази. Початкова ціль для прикладу керування — до 0,25 мс на P99 обробки вводу Lua. Виміряти окремо вплив на розмір NRO. За вимкненої функції перевірити відсутність регресії понад розкид повторів.
+For performance, compare the same scenes in three modes: regular, native and Lua. Do at least three paired repeats at stock clocks. Record the P95/P99 frame time, the separate Lua time including garbage collection, the peak memory and the frames not shown. The initial target for the control example is up to 0.25 ms at P99 for Lua input handling. Measure the effect on the NRO's size separately. With the feature off, check that there is no regression beyond the spread of the repeats.
 
-**Умова випуску.** Є документація UK/EN, приклади перепризначення кнопок і стіка, безпечне вимкнення та звіт за реальними тестами. Заяву про аналоговий рух для конкретної версії SM64DS або хака публікувати лише після проходження маршруту з 8.1.
+**Release condition.** There is UK/EN documentation, examples of remapping the buttons and the stick, safe disabling and a report on real tests. Publish a claim of analog movement for a specific version of SM64DS or a hack only after the route from 8.1 has been passed.
 
-## Етап 9 · Реалізація підтримки спільноти
+## Stage 9 · Implementing community support
 
-### 9.1 · Версіонований пакет
+### 9.1 · Versioned package
 
 ~~~json
 {
@@ -257,31 +257,31 @@ sdmc:/switch/nds-nx/<код>/scripts/<ідентифікатор>/
 }
 ~~~
 
-Це приклад універсального пакета. Для адресних профілів окремо вказувати код, регіон, ревізію й відбиток ROM. Маніфест також має описувати конфлікти керування та мінімальну версію рантайму. Відхиляти невідомий обов’язковий дозвіл, несумісну версію API чи дубль ідентифікатора без явного вибору користувача.
+This is an example of a universal package. For targeted profiles, give the code, the region, the revision and the ROM's fingerprint separately. The manifest must also describe control conflicts and the minimum runtime version. Reject an unknown required permission, an incompatible API version or a duplicate identifier unless the user explicitly chooses.
 
-### 9.2 · Сумісність із наявними скриптами
+### 9.2 · Compatibility with existing scripts
 
-Для кожного отриманого прикладу записати вихідний емулятор, функції API, момент виклику та залежність від пам’яті. Публікувати один із результатів — працює без змін, потребує адаптера, є окремий порт, не підтримується. Переглянути умови поширення до додавання чужого скрипта в каталог.
+For each example received, record the source emulator, the API functions, the moment of the call and the dependence on memory. Publish one of these results: works unmodified, needs an adapter, has a separate port, not supported. Review the distribution terms before adding someone else's script to the catalogue.
 
-Якщо потрібна пам’ять гри, підготувати окреме рішення після оцінки ризику. Спочатку дослідити обмежене читання дозволених ділянок гостьової RAM для точного відбитка ROM. Запис потребує окремого дозволу користувача, перевірених меж, штатного механізму інвалідації AOT і тестів цілісності збережень. Без цих умов залишити функцію поза релізом. Вільний доступ до пам’яті Switch, MMIO та файлів збережень не передбачено.
+If the game's memory is needed, prepare a separate decision after assessing the risk. First investigate limited reading of permitted regions of guest RAM for an exact ROM fingerprint. Writing needs a separate permission from the user, checked bounds, the regular AOT invalidation mechanism and save integrity tests. Without these conditions, leave the feature out of the release. Free access to the Switch's memory, MMIO and save files is not planned.
 
-### 9.3 · Каталог та встановлення
+### 9.3 · Catalogue and installation
 
-Почати з локального імпорту папки скрипта через спільну бібліотеку Rust для GUI та CLI. Далі додати каталог GitHub із переглянутими версіями та описом сумісності. Перевіряти склад пакета, шляхи, розміри та контрольні суми до копіювання. Не приймати посилання за межі каталогу. Показувати дозволи до активації.
+Start with local import of a script's folder through a shared Rust library for the GUI and the CLI. Then add a GitHub catalogue with reviewed versions and a description of compatibility. Check the package's contents, paths, sizes and checksums before copying. Do not accept links that lead outside the directory. Show the permissions before activation.
 
-Встановлювати нову версію окремо від робочої. Після повної перевірки перемикати вибір, зберігати попередню версію для відкату. Обрив USB або FTP не повинен знищувати робочий пакет. Ніяких автоматичних завантажень чи виконання коду в процесі гри.
+Install a new version separately from the working one. Switch the choice after a full check, and keep the previous version for rollback. An interrupted USB or FTP transfer must not destroy the working package. No automatic downloads or code execution during the game.
 
-### 9.4 · Публікація та супровід
+### 9.4 · Publication and maintenance
 
-- Додати окремий реєстр скриптів. У базі ігор лишити статус чистого запуску. Для тесту зі скриптом фіксувати його ID, версію, API, відбиток ROM, NRO build ID, режим і перевірену сцену.
-- Перевіряти маніфест, негативні сценарії та відтворення запису вводу в CI. Для нового адаптера вимагати тест відповідності поведінки й перевірку на Switch.
-- Передбачити позначку відкликаної версії, пояснення та можливість вимкнути пакет офлайн. Пакет не може самостійно активуватися після відкату.
-- Опублікувати інструкцію для авторів, приклад запиту на додавання, процедуру перевірки й форму звіту без ROM, приватних даних та ігрових збережень.
+- Add a separate registry of scripts. In the games database, keep the status of a clean run. For a test with a script, record its ID, version, API, ROM fingerprint, NRO build ID, mode and the scene checked.
+- Check the manifest, negative scenarios and the replay of an input recording in CI. For a new adapter, require a test that its behaviour matches and a check on the Switch.
+- Provide a mark for a withdrawn version, an explanation and a way to disable the package offline. A package cannot activate itself after a rollback.
+- Publish instructions for authors, an example of a request to add a script, the review procedure and a report form without ROMs, private data or game saves.
 
-**Умова випуску v1.2.** Новий автор може додати пакет за документацією, а користувач — перевірити сумісність, установити, вимкнути, оновити та відкотити його без втрати збережень. Жоден скрипт не потрібний для стандартного запуску NDS-NX.
+**Release condition for v1.2.** A new author can add a package by following the documentation, and a user can check compatibility, install, disable, update and roll it back without losing saves. No script is needed for a standard start of NDS-NX.
 
-## Перші три задачі для Lua
+## First three tasks for Lua
 
-1. Відокремити осі від D-pad і зафіксувати штатний ввід у тестах. Підготувати контрольні записи з 8.6.
-2. Перевірити нативний жест стилуса на контрольному маршруті. За результатом уточнити обсяг API й чесно описати обмеження.
-3. Підключити Lua 5.4 та адаптер DraStic на ПК, відтворити той самий запис і перевірити відмови. Після цього переносити на Switch та в меню.
+1. Separate the axes from the D-pad and fix the regular input in tests. Prepare the reference recordings from 8.6.
+2. Check the native stylus gesture on the reference route. Use the result to refine the scope of the API and describe the limitations honestly.
+3. Connect Lua 5.4 and the DraStic adapter on the PC, replay the same recording and check the failure cases. After that, move to the Switch and into the menu.
