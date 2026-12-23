@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <new>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -28,9 +29,10 @@ Coro* coro_main() {
 }
 
 Coro* coro_new(CoroFunc f, void* arg, size_t stack) {
-    Coro* c = new Coro{nullptr, f, arg};
+    Coro* c = new (std::nothrow) Coro{nullptr, f, arg};
+    if (!c) return nullptr;
     c->fiber = CreateFiberEx(64 * 1024, stack, 0, start, c);
-    if (!c->fiber) { std::fprintf(stderr, "ndskit: CreateFiberEx failed\n"); std::exit(1); }
+    if (!c->fiber) { delete c; return nullptr; }    // (the caller says so: nds_fatal, OUT_OF_MEMORY)
     return c;
 }
 
@@ -59,10 +61,12 @@ Coro* coro_main() {
 }
 
 Coro* coro_new(CoroFunc f, void* arg, size_t stack) {
-    Coro* c = new Coro{};
+    Coro* c = new (std::nothrow) Coro{};
+    if (!c) return nullptr;
     c->f = f; c->arg = arg;
     getcontext(&c->uc);
     c->uc.uc_stack.ss_sp = std::malloc(stack);
+    if (!c->uc.uc_stack.ss_sp) { delete c; return nullptr; }
     c->uc.uc_stack.ss_size = stack;
     c->uc.uc_link = nullptr;
     uintptr_t p = (uintptr_t)c;

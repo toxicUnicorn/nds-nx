@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <new>
 
 struct Coro { void* sp; CoroFunc f; void* arg; void* stack; };
 
@@ -73,8 +74,9 @@ Coro* coro_main() {
 
 Coro* coro_new(CoroFunc f, void* arg, size_t stack) {
     stack = (stack + 15) & ~(size_t)15;
-    Coro* c = new Coro{nullptr, f, arg, std::aligned_alloc(16, stack)};
-    if (!c->stack) { std::fprintf(stderr, "ndskit: no memory for a coroutine's stack\n"); std::exit(1); }
+    void* mem = std::aligned_alloc(16, stack);
+    Coro* c = mem ? new (std::nothrow) Coro{nullptr, f, arg, mem} : nullptr;
+    if (!c) { std::free(mem); return nullptr; }     // (the caller says so: nds_fatal, OUT_OF_MEMORY)
     // the first swap into it "returns" to the trampoline with x19 = the coroutine
     uint64_t* frame = (uint64_t*)((uint8_t*)c->stack + stack - 176);
     for (int i = 0; i < 22; ++i) frame[i] = 0;

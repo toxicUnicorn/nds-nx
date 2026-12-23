@@ -93,6 +93,7 @@ void __libnx_exception_handler(ThreadExceptionDump* ctx) {
         if (uint64_t o = at(((const uint64_t*)sp)[i])) { std::fprintf(stderr, " +%lX", (unsigned long)o); ++n; }
     std::fprintf(stderr, "\n");
     gpu2d_abandon();                                // the crash may be in one of them
+    nds_exit_kind("HOST_EXCEPTION");
     nds_fatal("host: the program itself went wrong (the lines above say where)");
 }
 }
@@ -162,13 +163,15 @@ int main(int argc, char** argv) {
     std::remove((log + ".prev").c_str());
     std::rename(log.c_str(), (log + ".prev").c_str());
     std::freopen(log.c_str(), "w", stderr);        // ndskit's notes, for reports
-    std::setvbuf(stderr, nullptr, _IOLBF, 1024);   // each line written at once: a crash keeps what came before it
+    static char logbuf[4096];                       // (its own: a write still goes out when memory has run out)
+    std::setvbuf(stderr, logbuf, _IOLBF, sizeof logbuf);   // each line written at once: a crash keeps what came before it
     if (!moved_note.empty()) nds_note("saves: could not copy %s here; it is still there", moved_note.c_str());
 
     menu_read_banner(cfg.rom);
     g_exit_hook = display_close;                   // on a fatal error too the GPU is given back, or the console goes down
     bool ok = display_open(true);
     if (ok && g_set.start_screen && !display_start_screen()) {
+        nds_note("exit: NORMAL_EXIT");             // (left from the start screen: the log's last line)
         display_close();
         romfsExit();
         return 0;

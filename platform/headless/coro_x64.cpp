@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <new>
 
 struct Coro { void* sp; CoroFunc f; void* arg; };
 extern "C" void nds_coro_swap(void** save, void* to);
@@ -30,9 +31,12 @@ static Coro* g_self;
 Coro* coro_main() { static Coro m; if (!g_self) g_self = &m; return &m; }
 Coro* coro_new(CoroFunc f, void* arg, size_t stack) {
     stack = (stack + 15) & ~(size_t)15;
-    uint64_t* top = (uint64_t*)((uint8_t*)std::aligned_alloc(16, stack) + stack) - 9;  // (16-aligned at the call in nds_coro_start)
+    uint8_t* base = (uint8_t*)std::aligned_alloc(16, stack);
+    if (!base) return nullptr;                  // (the caller says so: nds_fatal, OUT_OF_MEMORY)
+    uint64_t* top = (uint64_t*)(base + stack) - 9;  // (16-aligned at the call in nds_coro_start)
     for (int i = 0; i < 8; ++i) top[i] = 0;
-    Coro* c = new Coro{top, f, arg};
+    Coro* c = new (std::nothrow) Coro{top, f, arg};
+    if (!c) { std::free(base); return nullptr; }
     top[4] = (uint64_t)c;                       // rbx
     top[6] = (uint64_t)&nds_coro_start;         // the return address
     return c;

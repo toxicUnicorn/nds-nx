@@ -10,6 +10,6 @@ struct Coro;
 typedef void (*CoroFunc)(void* arg);
 
 Coro* coro_main();                                      // the calling thread, as a coroutine
-Coro* coro_new(CoroFunc f, void* arg, size_t stack);    // starts on its first coro_switch
+Coro* coro_new(CoroFunc f, void* arg, size_t stack);    // starts on its first coro_switch; null: no memory for it
 void  coro_switch(Coro* to);                            // from the running coroutine
 Coro* coro_self();

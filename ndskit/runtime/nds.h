@@ -41,6 +41,10 @@ void nds_note(const char* fmt, ...);
 extern bool g_count_io;                 // count each I/O register access, for nds_coverage (headless NDS_COVERAGE)
 std::string nds_perf_report();          // g_perf: where the time went since the last report (empty the first time)
 void nds_trace(const char* fmt, ...);                     // only with g_cfg.trace
+void nds_exit_kind(const char* kind);                     // how a run ends, for nds_fatal's `exit:` line (GUEST_FATAL first)
+void nds_out_of_memory();                                 // OUT_OF_MEMORY: the reserve given back, so that the report can be written
+// The build's own line (its id, commit, cartridge, flags), from build_info.cpp of a build of the tools; none elsewhere.
+extern "C" const char nds_build_info[] __attribute__((weak));
 [[noreturn]] void nds_fatal(const char* fmt, ...);
 void nds_coverage(const char* path);
 void nds_profile_write(const char* path);                 // NDS_PROFILE builds: what was measured (core.cpp)                      // the I/O registers, DMA modes and interrupts used, counted

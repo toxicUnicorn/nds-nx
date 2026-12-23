@@ -36,6 +36,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <new>
 #include <set>
 #include <string>
 #include <unordered_set>
@@ -117,10 +118,23 @@ static void trail_interpreted(int cpu, const char* what, uint32_t key, uint32_t 
 
 void (*g_exit_hook)();
 
+// How the run ended, in the log's last line (`exit: KIND`): a log with none was cut short (INCOMPLETE_LOG).
+static const char* g_exit_kind = "GUEST_FATAL";
+void nds_exit_kind(const char* kind) { g_exit_kind = kind; }
+
+// Kept from the start for a run out of memory: given back then, the report and the save can still be written.
+static void* g_reserve = std::malloc(4u << 20);
+void nds_out_of_memory() {
+    g_exit_kind = "OUT_OF_MEMORY";
+    std::free(g_reserve);
+    g_reserve = nullptr;
+}
+
 void nds_fatal(const char* fmt, ...) {
     va_list ap; va_start(ap, fmt); vlog(tag(), fmt, ap); va_end(ap);
-    report();
+    if (std::strcmp(g_exit_kind, "OUT_OF_MEMORY") != 0) report();   // (the report's tables need memory there is not)
     cart_save();                                // the player's save is not the fault's: keep it
+    nds_note("exit: %s", g_exit_kind);          // (the log's last line)
     std::fflush(stderr);
     if (g_exit_hook) g_exit_hook();
     std::_Exit(1);
@@ -211,13 +225,24 @@ static Thread* new_thread(int cpu, uint32_t key) {
             nds_trace("ARM%d: thread %d starts again, at %08X", cpu, t->num, key);
             return t;
         }
-    Thread* t = new Thread{};
-    t->cpu = cpu;
-    t->num = (int)g_threads[ci(cpu)].size();
-    t->marker = 0x0F000000u + 16u * (uint32_t)t->num;
-    t->key = key;
-    t->co = coro_new(thread_main, t, kStack);
-    g_threads[ci(cpu)].push_back(t);
+    int num = (int)g_threads[ci(cpu)].size();
+    Thread* t = new (std::nothrow) Thread{};
+    if (t) {
+        t->cpu = cpu;
+        t->num = num;
+        t->marker = 0x0F000000u + 16u * (uint32_t)num;
+        t->key = key;
+        t->co = coro_new(thread_main, t, kStack);
+    }
+    bool listed = false;
+    if (t && t->co) {
+        try { g_threads[ci(cpu)].push_back(t); listed = true; } catch (const std::bad_alloc&) {}
+    }
+    if (!listed) {                      // (nothing thrown on the way here: no memory may be left even for that)
+        nds_out_of_memory();
+        nds_fatal("no memory for thread %d's stack (ARM%d, %d threads, %d MiB of stacks; %d taken again)", num, cpu,
+                  num + 1, (int)((g_threads[0].size() + g_threads[1].size() + 1) * (kStack >> 20)), g_restarts[ci(cpu)]);
+    }
     nds_trace("ARM%d: thread %d starts at %08X", cpu, t->num, key);
     if (t->num >= 8)                    // (a game's own threads are few: a count past them is worth a line in the log)
         nds_note("ARM%d: thread %d starts at %08X (%d MiB of stacks; %d threads taken again)", cpu, t->num, key,
@@ -814,6 +839,7 @@ bool nds_boot(const NdsConfig& cfg) {
     std::memcpy(&entry9, &rom[0x24], 4);
     std::memcpy(&entry7, &rom[0x34], 4);
     g_main_co = coro_main();
+    if (nds_build_info) nds_note("build: %s", nds_build_info);    // (which build this is: diagnostics/builds/<id>)
     for (int cpu : {9, 7}) {
         const ArmModule* m = find_module(cpu);
         if (!m) { std::fprintf(stderr, "no module of this build matches the ARM%d program\n", cpu); return false; }
@@ -945,6 +971,7 @@ void nds_finish() {
     report();
     if (g_cfg.dump) dump();
     cart_save();
+    nds_note("exit: NORMAL_EXIT");              // (the log's last line)
     std::fflush(stderr);
     std::fflush(stdout);
     std::_Exit(0);                      // the threads' coroutines are parked: do not unwind them

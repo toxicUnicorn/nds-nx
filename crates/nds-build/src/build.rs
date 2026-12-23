@@ -3,7 +3,7 @@
 //!
 //! Its lines on stdout are what the window follows: "overlay N:" while the recompiler works, "== building the .nro",
 //! then "[done/all] file" for each file compiled.
-use crate::{icon, nro, rominfo};
+use crate::{buildid, icon, nro, rominfo};
 use nds_core::recompile::{self, Options};
 use nds_core::rom::Rom;
 use sha2::{Digest, Sha256};
@@ -570,6 +570,22 @@ pub fn build(a: &Request, say: &(dyn Fn(&str) + Sync)) -> Result<PathBuf, String
         }
         list.push(Job { src: m, obj: nx.join("module_name.o"), flags: own.clone() });
     }
+    // which build this is (buildid.rs): the log's `build:` line
+    let rom_bytes = std::fs::read(&a.rom).map_err(io)?;
+    let mut made_of = cc.compile.clone();
+    made_of.extend(cc.link.iter().cloned());
+    made_of.extend(cc.before.iter().cloned());
+    made_of.extend(cc.libs.iter().cloned());
+    made_of.push(link_inputs(&made_of));                    // (a library or the compiler replaced in place: another build)
+    made_of.push(compiler_id(&cc, &None));
+    let manifest = buildid::make(&root, &sum, &rom_bytes, &recomp, &a.opt, &cc.gxx, &made_of);
+    drop(rom_bytes);
+    let bi = build.join("build_info.cpp");
+    let text = buildid::source(&manifest);
+    if std::fs::read_to_string(&bi).map_or(true, |t| t != text) {
+        std::fs::write(&bi, &text).map_err(io)?;
+    }
+    list.push(Job { src: bi, obj: nx.join("build_info.o"), flags: own.clone() });
     let mut srcs: Vec<PathBuf> = std::fs::read_dir(&recomp).map_err(io)?.flatten().map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x == "cpp")).collect();
     srcs.sort();
@@ -590,12 +606,14 @@ pub fn build(a: &Request, say: &(dyn Fn(&str) + Sync)) -> Result<PathBuf, String
     let rsp = build.join("game.elf.rsp");
     let objs: String = list.iter().map(|j| quoted(&s(&j.obj)) + "\n").collect();
     let mut words: Vec<String> = cc.link.clone();
+    words.push(format!("-Wl,-Map={}", s(&build.join("game.map"))));     // (kept with the ELF: diagnostics/builds/<id>/)
     words.extend(["-o".into(), s(&elf)]);
     words.extend(cc.before.iter().cloned());
     words.push(format!("@{}", s(&rsp)));
     words.extend(cc.libs.iter().cloned());
     let line = stamp(&words) + &stamp(&[objs.clone(), link_inputs(&words), compiler_id(&cc, &None)]);
     let stale = mtime(&elf).is_none_or(|t| list.iter().any(|j| mtime(&j.obj).is_none_or(|m| m > t)))
+        || !build.join("game.map").exists()                 // (kept with the ELF: made by the same link)
         || std::fs::read_to_string(build.join("game.elf.cmd")).map_or(true, |c| c != line);
     if stale {
         say("linking");
@@ -628,6 +646,8 @@ pub fn build(a: &Request, say: &(dyn Fn(&str) + Sync)) -> Result<PathBuf, String
     let out = dir.join(format!("{name}.nro"));
     nro::write(&elf, &out, &title, "nds-nx", VERSION, pic.as_deref(), &files).map_err(io)?;
     std::fs::write(dir.join("cartridge.txt"), format!("{code}\n")).map_err(io)?;
+    let kept = buildid::archive(&home(), &build, &manifest, &title).map_err(io)?;
+    say(&format!("== build {} (its ELF: {})", manifest["build_id"].as_str().unwrap_or(""), kept.display()));
     say(&format!("== done: {}", out.display()));
     say(&format!("   on the SD card: sdmc:/switch/{name}.nro"));
     Ok(out)

@@ -34,6 +34,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
+import buildid                                                                       # noqa: E402
 import icon                                                                          # noqa: E402
 import nro                                                                           # noqa: E402
 import rominfo                                                                       # noqa: E402
@@ -113,10 +114,10 @@ def words(args):
     return " ".join('"%s"' % slashes(a) if " " in a else slashes(a) for a in args).replace("$", "$$")
 
 
-def write_ninja(path, cc, recomp, opt):
+def write_ninja(path, cc, recomp, opt, info=None, tools=""):
     rt, here = os.path.join(ROOT, "ndskit", "runtime"), os.path.join(ROOT, "platform", "switch")
     base = cc["compile"] + ["-ffunction-sections", "-fdata-sections", "-D__SWITCH__", "-DNDEBUG", "-DNDS_NO_DEBUG", "-std=gnu++20",
-                            "-I" + rt]
+                            "-I" + rt] + (["-DNDS_TOOLCHAIN=" + tools] if tools else [])   # (another compiler: all again)
     game = base + ["-fPIC", opt, "-g0", "-Wno-unused-label", "-Wno-unused-variable", "-Wno-unused-but-set-variable"]
     own = base + ["-fPIE", "-O2"]
     out = ["ninja_required_version = 1.5", "",
@@ -125,7 +126,8 @@ def write_ninja(path, cc, recomp, opt):
            "rule cc", "  command = %s $flags -MD -MF $out.d -c $in -o $out" % words(([os.environ["NDS_CCACHE"]] if os.environ.get("NDS_CCACHE") else []) + [cc["gxx"]]),
            "  depfile = $out.d", "  deps = gcc", "  description = $what", "",
            # the objects in a list: hundreds of names do not fit a command line of Windows
-           "rule link", "  command = %s %s -o $out %s @$out.rsp %s" % (words([cc["gxx"]]), words(cc["link"]), words(cc["before"]), words(cc["libs"])),
+           # (and its map, kept with it: diagnostics/builds/<id>/)
+           "rule link", "  command = %s %s -Wl,-Map=game.map -o $out %s @$out.rsp %s" % (words([cc["gxx"]]), words(cc["link"]), words(cc["before"]), words(cc["libs"])),
            "  rspfile = $out.rsp", "  rspfile_content = $in_newline", "  description = linking", "",
            "game = " + words(game), "hot = " + words([x for x in game if x not in ("-O0", "-O1", "-Os")] + ["-O2"]),
            "own = " + words(own), "fast = " + words(own + ["-O3"]), ""]
@@ -144,9 +146,13 @@ def write_ninja(path, cc, recomp, opt):
             f.write('__attribute__((section(".nx-module-name"), used)) static const struct { unsigned zero, size; char name[5]; }'
                     ' n = {0, 4, "game"};\n')
         add(os.path.join(os.path.dirname(path), "module_name.cpp"), "nx", "own")
+    if info is not None:                    # which build this is (buildid.py): the log's `build:` line
+        with Same(os.path.join(os.path.dirname(path), "build_info.cpp")) as f:
+            f.write(info)
+        add(os.path.join(os.path.dirname(path), "build_info.cpp"), "nx", "own")
     for s in sorted(glob.glob(os.path.join(recomp, "*.cpp"))):
         add(s, "game", "hot" if "_hot_" in os.path.basename(s) else "game")      # (a profile's hot code: harder)
-    out += ["build game.elf: link " + " ".join(objs), "default game.elf", ""]
+    out += ["build game.elf | game.map: link " + " ".join(objs), "default game.elf", ""]
     with Same(path) as f:
         f.write("\n".join(out))
 
@@ -295,7 +301,9 @@ def main():
             f.write(icon.jpeg(icon.SIZE, icon.SIZE, icon.picture(info["icon"])))
     print("== building the .nro", flush=True)
     files = shaders(cc, work)
-    write_ninja(os.path.join(build, "build.ninja"), cc, recomp, a.opt)
+    manifest = buildid.make(ROOT, h.hexdigest(), a.rom, recomp, a.opt, cc["gxx"], [cc["compile"], cc["link"], cc["before"], cc["libs"]])
+    tools = hashlib.sha256("\n".join(buildid.tools_id(cc["gxx"], cc["link"] + cc["before"] + cc["libs"])).encode()).hexdigest()[:12]
+    write_ninja(os.path.join(build, "build.ninja"), cc, recomp, a.opt, buildid.source(manifest), tools)
     env = dict(os.environ, DEVKITPRO=slashes(cc["dir"]) if cc["kind"] == "devkitpro" else "", NINJA_STATUS="[%f/%t] ")
     r = subprocess.run([nj, "-C", build, "-j", str(a.jobs)], env=env)
     if r.returncode:
@@ -307,6 +315,8 @@ def main():
     nro.write(os.path.join(build, "game.elf"), os.path.join(game, name + ".nro"), title, "nds-nx", VERSION, pic, files)
     with open(os.path.join(game, "cartridge.txt"), "w", encoding="ascii", errors="replace") as f:
         f.write(info["code"] + "\n")
+    kept = buildid.archive(HOME, build, manifest, title)
+    print("== build %s (its ELF: %s)" % (manifest["build_id"], kept))
     print("== done: %s" % os.path.join(game, name + ".nro"))
     print("   on the SD card: sdmc:/switch/%s.nro" % name)
 
