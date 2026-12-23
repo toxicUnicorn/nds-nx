@@ -2,7 +2,7 @@
 
 ## Technical plan behind the kanban cards
 
-**Status.** The latest release is v1.0.1 (`f6d2a84`), after v1.0.0 (`e2509be`). It has been checked on the PC, and 17 games have been played with it on the Switch. The other games are pending. The analysis of the example in 8.1 is finished. The Lua implementation has not been started. Stages 8 and 9 are not part of the v1.0 completion percentage. Versions v1.1 and v1.2 are tentative.
+**Status.** The latest release is v1.0.2 (`306aa3b`), after v1.0.1 (`f6d2a84`). It has been checked on the PC only, and the Switch is pending. 17 games have been played on the Switch with the code of v1.0.1. The other games are pending. The analysis of the example in 8.1 is finished. The Lua implementation has not been started. Stages 8 and 9 are not part of the v1.0 completion percentage. Versions v1.1 and v1.2 are tentative.
 
 **Retesting games.** The owner played 17 games on the Switch on 23 December 2026, in builds of `a6f9d53`, whose code is that of v1.0.1. The [compatibility page](COMPATIBILITY.md) has the results. For the games not played yet, use automated tests and input recordings. If needed, reproduce only a specific regression. Keep the earlier reports with the numbers of their builds.
 
@@ -19,7 +19,9 @@ When a game is played, record baseline results without scripts. For each game, n
 
 The [release review](REVIEW.md) gives the evidence for R1–R3. R4 came from the community. According to the report, a clean ROM without an AP patch was used. The reporter's game is USA, code BOOE, revision 0, and the build is v0.6.0 (`69d6e68`). The crash was reproduced on the PC with v1.0.0 and a local copy of the same revision. All four fixes are in v1.0.1 with tests of the shared mechanisms. The owner has confirmed the scene of R4 on the Switch. What remains is to examine R2's input and save files from the console.
 
-## v1.0.2 · What the console run of v1.0.1 showed
+## v1.0.2 · Released on 24 December 2026
+
+The cards come from the console run of v1.0.1. S1, S2 and S4 are in the release. S3, S5 and S6 are not.
 
 | ID | Task | Status |
 |---|---|---|
