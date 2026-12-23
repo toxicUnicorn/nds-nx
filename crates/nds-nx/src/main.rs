@@ -51,7 +51,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 files.insert(k.to_string(), nro::Source::File(v.into()));
                 i += 1;
             }
-            nro::write(Path::new(&args[1]), Path::new(&args[2]), &args[3], "nds-nx", "0.5.0", pic.as_deref(), &files).map_err(e)?;
+            nro::write(Path::new(&args[1]), Path::new(&args[2]), &args[3], "nds-nx", env!("CARGO_PKG_VERSION"), pic.as_deref(), &files).map_err(e)?;
         }
         Some("build") if args.len() >= 2 => {
             let root = build::root().ok_or("the runtime's sources are not found: NDS_NX_ROOT=the folder that has them")?;

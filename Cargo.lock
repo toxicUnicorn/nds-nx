@@ -2555,7 +2555,7 @@ dependencies = [
 
 [[package]]
 name = "nds-build"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "flate2",
  "nds-core",
@@ -2574,7 +2574,7 @@ dependencies = [
 
 [[package]]
 name = "nds-nx"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "image",
  "nds-build",
