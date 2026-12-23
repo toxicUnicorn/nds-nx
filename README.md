@@ -177,6 +177,7 @@ More: [ARCHITECTURE.md](ARCHITECTURE.md).
 | `nds-nx.bat`, `client/` | The Windows window (PySide6): building and sending to the console, two languages |
 | `installer/` | The Windows installer (Inno Setup), built by `tools/package.py` |
 | `tools/` | Also the Switch tools without root (`get_toolchain.py`), the cartridge's name and icon (`rominfo.py`) |
+| `tools/switch_logs.py` | The games' logs from the console: each game's speed and how it ended, two sets compared, imported into `compat/games.json` |
 | `platform/headless/` | A game with no window: measure speed and compare builds (checksums of the picture and memory) |
 | `tests/`, `core/tests/`, `tools/validate.py` | Checks: code that changes in memory; instructions; the core against ndskit; whole games |
 | `legacy/` | The first framework of our own (before ndskit), for reference only |
