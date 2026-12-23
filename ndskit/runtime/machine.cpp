@@ -975,7 +975,23 @@ std::string nds_perf_report() {
                   (double)counts[5] / (double)n, (double)counts[4] / (double)n, sum[PERF_CAPTURE] / n, sum[PERF_3D] / n,
                   sum[PERF_SOUND] / n, sum[PERF_OTHER] / n, sum[PERF_HOST] / n, (unsigned long long)counts[0],
                   (unsigned long long)counts[1], (unsigned long long)counts[2], (unsigned long long)counts[3]);
-    return t + slow;
+    // where the interpreter's time went: its 5 dearest places, by the instructions each ran itself (its share of the
+    // interpreter's time in the window, in ms) and its calls
+    std::vector<const InterpSpot*> spots;
+    uint64_t steps = g_interp_lost;
+    for (const InterpSpot& s : g_interp_spots) if (s.calls) { spots.push_back(&s); steps += s.steps; }
+    std::sort(spots.begin(), spots.end(), [](const InterpSpot* a, const InterpSpot* b) { return a->steps > b->steps; });
+    std::string dear;
+    for (size_t k = 0; k < std::min<size_t>(5, spots.size()); ++k) {
+        char one[160];
+        std::snprintf(one, sizeof one, "%s ARM%d %08X %.1f ms (%llu instructions) in %u calls", k ? "," : "; interpreted the most:",
+                      spots[k]->key >> 31 ? 7 : 9, spots[k]->key & 0x7FFFFFFFu, sum[PERF_INTERP] * spots[k]->steps / (double)steps,
+                      (unsigned long long)spots[k]->steps, spots[k]->calls);
+        dear += one;
+    }
+    std::memset(g_interp_spots, 0, sizeof g_interp_spots);
+    g_interp_lost = 0;
+    return t + dear + slow;
 }
 
 bool nds_run_frame() {

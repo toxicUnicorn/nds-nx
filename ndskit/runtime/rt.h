@@ -64,6 +64,14 @@ static inline int perf_to(int part) {
     g_perf_part = part;
     return was;
 }
+// The interpreter's work by the place it was entered at, while g_perf: calls, and the instructions it ran itself
+// (not those of a call into the interpreter from there); a small table, read and emptied by the perf report.
+struct InterpSpot { uint32_t key; uint32_t calls; uint64_t steps; };
+constexpr int kInterpSpots = 512;
+extern InterpSpot g_interp_spots[kInterpSpots];
+extern uint64_t g_interp_lost;          // instructions of places the table had no room for
+InterpSpot* interp_spot(uint32_t key);  // its slot (key: the place, bit 31 for the ARM7), or null when the table is full
+
 struct PerfIn {
     int was;
     explicit PerfIn(int part) : was(perf_to(part)) {}

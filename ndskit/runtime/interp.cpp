@@ -24,6 +24,17 @@ int g_arm_interp_only;                  // the self-test's --interp: no recompil
 #ifdef NDS_CHECKED
 uint64_t g_arm_interpreted;
 #endif
+InterpSpot g_interp_spots[kInterpSpots];
+uint64_t g_interp_lost;
+InterpSpot* interp_spot(uint32_t key) {
+    if (!g_perf) return nullptr;
+    InterpSpot* s = &g_interp_spots[(key * 2654435761u) >> 23 & (kInterpSpots - 1)];
+    for (int k = 0; k < 8 && s->calls && s->key != key; ++k) s = &g_interp_spots[(s - g_interp_spots + 1) & (kInterpSpots - 1)];
+    if (s->calls && s->key != key) return nullptr;      // (the table full there: not counted)
+    if (!s->calls) s->key = key;
+    return s;
+}
+
 
 // The ARM7 interpreting VRAM: a line when no bank is there (machine.cpp; the tools' stub says nothing).
 void arm_interp_vram7(uint32_t pc, uint32_t lr);
@@ -98,6 +109,7 @@ template <int CPU> struct Interp {
     uint32_t inner = 0, sp = 0;         // calls of the same place inside (a recursion), not back yet; sp at the start
     uint32_t lo = 0, hi = 0;            // arm_interpret_in: the function's place
     bool from_program = false;          // the code began inside a program's own segment
+    uint64_t steps = 0;                 // instructions it ran itself (g_perf: the place's share, g_interp_spots)
     uint32_t pc;                        // the instruction being executed
     bool t;                             // Thumb
     // what the instruction did to the flow
@@ -708,6 +720,7 @@ template <int CPU> struct Interp {
             if (ARM_UNLIKELY(g_arm_trial) && c.r[13] - sp + 0x10000u > 0x20000u) throw ArmTrial{};
 #endif
             flow = NEXT;
+            steps += g_perf;                // (counted while measured only)
             uint32_t size;
             // the ARM7 running VRAM no bank is in (a bank taken from it meanwhile): a line, once a place
             if (ARM_UNLIKELY(pc >> 24 == 6) && CPU == 7) arm_interp_vram7(pc, c.r[14]);
@@ -739,11 +752,24 @@ void arm_interpret_to(ArmContext& c, uint32_t key, uint32_t exit) {
 #endif
     PerfIn in(PERF_INTERP);
     ++g_perf_count[0];
+    // the instructions it ran itself, to its place (g_interp_spots), however it ends (an unwind too); each run of
+    // the interpreter its own count: one called from it, or another thread's meanwhile, adds to its own place. (A
+    // run across a report counts in the window it ends in.)
+    struct Add {
+        uint32_t key; const uint64_t& steps;
+        ~Add() {
+            if (!steps || !g_perf) return;
+            if (InterpSpot* s = interp_spot(key)) { ++s->calls; s->steps += steps; }
+            else g_interp_lost += steps;                // (the table full there: still in the whole)
+        }
+    };
     if (c.cpu == 9) {
         Interp<9> it{c, exit};
+        Add add{key, it.steps};
         it.run(key);
     } else {
         Interp<7> it{c, exit};
+        Add add{key | 1u << 31, it.steps};
         it.run(key);
     }
 }
