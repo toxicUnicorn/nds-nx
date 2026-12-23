@@ -6,11 +6,13 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <new>
 
 struct Coro { void* sp; CoroFunc f; void* arg; void* stack; };
 
 extern "C" void nss_coro_swap(void** save_sp, void* new_sp);
+extern "C" [[noreturn]] void nss_coro_load(void* new_sp);
 extern "C" void nss_coro_trampoline();
 extern "C" [[noreturn]] void nss_coro_entry(Coro* c) {
     c->f(c->arg);
@@ -37,6 +39,7 @@ nss_coro_swap:
     mov x2, sp
     str x2, [x0]
     mov sp, x1
+nss_coro_resume:
     ldp x19, x20, [sp, #0]
     ldp x21, x22, [sp, #16]
     ldp x23, x24, [sp, #32]
@@ -50,6 +53,14 @@ nss_coro_swap:
     add sp, sp, #176
     ret
     .size nss_coro_swap, . - nss_coro_swap
+
+    // to a coroutine with nothing saved of this one (coro_jump: its stack may have no room)
+    .global nss_coro_load
+    .type nss_coro_load, %function
+nss_coro_load:
+    mov sp, x0
+    b nss_coro_resume
+    .size nss_coro_load, . - nss_coro_load
 
     .global nss_coro_trampoline
     .type nss_coro_trampoline, %function
@@ -66,6 +77,14 @@ nss_coro_trampoline:
 
 static Coro* g_self;
 
+// The stack's lowest 64 bytes, a known pattern from its start: gone, the stack ran over its end (coro_stack_ok).
+static void canary_set(void* base) { std::memset(base, 0xA5, 64); }
+static bool canary_ok(const void* base) {
+    const uint8_t* p = (const uint8_t*)base;
+    for (int i = 0; i < 64; ++i) if (p[i] != 0xA5) return false;
+    return true;
+}
+
 Coro* coro_main() {
     static Coro m;
     if (!g_self) g_self = &m;
@@ -77,6 +96,7 @@ Coro* coro_new(CoroFunc f, void* arg, size_t stack) {
     void* mem = std::aligned_alloc(16, stack);
     Coro* c = mem ? new (std::nothrow) Coro{nullptr, f, arg, mem} : nullptr;
     if (!c) { std::free(mem); return nullptr; }     // (the caller says so: nds_fatal, OUT_OF_MEMORY)
+    canary_set(mem);
     // the first swap into it "returns" to the trampoline with x19 = the coroutine
     uint64_t* frame = (uint64_t*)((uint8_t*)c->stack + stack - 176);
     for (int i = 0; i < 22; ++i) frame[i] = 0;
@@ -93,3 +113,5 @@ void coro_switch(Coro* to) {
 }
 
 Coro* coro_self() { return g_self; }
+void coro_jump(Coro* to) { g_self = to; nss_coro_load(to->sp); }
+bool coro_stack_ok(const Coro* c) { return !c->stack || canary_ok(c->stack); }

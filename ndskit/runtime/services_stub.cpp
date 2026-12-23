@@ -54,5 +54,6 @@ int g_arm_trace;
 void nds_watch_hit(int cpu, uint32_t a, uint32_t v, int size) { (void)cpu; (void)a; (void)v; (void)size; }
 void arm_trace_enter(ArmContext& c, uint32_t key) { (void)c; (void)key; }
 void arm_code_changed() {}
+void arm_interp_vram7(uint32_t, uint32_t) {}
 void arm_stale(ArmContext& c, uint32_t key) { (void)c; (void)key; }
 void arm_overlay_found(int cpu, const ArmModule* m) { (void)cpu; (void)m; }

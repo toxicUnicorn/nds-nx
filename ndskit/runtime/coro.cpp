@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <new>
 
 #ifdef _WIN32
@@ -41,6 +42,8 @@ void coro_switch(Coro* to) {
     SwitchToFiber(to->fiber);
 }
 
+bool coro_stack_ok(const Coro*) { return true; }     // (a fiber's stack: the system's own guard)
+void coro_jump(Coro* to) { g_self = to; SwitchToFiber(to->fiber); std::abort(); }
 #else
 #include <ucontext.h>
 
@@ -67,6 +70,7 @@ Coro* coro_new(CoroFunc f, void* arg, size_t stack) {
     getcontext(&c->uc);
     c->uc.uc_stack.ss_sp = std::malloc(stack);
     if (!c->uc.uc_stack.ss_sp) { delete c; return nullptr; }
+    std::memset(c->uc.uc_stack.ss_sp, 0xA5, 64);     // (coro_stack_ok: its bottom, a known mark)
     c->uc.uc_stack.ss_size = stack;
     c->uc.uc_link = nullptr;
     uintptr_t p = (uintptr_t)c;
@@ -78,6 +82,13 @@ void coro_switch(Coro* to) {
     Coro* from = g_self;
     g_self = to;
     swapcontext(&from->uc, &to->uc);
+}
+void coro_jump(Coro* to) { g_self = to; setcontext(&to->uc); std::abort(); }
+bool coro_stack_ok(const Coro* c) {
+    const uint8_t* p = (const uint8_t*)c->uc.uc_stack.ss_sp;
+    if (!p) return true;
+    for (int i = 0; i < 64; ++i) if (p[i] != 0xA5) return false;
+    return true;
 }
 #endif
 

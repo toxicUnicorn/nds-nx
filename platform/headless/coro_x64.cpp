@@ -4,11 +4,13 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <new>
 
-struct Coro { void* sp; CoroFunc f; void* arg; };
+struct Coro { void* sp; CoroFunc f; void* arg; void* base; };
 extern "C" void nds_coro_swap(void** save, void* to);
 extern "C" void nds_coro_start();
+extern "C" [[noreturn]] void nds_coro_load(void* sp);
 extern "C" [[noreturn]] void nds_coro_entry(Coro* c) { c->f(c->arg); std::abort(); }
 asm(R"(
     .text
@@ -17,6 +19,11 @@ nds_coro_swap:
     push %rbp; push %rbx; push %r12; push %r13; push %r14; push %r15
     mov %rsp, (%rdi)
     mov %rsi, %rsp
+    pop %r15; pop %r14; pop %r13; pop %r12; pop %rbx; pop %rbp
+    ret
+    .global nds_coro_load
+nds_coro_load:
+    mov %rdi, %rsp
     pop %r15; pop %r14; pop %r13; pop %r12; pop %rbx; pop %rbp
     ret
     .global nds_coro_start
@@ -28,6 +35,14 @@ nds_coro_start:
     .cfi_endproc
 )");
 static Coro* g_self;
+
+// The stack's lowest 64 bytes, a known pattern from its start: gone, the stack ran over its end (coro_stack_ok).
+static void canary_set(void* base) { std::memset(base, 0xA5, 64); }
+static bool canary_ok(const void* base) {
+    const uint8_t* p = (const uint8_t*)base;
+    for (int i = 0; i < 64; ++i) if (p[i] != 0xA5) return false;
+    return true;
+}
 Coro* coro_main() { static Coro m; if (!g_self) g_self = &m; return &m; }
 Coro* coro_new(CoroFunc f, void* arg, size_t stack) {
     stack = (stack + 15) & ~(size_t)15;
@@ -35,11 +50,14 @@ Coro* coro_new(CoroFunc f, void* arg, size_t stack) {
     if (!base) return nullptr;                  // (the caller says so: nds_fatal, OUT_OF_MEMORY)
     uint64_t* top = (uint64_t*)(base + stack) - 9;  // (16-aligned at the call in nds_coro_start)
     for (int i = 0; i < 8; ++i) top[i] = 0;
-    Coro* c = new (std::nothrow) Coro{top, f, arg};
+    Coro* c = new (std::nothrow) Coro{top, f, arg, base};
     if (!c) { std::free(base); return nullptr; }
+    canary_set(base);
     top[4] = (uint64_t)c;                       // rbx
     top[6] = (uint64_t)&nds_coro_start;         // the return address
     return c;
 }
 void coro_switch(Coro* to) { Coro* from = g_self; g_self = to; nds_coro_swap(&from->sp, to->sp); }
 Coro* coro_self() { return g_self; }
+bool coro_stack_ok(const Coro* c) { return !c->base || canary_ok(c->base); }
+void coro_jump(Coro* to) { g_self = to; nds_coro_load(to->sp); }

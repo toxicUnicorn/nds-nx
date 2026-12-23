@@ -279,6 +279,7 @@ static Thread* thread_for(ArmContext& c, uint32_t key) {
 }
 
 static void yield();
+static void stack_check();
 
 // Switch the running CPU to thread t, which goes to `key`; returns when the
 // calling thread is switched back in (its own key is then t->key).
@@ -296,6 +297,7 @@ static void switch_to(int cpu, Thread* t, uint32_t key) {
     yield();
     t->key = key;
     t->saved = false;
+    stack_check();
     g_cur[ci(cpu)] = t;
     nds_trace("ARM%d: to thread %d at %08X", cpu, t->num, key);
     coro_switch(t->co);
@@ -398,7 +400,19 @@ void nds_irq_raise(int cpu, int bit) {
     nds_irq_update(cpu);
 }
 
+// A thread's host stack run over its end corrupts whatever lies below it, silently: seen at each switch, and
+// reported from the main stack (the thread's own has no room left), where the CPUs are run.
+static int g_overflow;                  // the CPU whose thread's stack ran over (0: none)
+static void stack_check() {
+    Coro* self = coro_self();
+    if (self != g_main_co && !coro_stack_ok(self)) {
+        g_overflow = g_running ? g_running : 9;
+        coro_jump(g_main_co);           // never back, nothing written on this stack
+    }
+}
+
 static void yield() {
+    stack_check();
     int mine = perf_to(PERF_OTHER);                 // (the part it was in, again when it is switched in)
     coro_switch(g_main_co);
     perf_to(mine);
@@ -645,6 +659,11 @@ void arm_code_changed() {
     if (cpu.c.budget > 0) { g_set_aside[ci(g_running)] += cpu.c.budget; cpu.c.budget = 0; }
 }
 
+void arm_interp_vram7(uint32_t pc, uint32_t lr) {
+    if (!vram_page(7, pc, 0))           // (a bank taken from the ARM7 while it still runs there)
+        nds_once("vram7 run", pc >> 14, "ARM7: runs %08X, with no VRAM bank there (lr %08X)", pc, lr);   // (once a page)
+}
+
 void arm_stale(ArmContext& c, uint32_t key) {
     ++g_perf_count[3];
     trail_interpreted(c.cpu, "interpreted (changed)", key, c.r[14]);
@@ -705,6 +724,10 @@ static void run_cpu(int cpu) {
     g_running = cpu;
     perf_to(cpu == 9 ? PERF_ARM9 : PERF_ARM7);
     coro_switch(g_cur[ci(cpu)]->co);
+    if (g_overflow) {
+        nds_exit_kind("STACK_OVERFLOW");
+        nds_fatal("the host stack of an ARM%d thread ran over its end (%d MiB)", g_overflow, (int)(kStack >> 20));
+    }
     perf_to(PERF_OTHER);
     g_running = 0;
 }

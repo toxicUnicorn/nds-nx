@@ -25,6 +25,9 @@ int g_arm_interp_only;                  // the self-test's --interp: no recompil
 uint64_t g_arm_interpreted;
 #endif
 
+// The ARM7 interpreting VRAM: a line when no bank is there (machine.cpp; the tools' stub says nothing).
+void arm_interp_vram7(uint32_t pc, uint32_t lr);
+
 namespace {
 
 inline uint32_t sext(uint32_t v, int bits) { return (uint32_t)((int32_t)(v << (32 - bits)) >> (32 - bits)); }
@@ -706,6 +709,8 @@ template <int CPU> struct Interp {
 #endif
             flow = NEXT;
             uint32_t size;
+            // the ARM7 running VRAM no bank is in (a bank taken from it meanwhile): a line, once a place
+            if (ARM_UNLIKELY(pc >> 24 == 6) && CPU == 7) arm_interp_vram7(pc, c.r[14]);
             if (t) size = thumb(ld16(pc));
             else { arm(ld32(pc)); size = 4; }
             switch (flow) {

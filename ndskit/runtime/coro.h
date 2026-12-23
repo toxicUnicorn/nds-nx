@@ -11,5 +11,7 @@ typedef void (*CoroFunc)(void* arg);
 
 Coro* coro_main();                                      // the calling thread, as a coroutine
 Coro* coro_new(CoroFunc f, void* arg, size_t stack);    // starts on its first coro_switch; null: no memory for it
+[[noreturn]] void coro_jump(Coro* to);                  // to it, nothing of the caller kept (its stack may be full)
+bool coro_stack_ok(const Coro* c);                      // its stack has not run over its end (a mark at its bottom)
 void  coro_switch(Coro* to);                            // from the running coroutine
 Coro* coro_self();

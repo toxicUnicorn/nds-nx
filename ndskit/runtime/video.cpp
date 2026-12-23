@@ -171,6 +171,13 @@ static void rebuild() {
 void vram_cnt_write(int bank, uint8_t v) {
     if (g_cnt[bank] == v) return;
     gpu2d_sync();
+    // a bank coming to the ARM7 or leaving it (its code there, its work memory): in the last events, and a line
+    auto arm7 = [&](uint8_t x) { return bank >= 2 && bank <= 3 && (x & 0x87) == 0x82; };
+    if (arm7(g_cnt[bank]) != arm7(v)) {
+        nds_trail(9, arm7(v) ? "VRAM bank to the ARM7" : "VRAM bank from the ARM7", (uint32_t)bank, v);
+        nds_once("vram7", (uint32_t)bank << 8 | v, "VRAM: bank %c %s the ARM7 (VRAMCNT %02X, was %02X)", 'A' + bank,
+                 arm7(v) ? "to" : "taken from", v, g_cnt[bank]);
+    }
     g_cnt[bank] = v;
     nds_trace("VRAMCNT_%c = %02X", 'A' + bank, v);
     rebuild();
