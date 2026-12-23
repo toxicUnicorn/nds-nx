@@ -33,7 +33,9 @@ what it saw after it; the run reads them back (NDS_PEEK). A cartridge that does 
                   SWAP_BUFFERS, back when the VBlank runs them
   thread_reuse    a thread made again and again on one stack (as the SDK's threads come and go), by a context save
                   and load of the SDK's form: each takes up the context it should, and the runtime's threads (each
-                  with its host stack) do not grow with them: some are left for good after a save, some end"""
+                  with its host stack) do not grow with them: some are left for good after a save, some end
+  long_branch     Thumb: a function that goes on, by a bl, in a tail of its own past its end, which returns for it
+                  after a call and a branch over 30 instructions; and calls by bl to a leaf of the same size"""
 import argparse
 import concurrent.futures
 import os
@@ -870,10 +872,59 @@ def timer_dma_fifo():
     return a, idle7()
 
 
+def long_branch():
+    a = Prog(BASE9)
+    for k, r in ((0, 4), (2, 5)):                        # G(0): F by its own end; G(2): F by its tail
+        a.dp("mov", 0, 0, imm=k)
+        call(a, "H")
+        a.dp("mov", r, 0, rm=0)
+    a.finish([(4, 38, "eq"), (5, 60, "eq")])
+    a.label("H")
+    a.push([4, 14])
+    a.blx_imm("G")
+    a.pop([4, 15])
+    a.label("G")                                        # (F's callers return too: a return of F's lost is seen)
+    a.t_push([4], lr=True)
+    a.t_bl("F")
+    a.t_addi(0, 1)
+    a.t_pop([4], pc=True)
+    a.label("F")
+    a.t_push([4, 5, 6, 7], lr=True)
+    a.half(0xB084)                                      # sub sp, #16
+    a.t_mov_hi(4, 0)
+    a.t_cmpi(4, 2)
+    a.t_b("near", NE)
+    a.t_bl("tail")
+    a.label("near")
+    a.t_mov_hi(0, 4)
+    a.t_bl("leaf")
+    a.t_addi(0, 10)
+    a.half(0xB004)                                      # add sp, #16
+    a.t_pop([4, 5, 6, 7], pc=True)
+    a.label("leaf")                                     # r0 + 27
+    a.t_cmpi(0, 200)
+    a.t_b("big", EQ)
+    for _ in range(27):
+        a.t_addi(0, 1)
+    a.label("big")
+    a.t_bx(14)
+    a.label("tail")
+    a.t_mov_hi(0, 4)
+    a.t_bl("leaf")
+    a.t_cmpi(0, 0)
+    a.t_b("done", EQ)
+    for _ in range(30):
+        a.t_addi(0, 1)
+    a.label("done")
+    a.half(0xB004)
+    a.t_pop([4, 5, 6, 7], pc=True)
+    return a, idle7()
+
+
 TESTS = {f.__name__: f for f in (literal_write, unaligned, code_copy, dma_code, cache_flush, timer_irq, intr_wait,
                                  ipc_sync, ipc_fifo, shared_ram, dma_vblank, timer_cascade, gx_matrix, dma_display,
                                  mmem_capture, card_dma, card_dma_other, card_owner, vcount_write, vcount_irq,
-                                 timer_dma_fifo, thread_reuse)}
+                                 timer_dma_fifo, thread_reuse, long_branch)}
 
 
 def cartridge(name, arm9, arm7):

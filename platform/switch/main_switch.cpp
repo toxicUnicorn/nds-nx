@@ -163,11 +163,12 @@ int main(int argc, char** argv) {
     cfg.window = true;
     cfg.dump = false;                              // no memory dumps on the console
     std::string log = cfg.out + "/log.txt";
-    std::remove((log + ".prev").c_str());
-    std::rename(log.c_str(), (log + ".prev").c_str());
+    const uint64_t session = randomGet64();
+    session_begin(cfg.out, session);               // the session before's log, input and save set aside, all at once
     std::freopen(log.c_str(), "w", stderr);        // ndskit's notes, for reports
     static char logbuf[4096];                       // (its own: a write still goes out when memory has run out)
     std::setvbuf(stderr, logbuf, _IOLBF, sizeof logbuf);   // each line written at once: a crash keeps what came before it
+    nds_note("session id: %016llx", (unsigned long long)session);
     if (!moved_note.empty()) nds_note("saves: could not copy %s here; it is still there", moved_note.c_str());
 
     menu_read_banner(cfg.rom);
@@ -175,6 +176,7 @@ int main(int argc, char** argv) {
     g_session_hook = display_session_report;
     bool ok = display_open(true);
     if (ok && g_set.start_screen && !display_start_screen()) {
+        nds_note("recording: none (left from the start screen)");
         nds_note("exit: NORMAL_EXIT");             // (left from the start screen: the log's last line)
         display_close();
         romfsExit();
@@ -182,6 +184,7 @@ int main(int argc, char** argv) {
     }
     cfg.save = slot_path(g_set.slot);
     if (!ok || !nds_boot(cfg) || !audio_open(true, "")) {
+        nds_note("recording: none (the game did not start)");
         display_close();
         fail(("The game does not start. See " + log).c_str());
         romfsExit();
@@ -191,14 +194,12 @@ int main(int argc, char** argv) {
     g_thread_hook = [](int n) { svcSetThreadCoreMask(CUR_THREAD_HANDLE, n, 1u << n); };
     gpu2d_threads(2);
     {   // the save as this session starts (as booting left it: a .new taken back), and (input_record) what is pressed
-        // in it: a crash's run, played again on the PC (tools/repro.py); the session before's beside them as .prev
+        // in it: a crash's run, played again on the PC (tools/repro.py); the session before's went aside with its log
         const std::string at = cfg.out + "/session.sav";
-        std::remove((at + ".prev").c_str());
-        std::rename(at.c_str(), (at + ".prev").c_str());
         if (exists(cfg.save) && !copy_file(cfg.save, at))
             nds_note("saves: %s cannot be copied: this session cannot be played again from its save", at.c_str());
     }
-    input_record(cfg.out);
+    input_record(cfg.out, exists(cfg.save) ? cfg.save : "");
     for (;;) {
         g_2d_on = true;
         u64 t = armGetSystemTick();

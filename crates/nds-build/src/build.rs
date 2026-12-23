@@ -448,8 +448,38 @@ fn hide(c: &mut Command) {
     let _ = c;
 }
 
+/// The path as the disk has it: links followed as far as it exists, "." and ".." worked out; for comparisons.
+fn real_path(p: &Path) -> std::io::Result<PathBuf> {
+    let mut at = PathBuf::new();
+    for c in std::path::absolute(p)?.components() {
+        match c {
+            std::path::Component::ParentDir => { at.pop(); }
+            std::path::Component::CurDir => {}
+            c => at.push(c),
+        }
+        if let Ok(real) = std::fs::canonicalize(&at) {
+            at = real;
+        }
+    }
+    // (Windows tells no names apart by their case)
+    Ok(if cfg!(windows) { at.to_string_lossy().to_lowercase().into() } else { at })
+}
+
+/// The games' folder and the work folder must be apart: work folders are taken away when they grow too large, and a
+/// finished game must not lie in one (nor the work among the games).
+fn apart(out: &Path, work: &Path) -> Result<(), String> {
+    let e = |p: &Path, x: std::io::Error| format!("{}: {x}", p.display());
+    let (o, w) = (real_path(out).map_err(|x| e(out, x))?, real_path(work).map_err(|x| e(work, x))?);
+    if o.starts_with(&w) || w.starts_with(&o) {
+        return Err(format!("--out ({}) and --work ({}) are the same folder, or one is in the other: give two apart (what is \
+                            in the work folder is taken away when it grows too large)", out.display(), work.display()));
+    }
+    Ok(())
+}
+
 /// The game built: its .nro. `say` gets the lines the window follows.
 pub fn build(a: &Request, say: &(dyn Fn(&str) + Sync)) -> Result<PathBuf, String> {
+    apart(&a.out, &a.work)?;
     let root = root().ok_or("the runtime's sources are not found (ndskit/runtime): NDS_NX_ROOT=the folder that has them")?;
     let info = rominfo::read(&a.rom).map_err(|e| format!("{}: {e}", a.rom.display()))?;
     let cc = compiler().ok_or("the Switch's compiler is not here: nds-nx toolchain")?;
@@ -684,9 +714,28 @@ fn tree_size(p: &Path) -> u64 {
     std::fs::read_dir(p).map(|d| d.flatten().map(|e| tree_size(&e.path())).sum()).unwrap_or(0)
 }
 
+/// Whether a work folder holds what a build puts there and nothing else: no file of another name beside recomp/ and
+/// build/, and no game, cartridge or save anywhere in it. What cannot be read is not known to be so.
+fn only_work(p: &Path) -> bool {
+    fn no_game(d: &Path) -> bool {
+        let Ok(l) = std::fs::read_dir(d) else { return false };
+        l.into_iter().all(|e| e.is_ok_and(|e| {
+            let kept = e.path().extension().is_some_and(|x| ["nro", "nds", "sav"].iter().any(|k| x.eq_ignore_ascii_case(k)));
+            !kept && e.file_type().is_ok_and(|t| !t.is_dir() || no_game(&e.path()))
+        }))
+    }
+    let Ok(l) = std::fs::read_dir(p) else { return false };
+    l.into_iter().all(|e| e.is_ok_and(|e| match e.file_name().to_str() {
+        Some("recomp" | "build") => no_game(&e.path()),
+        Some(".lock" | ".built" | "icon.jpg" | "render_w_fsh.glsl") => e.file_type().is_ok_and(|t| t.is_file()),
+        _ => false,
+    }))
+}
+
 /// The work folders under root but `current`, the longest built ago first, taken away while they all hold more than
-/// `budget`; only folders a build made (recomp/, build/, .lock and .built in them, no link), and none another build
-/// holds (its .lock). What was taken away.
+/// `budget`; only folders a build made (recomp/, build/, .lock and .built in them, no link) that hold nothing else (an
+/// older version could build a game into its own work folder), and none another build holds (its .lock). What was
+/// taken away.
 pub fn prune_work(root: &Path, current: &Path, budget: u64) -> Vec<PathBuf> {
     // (a folder of ours: a real folder holding real recomp/, build/ and .lock, no link anywhere on the way; what cannot
     // be looked at is not taken for one)
@@ -697,6 +746,7 @@ pub fn prune_work(root: &Path, current: &Path, budget: u64) -> Vec<PathBuf> {
             && real(&p.join("build")).is_some_and(|m| m.is_dir())
             && real(&p.join(".lock")).is_some_and(|m| m.is_file())
             && real(&p.join(".built")).is_some_and(|m| m.is_file())     // (written by a build of this version on)
+            && only_work(p)
     };
     let free = |p: &Path| {
         std::fs::OpenOptions::new().write(true).open(p.join(".lock")).ok().filter(|l| l.try_lock().is_ok())
@@ -781,6 +831,61 @@ mod tests {
         held.try_lock().unwrap();
         assert!(prune_work(&root, &cur, 0).is_empty(), "one being built is left");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_work_folder_with_anything_else_in_it_stays() {
+        let root = scratch("mixed");
+        let make = |n: &str| {
+            let d = root.join(n);
+            std::fs::create_dir_all(d.join("recomp")).unwrap();
+            std::fs::create_dir_all(d.join("build").join("game")).unwrap();
+            for f in [".lock", ".built", "icon.jpg", "render_w_fsh.glsl", "build/game/a.o", "build/game.elf"] {
+                std::fs::write(d.join(f), [0u8; 10]).unwrap();
+            }
+            d
+        };
+        let cur = make("now");
+        let plain = make("plain");
+        // what an older version left where --out was --work: the game beside its work; a file of one's own; a save
+        // put into build/; a folder of one's own
+        let mixed: Vec<PathBuf> = [("game", "game.nro"), ("cart", "cartridge.txt"), ("notes", "keep.txt"), ("deep", "build/game/my.SAV")]
+            .iter().map(|(n, f)| { let d = make(n); std::fs::write(d.join(f), "mine").unwrap(); d }).collect();
+        let other = make("other");
+        std::fs::create_dir_all(other.join("photos")).unwrap();
+        let named = make("named"); // (a folder by the name of a file of ours)
+        std::fs::remove_file(named.join("icon.jpg")).unwrap();
+        std::fs::create_dir_all(named.join("icon.jpg")).unwrap();
+        std::fs::write(named.join("icon.jpg").join("keep.txt"), "mine").unwrap();
+        assert_eq!(prune_work(&root, &cur, 0), [plain.clone()]);
+        assert!(!plain.exists() && cur.exists() && other.join("photos").exists() && named.join("icon.jpg").join("keep.txt").exists());
+        assert!(mixed.iter().all(|d| d.join("build").join("game.elf").exists()));
+        assert_eq!(std::fs::read_to_string(root.join("game").join("game.nro")).unwrap(), "mine");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_games_and_the_work_must_be_apart() {
+        let d = scratch("apart");
+        let (a, b) = (d.join("a"), d.join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        assert!(apart(&a, &b).is_ok() && apart(&a, &d.join("ab")).is_ok(), "a name that only begins alike is another folder");
+        for (o, w) in [(a.clone(), a.clone()), (a.clone(), a.join("w")), (a.join("x").join("o"), a.clone()), (a.clone(), b.join("..").join("a")),
+                       (d.join(".").join("a"), a.clone())] {
+            assert!(apart(&o, &w).is_err(), "{} {}", o.display(), w.display());
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&a, d.join("link")).unwrap();
+            assert!(apart(&d.join("link"), &a).is_err() && apart(&a, &d.join("link").join("w")).is_err());
+        }
+        #[cfg(windows)]
+        assert!(apart(&a, &d.join("A")).is_err());
+        // (refused before anything is written)
+        let mut r = Request::new(d.join("none.nds"), &d);
+        (r.out, r.work) = (d.join("new"), d.join("new"));
+        assert!(build(&r, &|_: &str| {}).unwrap_err().contains("--work") && !d.join("new").exists());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     fn scratch(name: &str) -> PathBuf {

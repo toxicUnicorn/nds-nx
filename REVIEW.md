@@ -12,6 +12,8 @@ The tag `v1.0.0` (`e2509be`) and the changes since `v0.6.0` in 20 files were che
 
 **For 1.0.1.** Before writing anything, check whether the actual paths are the same or nested. Refuse to clean old folders that contain finished results or unknown files, even after the parameters have changed. Add tests for identical and nested paths, a mixed old cache and an ordinary cleanup. Until this is fixed, keep `--work` apart from results and your own files.
 
+**Fixed in 1.0.1, reviewed by Codex.** `build()` refuses the same or nested paths before it writes anything, with links and Windows letter case resolved. `prune_work()` leaves a work folder when anything a build does not put there lies directly in it, or a `.nro`, `.nds` or `.sav` lies anywhere inside. Other files placed inside `build/` or `recomp/` are not protected: those two folders are disposable. Tests in `build.rs` cover identical and nested paths, mixed old folders and an ordinary cleanup.
+
 ### R2 · P2 · The log and the input can belong to different sessions
 
 In `platform/switch/main_switch.cpp:166–201` the log is rotated before the start screen. The rotation of `session.sav` and the call to `input_record()` happen after the game and the audio have started. If, after session A, the user leaves from the start screen of B, `log.txt.prev` belongs to A, while `input.txt.prev` may be older still. A similar risk arises when the start fails.
@@ -19,6 +21,8 @@ In `platform/switch/main_switch.cpp:166–201` the log is rotated before the sta
 **Check.** The order of rotation was modelled on test files. The real `nds-nx report` packed different generations of recordings without a warning. No saves got into the ZIP. The scenario was not checked on the console.
 
 **For 1.0.1.** Introduce a shared session identifier, align the moment at which the three files are rotated and mark a missing recording explicitly. The tests must cover a run of A, an early exit from B, a loading error and the next successful run. Keep it possible to match the last crash with the right input without adding saves to the report.
+
+**Fixed in 1.0.1, reviewed by Codex.** `session_begin()` rotates the three files together before the log is opened. The log and `input.txt` carry the same session ID. `session.sav` carries none: the log gives its length and CRC, and only when it equals the save the session starts with. Otherwise the log says that it is not known or that nothing was recorded. `nds-nx report` adds `sessions.txt`. `tests/sessions.py` runs the sequence on the runtime's own `input.cpp`. It has not been run on the console.
 
 ### R3 · P2 · A match in the kind of ending can hide different failures
 
@@ -28,15 +32,21 @@ In `platform/switch/main_switch.cpp:166–201` the log is rotated before the sta
 
 **For 1.0.1.** Check the available ROM fingerprint, the revision and the build data. Tell apart a possible match, a match confirmed by CPU, address and reason, and insufficient data. Add negative tests for different errors on neighbouring frames, another ROM and an incomplete log.
 
+**Fixed in 1.0.1, reviewed by Codex.** `repro.py` stops before it builds when the cartridge or the files do not match the log. It returns CONFIRMED only for the same kind, CPU, reason and addresses within three frames. The verdicts are POSSIBLE, DIFFERENT and NOT ENOUGH otherwise. The negative tests are in `tests/sessions.py`.
+
 ### R4 · P1 · Ōkamiden, crash in the intro
 
 A community report. The game crashes while the sun is being drawn. The reporter used a clean ROM without an AP patch: USA, code BOOE, revision 0. Their build is v0.6.0 (`69d6e68`). There is no input recording: v0.6.0 does not make one.
 
 **Reported signature.** ARM9 loads overlay 10. An indirect jump to `020D2A88` is then interpreted. The run ends with `GUEST_FATAL`: ARM9 returned to `020381A8`, expected `020F2A73`. This describes the failure, not its cause.
 
-**Check.** A local copy of the same code and revision is available for reproduction. Its archive's CRC has been verified. The crash is reproduced on the PC with v1.0.0: the headless host, AOT code without a profile, scripted input from a new game. After the prompt to draw a circle, opening the brush with L or R loads overlay 10. The run ends 32 frames later with the reported jump and the same two return addresses, before the scripted stroke begins. Three input variants ended identically. An interpreter run with an earlier input script did not open the brush, so the interpreter has not been compared at this point. There are no conclusions about the cause, and v1.0.0 has not been checked on the Switch.
+**Check.** A local copy of the same code and revision is available for reproduction. Its archive's CRC has been verified. The crash is reproduced on the PC with v1.0.0: the headless host, AOT code without a profile, scripted input from a new game. After the prompt to draw a circle, opening the brush with L or R loads overlay 10. The run ends 32 frames later with the reported jump and the same two return addresses. The interpreter passes this point with the same input.
 
-**For 1.0.1.** Compare AOT with the interpreter at the reproduced point, then find the cause. Confirm the transition to the next scene on the Switch.
+**Cause.** A Thumb function longer than the 2 KB range of `b` reaches its own tail with a `bl`. The tail returns for the whole function. `discover.rs` recognised such a tail only in a straight line of 24 instructions. This one is longer and has branches, so it was compiled as a function that is called.
+
+**Fixed in 1.0.1, reviewed by Codex.** The rule follows the paths from the target, up to 2,048 instructions in all. A target that gives back stack it did not take is a continuation. Code that takes stack or returns through `lr` is a function, and a target in another overlay stays a call. There are no game addresses in the rule. The unit tests in `discover.rs` and the ROM test `long_branch` failed before the change and pass after it. With the fix, AOT code opens the brush, the game accepts a drawn sun and the next cutscene plays. `tools/validate.py` found no differing calls in that scene, nor in the seven other local games whose generated code changed. The Switch has not been checked.
+
+**For 1.0.1.** Confirm the transition to the next scene on the Switch.
 
 ### OPS-03 kanban
 

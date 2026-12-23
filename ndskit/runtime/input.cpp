@@ -8,6 +8,7 @@
 // moves it from one point to the other (a stroke: a signature, a swipe). Each lasts
 // FRAMES VBlanks (9 by default, about the oracle's 0.15 s press).
 #include "nds.h"
+#include "rt.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -89,15 +90,54 @@ void input_vblank(uint64_t vbl) {
 }
 
 // ---- a session's input, kept and played again ------------------------------------------------
-void input_record(const std::string& dir) {
+static uint64_t g_session;
+
+void session_begin(const std::string& dir, uint64_t id) {
+    g_session = id;
+    for (const char* n : {"log.txt", "input.txt", "session.sav"}) {
+        const std::string f = dir + "/" + n;
+        std::remove((f + ".prev").c_str());         // (gone also when the session before has no such file)
+        std::rename(f.c_str(), (f + ".prev").c_str());
+    }
+}
+
+// A file's length and CRC; false when it cannot be read whole.
+static bool file_sum(const std::string& path, size_t& len, uint32_t& crc) {
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return false;
+    static uint8_t buf[4096];
+    len = 0; crc = 0;
+    for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0; len += n) crc = nds_crc32(buf, n, crc);
+    const bool ok = !std::ferror(f);
+    std::fclose(f);
+    return ok;
+}
+
+// What session.sav is, for the log. It is taken for the save the session starts with only when it is the same: the
+// session before's may still lie there (it could not be set aside), a copy may have failed.
+static std::string session_save(const std::string& dir, const std::string& save) {
+    const std::string at = dir + "/session.sav";
+    size_t n, m;
+    uint32_t a, b;
+    if (save.empty()) {
+        std::remove(at.c_str());                    // (another session's, if any: this one has none)
+        if (FILE* f = std::fopen(at.c_str(), "rb")) { std::fclose(f); return "session.sav not known (another session's could not be removed)"; }
+        return "no session.sav";
+    }
+    if (!file_sum(save, n, a) || !file_sum(at, m, b) || n != m || a != b) return "session.sav not known (the save could not be copied)";
+    char s[64];
+    std::snprintf(s, sizeof s, "session.sav %zu bytes, crc32 %08X", m, b);
+    return s;
+}
+
+void input_record(const std::string& dir, const std::string& save) {
     const std::string f = dir + "/input.txt";
-    std::remove((f + ".prev").c_str());
-    std::rename(f.c_str(), (f + ".prev").c_str());
     g_rec = std::fopen(f.c_str(), "w");
-    if (!g_rec) { nds_note("input: %s cannot be written: this session's input is not kept", f.c_str()); return; }
+    if (!g_rec) { nds_note("recording: none (%s cannot be written)", f.c_str()); return; }
     static char buf[4096];
     std::setvbuf(g_rec, buf, _IOFBF, sizeof buf);
-    std::fprintf(g_rec, "nds-input 1\n");
+    std::fprintf(g_rec, "nds-input 1\n# session %016llx\n", (unsigned long long)g_session);
+    nds_note("recording: input.txt; %s", session_save(dir, save).c_str());
     g_rec_dirty = true;
 }
 
@@ -130,7 +170,8 @@ static size_t g_replay_next;
 bool input_replay(const std::string& file) {
     FILE* f = std::fopen(file.c_str(), "r");
     if (!f) return false;
-    // its first line "nds-input 1", then a change a line, in the order of the frames; anything else: not taken
+    // its first line "nds-input 1", then a change a line, in the order of the frames ('#': a comment, the session's
+    // number); anything else: not taken
     char line[128];
     auto chomp = [](char* l) { size_t n = std::strlen(l); while (n && (l[n - 1] == '\n' || l[n - 1] == '\r')) l[--n] = 0; };
     bool ok = std::fgets(line, sizeof line, f) && (chomp(line), !std::strcmp(line, "nds-input 1"));
@@ -141,6 +182,7 @@ bool input_replay(const std::string& file) {
         int p, x, y, end = 0;
         ++n;
         chomp(line);                                    // (a copy made on Windows: CR LF)
+        if (line[0] == '#') continue;
         ok = std::sscanf(line, "%llu %x %x %d %d %d%n", &v, &k, &e, &p, &x, &y, &end) == 6 && line[end] == 0 &&
              k <= 0x3FF && e <= 0x7F && (p == 0 || p == 1) && x >= 0 && x < 256 && y >= 0 && y < 192 &&
              (g_replay.empty() || v >= g_replay.back().vbl);

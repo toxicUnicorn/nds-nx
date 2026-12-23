@@ -15,6 +15,35 @@ pub fn build_id(log: &str) -> Option<String> {
     })
 }
 
+/// The session a log is of ("session id: ID", from 1.0.1 on).
+fn session_of_log(log: &str) -> Option<&str> {
+    log.lines().find_map(|l| l.split_once("] session id: ")).map(|(_, id)| id.trim())
+}
+
+/// The session an input.txt is of (its second line).
+fn session_of_input(input: &str) -> Option<&str> {
+    input.lines().nth(1)?.strip_prefix("# session ").map(str::trim)
+}
+
+/// Whether a log and the input beside it are of one session, in words.
+fn sessions(log_name: &str, log: &str, input_name: &str, input: Option<&str>) -> String {
+    let none = log.lines().rev().find_map(|l| l.split_once("] recording: none")).map(|(_, why)| why.trim());
+    let of = session_of_log(log);
+    let words = match (input, of) {
+        (None, _) => match none {
+            Some(why) => format!("no input was recorded {why}"),
+            None => format!("{input_name} is missing"),
+        },
+        (Some(i), Some(id)) => match session_of_input(i) {
+            Some(x) if x == id => format!("{input_name} is of the same session"),
+            Some(_) => format!("{input_name} IS OF ANOTHER SESSION: not to be played for this log"),
+            None => format!("{input_name} names no session: not known to be this log's"),
+        },
+        (Some(_), None) => format!("the log names no session (made before 1.0.1): {input_name} is not known to be of the same one"),
+    };
+    format!("{log_name}{}: {words}\n", of.map(|id| format!(" (session {id})")).unwrap_or_default())
+}
+
 /// The offsets into the program a crash of it names ("host: crash ...: pc +X, lr +Y" and the "calls: +A +B ..."
 /// line after it), the last crash's, in order.
 pub fn crash_places(log: &str) -> Vec<u64> {
@@ -64,12 +93,18 @@ pub fn report(dir: &Path, out: &Path) -> Result<Vec<String>, String> {
     }
     let mut extra: Vec<(String, String)> = vec![];
     let mut builds = vec![];
+    let mut whose = String::new();
     // each log: its build's manifest and map, and its crash's places named (a crash may be the session before's)
     for (log_name, suffix) in [("log.txt", ""), ("log.txt.prev", "-prev")] {
         if !real(&dir.join(log_name)) {
             continue;
         }
         let log = std::fs::read_to_string(dir.join(log_name)).map_err(|e| format!("{}: {e}", dir.join(log_name).display()))?;
+        let input_name = log_name.replace("log.txt", "input.txt");
+        // (as bytes: a file cut short by a full card is still told)
+        let input = files.iter().find(|(n, _)| *n == input_name).and_then(|(_, p)| std::fs::read(p).ok());
+        let input = input.map(|b| String::from_utf8_lossy(&b).into_owned());
+        whose += &sessions(log_name, &log, &input_name, input.as_deref());
         let Some(id) = build_id(&log) else {
             extra.push((format!("build{suffix}.txt"), format!("({log_name} names no build: made by a version before 0.6)\n")));
             continue;
@@ -90,6 +125,7 @@ pub fn report(dir: &Path, out: &Path) -> Result<Vec<String>, String> {
             extra.push((format!("crash-places{suffix}.txt"), text));
         }
     }
+    extra.push(("sessions.txt".into(), whose));
     // (never over a file that is there: a report before, or anything else)
     let f = std::fs::OpenOptions::new().write(true).create_new(true).open(out).map_err(|e| format!("{}: {e}", out.display()))?;
     let mut z = zip::ZipWriter::new(f);
@@ -126,6 +162,20 @@ mod tests {
     }
 
     #[test]
+    fn a_log_and_an_input_of_two_sessions_are_told_apart() {
+        let log = |id: &str| format!("[ 0:000 -] session id: {id}\n[ 9:0 9] exit: GUEST_FATAL\n");
+        let input = |id: &str| format!("nds-input 1\n# session {id}\n5 3FE 7F 0 0 0\n");
+        let say = |l: &str, i: Option<&str>| sessions("log.txt", l, "input.txt", i);
+        assert_eq!(say(&log("aa"), Some(&input("aa"))), "log.txt (session aa): input.txt is of the same session\n");
+        assert!(say(&log("aa"), Some(&input("bb"))).contains("ANOTHER SESSION"));
+        assert!(say(&log("aa"), Some("nds-input 1\n5 3FE 7F 0 0 0\n")).contains("not known"));
+        assert!(say("[ 0:0 -] exit: NORMAL_EXIT\n", Some(&input("aa"))).contains("before 1.0.1"));
+        assert!(say(&log("aa"), None).contains("missing"));
+        let left = log("aa") + "[ 0:000 -] recording: none (left from the start screen)\n";
+        assert!(say(&left, None).contains("no input was recorded (left from the start screen)"));
+    }
+
+    #[test]
     fn a_report_holds_the_log_and_the_input_never_the_save() {
         let d = std::env::temp_dir().join(format!("nds-report-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -135,7 +185,7 @@ mod tests {
         std::fs::write(d.join("session.sav"), [0u8; 16]).unwrap();
         let out = d.join("r.zip");
         let held = report(&d, &out).unwrap();
-        assert_eq!(held, ["log.txt", "input.txt", "build.txt"]);
+        assert_eq!(held, ["log.txt", "input.txt", "build.txt", "sessions.txt"]);
         let z = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();
         assert!(z.file_names().all(|n| !n.ends_with(".sav")));
         let _ = std::fs::remove_dir_all(&d);

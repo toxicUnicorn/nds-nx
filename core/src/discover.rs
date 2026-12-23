@@ -73,6 +73,13 @@ struct Walk {
     missed: bool,
 }
 
+/// What a Thumb `bl` goes to (after_bl): where its caller goes on, a function, or neither to be told.
+enum After {
+    Goes,
+    Function,
+    Unknown,
+}
+
 /// What a descent gathers as it goes.
 #[derive(Default)]
 struct Trace {
@@ -438,10 +445,15 @@ impl<'a> Program<'a> {
             let far = self.far_bl.len();
             let (f, bad) = self.descend_once(entry, thumb, commit, &joins, t);
             if let (true, Some(&lo), Some(&hi)) = (thumb, f.code.first(), f.code.last()) {
-                // a bl into the middle of its own function is a long branch too
+                // a bl to where it goes on, or into the middle of it, is a long branch too; one to a function that lies
+                // between its parts is a call, and so is one into an overlay from outside it (another may lie there)
                 for &a in &f.code {
                     let i = self.mem.insn(a, true).unwrap();
-                    if i.op == Op::Bl && i.target.is_some_and(|to| lo < to && to <= hi || self.continues_caller(to)) {
+                    if i.op == Op::Bl && i.target.is_some_and(|to| !self.mem.crosses(entry, to) && match self.after_bl(to) {
+                        After::Goes => true,
+                        After::Function => false,
+                        After::Unknown => lo < to && to <= hi,
+                    }) {
                         self.far_bl.insert(a);
                     }
                 }
@@ -990,25 +1002,60 @@ impl<'a> Program<'a> {
         None
     }
 
-    /// Thumb code at `a` that gives back stack it did not take (`add sp, #n` or a pop before any push or `sub sp`), in
-    /// a straight line up to its first transfer: its caller's own continuation, out of line, which a `bl` reaches
-    /// as a branch (Star Fox Command). It returns for that caller.
-    fn continues_caller(&self, a: u32) -> bool {
-        let mut pc = a;
-        for _ in 0..24 {
-            let Some(i) = self.mem.insn(pc, true) else { return false };
-            let sp = |r: Option<u8>| r == Some(13);
-            match i.op {
-                Op::Stm if sp(i.rn) => return false,
-                Op::Sub if sp(i.rd) => return false,
-                Op::Add if sp(i.rd) && sp(i.rn) && i.imm.is_some() => return true,
-                Op::Ldm if sp(i.rn) && i.writeback => return true,
-                _ if i.writes_pc() && !i.is_call() && i.cond == AL => return false,
-                _ => {}
+    /// What the Thumb code a `bl` goes to is. Code that gives back stack it did not take (`add sp, #n` or a pop before
+    /// any push or `sub sp`), on some path from there, is its caller's own continuation, out of line, which the
+    /// `bl` reaches as a branch (a function longer than `b`'s 2 KB: Star Fox Command, Okamiden): it returns for
+    /// that caller. Else, code that takes stack or returns to lr is a function. A path ends where it takes stack or
+    /// leaves; a call on it comes back.
+    fn after_bl(&self, a: u32) -> After {
+        const MOST: usize = 2048; // instructions looked at: past them, not known to be one
+        let sp = |r: Option<u8>| r == Some(13);
+        let (mut todo, mut seen, mut gives) = (vec![a], Set::<u32>::default(), Vec::new());
+        let mut function = false;
+        let mut own: Set<u32> = Set::default(); // the bytes loaded as literals: no code, though they may read as a pop
+        while let Some(mut pc) = todo.pop() {
+            while seen.len() < MOST && !own.contains(&pc) && seen.insert(pc) {
+                let Some(i) = self.mem.insn(pc, true) else { break };
+                if let (Some(n), Some(at)) = (i.literal_size(), i.target) {
+                    own.extend(at..at + n);
+                }
+                match i.op {
+                    Op::Undefined | Op::BlHi | Op::BlLo | Op::BlxLo => break,
+                    Op::Add | Op::Sub if sp(i.rd) && i.imm == Some(0) => {} // (sp as it was: says nothing)
+                    Op::Stm | Op::Sub if sp(if i.op == Op::Stm { i.rn } else { i.rd }) => {
+                        function = true;
+                        break;
+                    }
+                    Op::Add if sp(i.rd) && sp(i.rn) && i.imm.is_some() => {
+                        gives.push(pc);
+                        break;
+                    }
+                    Op::Ldm if sp(i.rn) && i.writeback => {
+                        gives.push(pc);
+                        break;
+                    }
+                    Op::B => {
+                        let Some(to) = i.target else { break };
+                        if i.cond == AL {
+                            pc = to;
+                            continue;
+                        }
+                        todo.push(to);
+                    }
+                    _ if i.writes_pc() && !i.is_call() => {
+                        function |= i.op == Op::Bx && i.rm == Some(14);
+                        break;
+                    }
+                    _ => {}
+                }
+                pc = pc.wrapping_add(i.size as u32);
             }
-            pc += i.size as u32;
         }
-        false
+        match (gives.iter().any(|pc| !own.contains(pc)), function) {
+            (true, _) => After::Goes,
+            (_, true) => After::Function,
+            _ => After::Unknown,
+        }
     }
 
     /// The instruction before a: in Thumb a `bl` (two halfwords) when one ends there.
@@ -1451,6 +1498,74 @@ mod tests {
         let p = run(&[0xE350_0001, 0x908F_F100, 0xEA00_0001, 0xEA00_0001, 0xEA00_0001, 0xE12F_FF1E, 0xE12F_FF1E, 0xE12F_FF1E]);
         assert_eq!(p.switches.get(&0x0200_0004), Some(&vec![0x0200_0008, 0x0200_000C, 0x0200_0010]));
         assert_eq!(found(&p), [(0, (0..8).map(|k| 4 * k).collect())]);
+    }
+
+    /// The words of these Thumb halfwords after `blx` to them from ARM (0x00: blx 8; 0x04: bx lr; 0x08: they start).
+    fn thumb(halves: &[u16]) -> Vec<u32> {
+        let mut words = vec![0xFA00_0000, 0xE12F_FF1E];
+        words.extend(halves.chunks(2).map(|h| h[0] as u32 | (*h.get(1).unwrap_or(&0x46C0) as u32) << 16));
+        words
+    }
+
+    /// `bl` from halfword `at` to halfword `to` (of the same list).
+    fn bl(at: usize, to: usize) -> [u16; 2] {
+        let off = (to as i32 - at as i32 - 2) * 2;
+        [0xF000 | (off >> 12 & 0x7FF) as u16, 0xF800 | (off >> 1 & 0x7FF) as u16]
+    }
+
+    #[test]
+    fn a_bl_to_its_callers_own_tail_is_a_branch() {
+        // push {r4, lr}; sub sp, #8; cmp r0, #0; bne +2; bl tail; add sp, #8; pop {r4, pc}; then a leaf, then
+        // the tail: a call, a branch over more than a few instructions, and only then the frame given back
+        let (leaf, tail) = (10, 14);
+        let mut h = vec![0xB510, 0xB082, 0x2800, 0xD101, 0, 0, 0xB002, 0xBD10, 0x46C0, 0x46C0];
+        h[4..6].copy_from_slice(&bl(4, tail));
+        h.extend([0x3001, 0x4770, 0x46C0, 0x46C0]); // the leaf: adds r0, #1; bx lr
+        h.extend(bl(tail, leaf));
+        h.extend([0x2800, 0xD01D]); // cmp r0, #0; beq over the next 30
+        h.extend([0x3001; 30]);
+        h.extend([0xB002, 0xBD10]);
+        let p = run(&thumb(&h));
+        let f = p.functions().iter().find(|f| f.entry == 0x0200_0008).unwrap();
+        assert!(f.sites.get(&0x0200_0010).is_some_and(|s| s.kind == Kind::Jump), "the bl to the tail is a branch");
+        assert!(f.has(0x0200_0008 + 2 * tail as u32) && !p.functions().iter().any(|f| f.entry == 0x0200_0008 + 2 * tail as u32));
+        // the bl to the leaf, in the tail, stays a call
+        assert!(!f.sites.contains_key(&(0x0200_0008 + 2 * tail as u32)));
+        assert!(p.functions().iter().any(|f| f.entry == 0x0200_0008 + 2 * leaf as u32 && f.thumb));
+    }
+
+    #[test]
+    fn a_bl_into_an_overlay_is_a_call_whatever_lies_there() {
+        // push {lr}; bl overlay; pop {pc}; what this overlay has there gives back stack: another one's function is meant
+        let mut h = vec![0xB500, 0, 0, 0xBD00];
+        h[1..3].copy_from_slice(&bl(1, 0x7C));
+        let bytes = |w: Vec<u32>| w.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
+        let main = Loaded::new(Segment { base: 0x0200_0000, data: bytes(thumb(&h)), overlay: None });
+        let over = Loaded::new(Segment { base: 0x0200_0100, data: bytes(vec![0xBD10_B002]), overlay: Some(0) });
+        let p = Program::new(&[main, over], Arch::V5TE, &[0x0200_0000], None).run();
+        let f = p.functions().iter().find(|f| f.entry == 0x0200_0008).unwrap();
+        assert!(!f.sites.contains_key(&0x0200_000A) && f.has(0x0200_000E));
+    }
+
+    #[test]
+    fn a_bl_to_a_function_is_a_call_whatever_its_shape() {
+        // each callee returns to its caller: a leaf with branches, one that takes its frame on one path only, one
+        // with a literal that reads as a pop, one that adds nothing to sp
+        let callees: [&[u16]; 4] = [
+            &[0x2800, 0xD001, 0x3001, 0x4770, 0x3801, 0x4770],
+            &[0x2800, 0xD001, 0xB510, 0xBD10, 0x4770, 0x46C0],
+            &[0x4800, 0x4770, 0xBD10, 0xB002],
+            &[0xB000, 0x3001, 0x4770, 0x46C0],
+        ];
+        for body in callees {
+            let mut h = vec![0xB510, 0, 0, 0xBD10, 0x46C0, 0x46C0];
+            h[1..3].copy_from_slice(&bl(1, 6));
+            h.extend(body);
+            let p = run(&thumb(&h));
+            let f = p.functions().iter().find(|f| f.entry == 0x0200_0008).unwrap();
+            assert!(!f.sites.contains_key(&0x0200_000A), "{body:04X?}");
+            assert!(p.functions().iter().any(|f| f.entry == 0x0200_0014 && f.thumb), "{body:04X?}: {:?}", found(&p));
+        }
     }
 
     #[test]

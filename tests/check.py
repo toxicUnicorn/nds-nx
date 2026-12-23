@@ -30,6 +30,7 @@ def checks(full):
         ("fuzzing, kept cases", [PY, "tests/fuzz.py", "--regressions"]),
         ("validate.py's verdicts", [PY, "tests/validate_status.py"]),
         ("switch_logs.py", [PY, "tests/switch_logs.py"]),
+        ("sessions and repro.py", [PY, "tests/sessions.py"]),
         ("compatibility list", [PY, "tools/compat.py", "--check"]),
     ]
     cargo = shutil.which("cargo") or os.path.expanduser("~/.cargo/bin/cargo")

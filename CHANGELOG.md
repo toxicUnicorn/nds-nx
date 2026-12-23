@@ -4,6 +4,23 @@
 
 What each version changed, newest first. How each game plays: [COMPATIBILITY.md](COMPATIBILITY.md).
 
+## 1.0.1 (23 December 2026)
+
+- Ōkamiden no longer crashes when the brush is opened to draw the sun in the opening (checked on the PC, not yet on
+  the console). A Thumb function longer than 2 KB can go on, by a `bl`, in a tail of its own: such a tail was
+  taken for another function when it was long or had branches. The same rule keeps a real call a call when the function called
+  lies between the two parts. A game gets the fix once it is built again.
+- `nds-nx build`: `--out` and `--work` must be apart (not one folder, nor one in the other), and the clean-up of old
+  work folders leaves a game's work folder alone when anything but the build's own files lies directly in it, or a
+  `.nro`, `.nds` or `.sav` anywhere in it. Its `build` and `recomp` folders stay disposable: other files put inside
+  them can still be removed.
+- A session's log, input and starting save are set aside together, so a run that ends at the start screen no longer
+  leaves a log beside another session's input. The log and the input carry the same session number; the save has
+  none, and is matched by the length and CRC in the log. `nds-nx report` adds `sessions.txt`,
+  which says whether each log and input belong together.
+- `tools/repro.py` checks the cartridge and the files against the log before it plays, and says CONFIRMED only for
+  the same CPU, reason and addresses; otherwise POSSIBLE, DIFFERENT or NOT ENOUGH.
+
 ## 1.0.0 (23 December 2026)
 
 - A crash on the console can be played again on the PC: each session keeps what was pressed, frame by frame

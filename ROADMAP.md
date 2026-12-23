@@ -17,7 +17,7 @@ On v1.0, record baseline results without scripts. For each game, note the build,
 | R2 | P2 | Consistent rotation of the log, the input and the starting save | After an early exit, files of different sessions are not mixed. |
 | R3 | P2 | Accuracy of the verdict that a crash was repeated | Two different crashes of the same kind on neighbouring frames are not taken for a confirmed repeat. |
 
-The [release review](REVIEW.md) gives the evidence for R1–R3. R4 came from the community. According to the report, a clean ROM without an AP patch was used. The reporter's game is USA, code BOOE, revision 0, and the build is v0.6.0 (`69d6e68`). The crash is reproduced on the PC with v1.0.0 and a local copy of the same revision, with the signature given in the review. It happens when the brush is opened, before the stroke. It is not confirmed on the Switch with v1.0.0. Next, compare AOT with the interpreter and locate the first divergence. If both paths fail in the same way, check the shared runtime. Once located, add a minimal test of the shared mechanism and repeat the scene on the console.
+The [release review](REVIEW.md) gives the evidence for R1–R3. R4 came from the community. According to the report, a clean ROM without an AP patch was used. The reporter's game is USA, code BOOE, revision 0, and the build is v0.6.0 (`69d6e68`). The crash was reproduced on the PC with v1.0.0 and a local copy of the same revision. All four fixes are written for 1.0.1 with tests of the shared mechanisms and have passed Codex's review. What remains for R4 is to repeat the scene on the console.
 
 ## GNU/Linux · Graphical client and installation
 

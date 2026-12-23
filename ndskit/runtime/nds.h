@@ -246,8 +246,14 @@ void input_vblank(uint64_t vblank);     // sets the buttons and the stylus held 
 // with input_host, which notes each change in DIR/input.txt ("VBLANK KEYS EXTKEYS PEN X Y", KEYS and EXTKEYS as
 // KEYINPUT and EXTKEYIN have them, in hex) once input_record(DIR) has started it; the one before is input.txt.prev.
 // input_replay(FILE) plays such a file: input_replay_frame after each frame sets what was held from then on.
+// A session's files are its log.txt, input.txt and session.sav (the save as it began). session_begin, before the log is
+// opened, sets all three of the session before aside at once (.prev), so that a session that ends before the game
+// starts leaves none behind of another; its number is in the log ("session id: ...") and in input.txt's second line,
+// a comment. input_record, given the save the session starts with ("": none), says in the log what was recorded
+// ("recording: ..."): session.sav's length and CRC only when it is that save, "not known" otherwise.
+void session_begin(const std::string& dir, uint64_t id);
 void input_host(uint16_t keys, uint16_t ext, bool pen, int x, int y);
-void input_record(const std::string& dir);
+void input_record(const std::string& dir, const std::string& save);
 void input_record_flush();
 bool input_replay(const std::string& file);
 void input_replay_frame();
