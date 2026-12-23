@@ -266,7 +266,8 @@ uint32_t nds_mmio_read(int cpu, uint32_t a, int size) {
 void nds_mmio_write(int cpu, uint32_t a, uint32_t v, int size) {
     switch (a >> 24) {
     case 0x04: io_write(cpu, a, v, size); return;
-    case 0x05: if (cpu == 9) { gpu2d_sync(); if (size > 1) { std::memcpy(&g_palette[a & 0x7FF], &v, size); ++g_palette_writes; } return; } break;
+    // (the lines being drawn keep the colours they were handed with: no wait for them)
+    case 0x05: if (cpu == 9) { if (size > 1) { std::memcpy(&g_palette[a & 0x7FF], &v, size); ++g_palette_writes; } return; } break;
     case 0x06: vram_write(cpu, a, v, size); return;
     case 0x07: if (cpu == 9) { gpu2d_sync(); if (size > 1) std::memcpy(&g_oam[a & 0x7FF], &v, size); return; } break;
     case 0x08: case 0x09: case 0x0A: return;

@@ -18,9 +18,10 @@
 //
 // Threads: the two engines share nothing but what they read, so each may have
 // a thread of its own (gpu2d_threads). A line is handed over with the registers
-// as they are at its start; whoever writes to memory the engines read (the
-// palettes, OAM, their VRAM, the banks' mapping) calls gpu2d_sync first, which
-// waits for the lines handed over so far: the picture is the same as without.
+// as they are at its start, and the palettes' colours as they are then (a set
+// of its own: colours()); whoever writes to other memory the engines read (OAM,
+// their VRAM, the banks' mapping) calls gpu2d_sync first, which waits for the
+// lines handed over so far: the picture is the same as without.
 //
 // Colours are kept as the DS keeps them inside, 6 bits a component: a
 // palette's 5-bit component c is 2c.
@@ -114,7 +115,16 @@ enum : uint32_t {
 static const int PX_LAYER = 18;                     // bits 18-20, once on the line: 0-3 BG, 4 OBJ, 5 backdrop
 
 // A line to draw: the engine's registers (0x00-0x6F) and what else it depends on.
+// An engine's 512 colours (BG, then OBJ) as c666 makes them, as they were when a line was handed over: a palette
+// written while lines are being drawn makes a new set for the lines after it (the game does not wait for those
+// before), the lines before keep theirs. `users`: the lines handed over with it not yet drawn.
+struct Colours {
+    uint32_t c[512];
+    std::atomic<uint32_t> users{0};
+};
+
 struct LineJob {
+    Colours* colours;
     int e, y;                                       // the engine, the line
     uint32_t cap;                                   // g_cap
     int32_t ref[2][2];                              // the affine reference points
@@ -128,8 +138,8 @@ struct Line {
     uint32_t r32(uint32_t off) const { return r16(off) | (uint32_t)r16(off + 2) << 16; }
     uint32_t dispcnt;
     int abg, aobj, abgext, aobjext;
-    const uint8_t* pal;                             // the engine's BG palette, then its OBJ palette at +0x200
-    const uint32_t* pal6;                           // the same 512 colours as c666 makes them
+    const uint32_t* pal6;                           // the engine's BG palette, then its OBJ palette at +256, as c666
+                                                    // makes them
     const uint8_t* oam;
     uint8_t win[256];                               // the layers each pixel's window lets through (bits 0-5)
     uint32_t obj[256];                              // the sprites' line: pixel, PX_OPAQUE if any
@@ -140,19 +150,35 @@ struct Line {
     uint32_t top[256], below[256];                  // the two uppermost pixels, each with its layer
 };
 
-// An engine's 512 colours (BG, then OBJ) as c666 makes them, made again after the palettes are written (a
-// write waits for the lines being drawn: gpu2d_sync).
-static const uint32_t* colours(int e) {
-    static uint32_t made[2][512], at[2] = {~0u, ~0u};
-    if (at[e] != g_palette_writes) {
-        for (uint32_t i = 0; i < 512; ++i) {
-            uint16_t v;
-            std::memcpy(&v, g_palette + (e ? 0x400 : 0) + i * 2, 2);
-            made[e][i] = c666(v);
-        }
-        at[e] = g_palette_writes;
+// The colours a line handed over now draws with (the game's thread): the set made last, or a new one after the
+// palettes were written, made of the last one and the colours changed since. A set is taken again once the lines
+// it was handed with are drawn; should the next one still have lines to draw (64 changes an engine while lines
+// wait), the game waits for them.
+static const int kColours = 64;
+static Colours g_colours[2][kColours];
+static int g_colours_now[2] = {-1, -1};
+static uint32_t g_colours_at[2];                    // g_palette_writes when the set now was made
+static uint16_t g_colours_raw[2][512];              // the palette it was made of
+void gpu2d_sync();
+static Colours* colours(int e) {
+    int& now = g_colours_now[e];
+    if (now >= 0 && g_colours_at[e] == g_palette_writes) return &g_colours[e][now];
+    const int last = now;
+    now = (now + 1) % kColours;
+    Colours& s = g_colours[e][now];
+    if (s.users.load(std::memory_order_acquire)) gpu2d_sync();
+    uint16_t raw[512];
+    std::memcpy(raw, g_palette + (e ? 0x400 : 0), sizeof raw);
+    if (last < 0) {
+        for (uint32_t i = 0; i < 512; ++i) s.c[i] = c666(raw[i]);
+    } else {
+        std::memcpy(s.c, g_colours[e][last].c, sizeof s.c);
+        for (uint32_t i = 0; i < 512; ++i)
+            if (raw[i] != g_colours_raw[e][i]) s.c[i] = c666(raw[i]);
     }
-    return made[e];
+    std::memcpy(g_colours_raw[e], raw, sizeof raw);
+    g_colours_at[e] = g_palette_writes;
+    return &s;
 }
 
 static void windows(Line& L, int y) {
@@ -480,8 +506,7 @@ static void draw_line(int e, const LineJob& job) {
     L.aobj = e ? VRAM_OBJB : VRAM_OBJA;
     L.abgext = e ? VRAM_BGEXTB : VRAM_BGEXTA;
     L.aobjext = e ? VRAM_OBJEXTB : VRAM_OBJEXTA;
-    L.pal = g_palette + (e ? 0x400 : 0);
-    L.pal6 = colours(e);
+    L.pal6 = job.colours->c;
     L.oam = g_oam + (e ? 0x400 : 0);
     uint32_t* outw = &g_2d.px[e][y][0][0];
     uint16_t mb = L.r16(0x6C);
@@ -640,13 +665,15 @@ std::atomic<bool> g_abandoned{false};               // a crash: never waited for
 
 // takes a line and draws it; false when none is left to take
 bool draw_one() {
-    uint32_t k = g_next.load(std::memory_order_relaxed);
+    // (acquire: a line taken by another thread was handed over, as it saw g_head, before this one looks at g_head)
+    uint32_t k = g_next.load(std::memory_order_acquire);
     for (;;) {
         if (k == g_head.load(std::memory_order_acquire)) return false;
         if (g_next.compare_exchange_weak(k, k + 1, std::memory_order_acq_rel)) break;
     }
     const LineJob& job = g_ring[k % kRing];
     draw_line(job.e, job);
+    job.colours->users.fetch_sub(1, std::memory_order_release);
     g_done.fetch_add(1, std::memory_order_release);
     return true;
 }
@@ -719,9 +746,10 @@ void gpu2d_line(int y) {
     }
     if (!g_2d_on && !g_cap) return;                 // a capture needs the lines even when nothing is shown
     for (int e = 0; e < 2; ++e) {
-        colours(e);                                 // made here, before any thread looks at them
+        Colours* colours_now = colours(e);          // made here, before any thread looks at them
         uint32_t head = g_head.load(std::memory_order_relaxed);
         LineJob& job = g_ring[head % kRing];
+        job.colours = colours_now;
         uint32_t io = e ? 0x04001000u : 0x04000000u;
         job.e = e;
         job.y = y;
@@ -737,6 +765,7 @@ void gpu2d_line(int y) {
                 g_ref[e][k][1] += (int16_t)job.io[(0x26 + 0x10 * k) / 2];
             }
         if (!g_nwork) { draw_line(e, job); continue; }
+        colours_now->users.fetch_add(1, std::memory_order_relaxed);
         g_head.store(head + 1, std::memory_order_release);
     }
     if (g_nwork && ((y & 7) == 7 || y == 191)) wake();  // a few lines at a time: a wake costs more than a line
