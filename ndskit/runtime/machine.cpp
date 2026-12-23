@@ -250,6 +250,18 @@ static Thread* new_thread(int cpu, uint32_t key) {
     return t;
 }
 
+static uint32_t ld_insn(int cpu, uint32_t a) {
+    uint32_t v = 0;
+    nds_mem_read(cpu, a & ~1u, &v, (a & 1) ? 2 : 4);
+    return v;
+}
+
+// Where a context save's context goes back to: its `bx lr` (ARM or Thumb).
+static bool at_return(int cpu, uint32_t k) {
+    uint32_t ins = ld_insn(cpu, k);
+    return (k & 1) ? (ins & 0xFFFF) == 0x4770u : ins == 0xE12FFF1Eu;
+}
+
 // The thread a context goes to, from its target and its sp.
 static Thread* thread_for(ArmContext& c, uint32_t key) {
     auto& ts = g_threads[ci(c.cpu)];
@@ -258,8 +270,10 @@ static Thread* thread_for(ArmContext& c, uint32_t key) {
         if (n < ts.size()) return ts[n];
         nds_fatal("a context goes to the marker %08X of no thread", key);
     }
+    // (a saved context goes back to its save's return, a `bx lr` that is no function's entry; a new thread may start
+    // on the sp an old one saved at, even with a function that is only a `bx lr`)
     for (Thread* t : ts)
-        if (t->saved && t->saved_sp == c.r[13]) return t;
+        if (t->saved && t->saved_sp == c.r[13] && at_return(c.cpu, key) && !arm_lookup(c.cpu, key)) return t;
     if (arm_lookup(c.cpu, key)) return new_thread(c.cpu, key);
     nds_fatal("a context goes to %08X (sp %08X): no thread saved there, not an entry", key, c.r[13]);
 }
@@ -298,11 +312,6 @@ void arm_context_saved(ArmContext& c) {
         if (o != t && o->saved && o->saved_sp == t->saved_sp) o->saved = false;
 }
 
-static uint32_t ld_insn(int cpu, uint32_t a) {
-    uint32_t v = 0;
-    nds_mem_read(cpu, a & ~1u, &v, (a & 1) ? 2 : 4);
-    return v;
-}
 
 // An exception return in recompiled code: CPSR = SPSR, then to the target.
 void arm_exception_return(ArmContext& c, uint32_t target) {
@@ -320,8 +329,7 @@ void arm_exception_return(ArmContext& c, uint32_t target) {
     }
     // switched back in: at the return of a context save (`bx lr` there)
     uint32_t k = self->key;
-    uint32_t ins = ld_insn(c.cpu, k);
-    if ((k & 1) ? (ins & 0xFFFF) == 0x4770u : ins == 0xE12FFF1Eu) {
+    if (at_return(c.cpu, k)) {
         c.pc = arm_iw(c.r[14]);
         return;
     }

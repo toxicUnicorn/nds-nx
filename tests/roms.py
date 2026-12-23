@@ -30,10 +30,14 @@ what it saw after it; the run reads them back (NDS_PEEK). A cartridge that does 
   timer_dma_fifo  at once: a timer's overflows counted by another's interrupt, a timer nobody waits on read twice,
                   a repeating VBlank DMA (its count and destination again each time) and the GXFIFO's interrupt
                   (FIFO empty), a level: back when acknowledged while its cause holds, gone while commands wait behind
-                  SWAP_BUFFERS, back when the VBlank runs them"""
+                  SWAP_BUFFERS, back when the VBlank runs them
+  thread_reuse    a thread made again and again on one stack (as the SDK's threads come and go), by a context save
+                  and load of the SDK's form: each takes up the context it should, and the runtime's threads (each
+                  with its host stack) do not grow with them: some are left for good after a save, some end"""
 import argparse
 import concurrent.futures
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -674,6 +678,111 @@ def vcount_irq():
     return a, idle7()
 
 
+def ctx_save(a):
+    """save(r0 = context): r0-r14 there (r0 as 1), its own resume address as the pc, the CPSR; returns 0 now and 1
+    when the context is loaded (the SDK's OS_SaveContext: a function that returns twice). Context: r0-r14, pc, cpsr."""
+    a.label("save")
+    a.dp("add", 1, 15, imm=32)                           # r1 = here + 8 + 32: "resume", 10 instructions on
+    a.str_(1, 0, 60)                                     # the pc: resume
+    a.dp("mov", 1, 0, imm=1)
+    a.str_(1, 0, 0)                                      # r0 = 1 when loaded
+    a.dp("add", 1, 0, imm=8)
+    a.word(0xE8817FFC)                                   # stmia r1, {r2-r14}
+    a.str_(1, 0, 4)                                      # (r1: nothing of the caller's)
+    a.mrs(1)
+    a.str_(1, 0, 64)
+    a.dp("mov", 0, 0, imm=0)
+    a.label("resume")
+    a.bx(14)
+
+
+def ctx_load(a):
+    """load(r0 = context): as the SDK's OS_LoadContext, by an exception return: SVC mode, SPSR = its CPSR,
+    lr_svc = its pc + 4, ldm r0, {r0-r14}^, subs pc, lr, #4."""
+    a.label("load")
+    a.msr(1, imm=0xD3)                                   # SVC, interrupts off
+    a.ldr(14, 0, 60)
+    a.dp("add", 14, 14, imm=4)
+    a.ldr(1, 0, 64)
+    a.word(0xE16FF001)                                   # msr spsr_fsxc, r1
+    a.word(0xE8D07FFF)                                   # ldmia r0, {r0-r14}^
+    a.word(0xE1A00000)                                   # nop
+    a.word(0xE25EF004)                                   # subs pc, lr, #4
+
+
+def thread_reuse():
+    """For i in 1..60: a worker thread made on the same stack (pc = worker, r0 = i, sp = STACK), switched to; it
+    writes i, saves its context and goes back to main. For an even i, main takes the worker up again (by its saved
+    context): it writes i a second time and ends, going back to main with nothing saved; an odd i's worker is left
+    for good, and the next one saves on the same stack. Main sums what the even ones wrote the second time."""
+    main_ctx, work_ctx, stack, n = SHARED + 0x100, SHARED + 0x200, 0x02340000, 60
+    a = Prog(BASE9)
+    a.put(SHARED, 0)
+    a.put(SHARED + 4, 0)
+    a.dp("mov", 4, 0, imm=1)                             # r4: i
+    a.dp("mov", 6, 0, imm=0)                             # r6: the sum
+    a.dp("mov", 7, 0, imm=0)                             # r7: workers that went on before they were taken up
+    a.label("loop")
+    a.put(SHARED + 4, 0)
+    a.li(0, work_ctx)
+    a.str_(4, 0, 0)                                      # its r0: i
+    a.li(1, stack)
+    a.str_(1, 0, 52)                                     # its sp
+    a.li(1, "worker")
+    a.str_(1, 0, 60)                                     # its pc
+    a.mrs(1)
+    a.str_(1, 0, 64)                                     # its cpsr: main's
+    a.li(0, main_ctx)
+    call(a, "save")
+    a.dp("cmp", 0, 0, imm=0)
+    a.b("back1", cond=NE)
+    a.li(0, work_ctx)
+    call(a, "load")
+    a.label("back1")                                     # the worker saved and came back: nothing written a second time
+    a.li(0, SHARED + 4)
+    a.ldr(1, 0)
+    a.dp("cmp", 0, 1, imm=0)
+    a.dp("add", 7, 7, imm=1, cond=NE)
+    a.dp("tst", 0, 4, imm=1)
+    a.b("next", cond=NE)                                 # odd: it is left
+    a.li(0, main_ctx)
+    call(a, "save")
+    a.dp("cmp", 0, 0, imm=0)
+    a.b("back2", cond=NE)
+    a.li(0, work_ctx)
+    call(a, "load")                                      # the worker again, where it saved
+    a.label("back2")
+    a.li(0, SHARED + 4)
+    a.ldr(1, 0)
+    a.dp("add", 6, 6, rm=1)
+    a.label("next")
+    a.dp("add", 4, 4, imm=1)
+    a.dp("cmp", 0, 4, imm=n + 1)
+    a.b("loop", cond=NE)
+    a.li(0, SHARED)
+    a.ldr(5, 0)                                          # r5: the last worker's i
+    a.finish([(4, n + 1, "eq"), (5, n, "eq"), (6, sum(range(2, n + 1, 2)), "eq"), (7, 0, "eq")])
+    a.label("worker")                                    # r0 = i, on STACK
+    a.li(1, SHARED)
+    a.str_(0, 1)
+    a.dp("mov", 5, 0, rm=0)
+    a.li(0, work_ctx)
+    call(a, "save")
+    a.dp("cmp", 0, 0, imm=0)
+    a.b("again", cond=NE)
+    a.li(0, main_ctx)
+    call(a, "load")                                      # back to main; its context saved here
+    a.label("again")                                     # taken up again: write i, end with nothing saved
+    a.li(1, SHARED + 4)
+    a.str_(5, 1)
+    a.li(0, main_ctx)
+    call(a, "load")
+    ctx_save(a)
+    ctx_load(a)
+    a.pool()
+    return a, idle7(), {"log_not": r"thread \d+ starts at .* MiB of stacks"}
+
+
 def timer_dma_fifo():
     """Timer 0 (1/64, no interrupt of its own) overflowing into timer 1, which counts them with its interrupt: the
     handler counts 3 at least. Timer 2 runs for nobody: two reads apart differ. DMA 0, at each VBlank, repeating, 2
@@ -764,7 +873,7 @@ def timer_dma_fifo():
 TESTS = {f.__name__: f for f in (literal_write, unaligned, code_copy, dma_code, cache_flush, timer_irq, intr_wait,
                                  ipc_sync, ipc_fifo, shared_ram, dma_vblank, timer_cascade, gx_matrix, dma_display,
                                  mmem_capture, card_dma, card_dma_other, card_owner, vcount_write, vcount_irq,
-                                 timer_dma_fifo)}
+                                 timer_dma_fifo, thread_reuse)}
 
 
 def cartridge(name, arm9, arm7):
@@ -811,7 +920,9 @@ def main():
             os.makedirs(d, exist_ok=True)
             rom = os.path.join(d, name + ".nds")
             with open(rom, "wb") as f:
-                f.write(cartridge(name, *TESTS[name]()))
+                progs = TESTS[name]()
+                f.write(cartridge(name, *progs[:2]))
+            log_not = progs[2].get("log_not") if len(progs) > 2 else None   # (a line the run must not write)
             code = os.path.join(d, "code")
             subprocess.run([core, "recompile", rom, "--out", code, "--jobs", "1", "--coverage", os.path.join(d, "coverage.txt")], check=True, stdout=subprocess.DEVNULL)
             mine = [obj(os.path.join(code, f), d, "-O1") for f in sorted(os.listdir(code)) if f.endswith(".cpp")]
@@ -842,6 +953,9 @@ def main():
                             got[way] = "PASS, check incomplete"   # (no call could be compared: all touch hardware)
                         else:
                             got[way] = "PASS"
+                        bad = [x for x in said if log_not and re.search(log_not, x)]
+                        if bad:
+                            got[way] = "log: " + bad[0]
                     else:
                         state = {PASS: "PASS", FAIL: "FAIL", 0: "not finished"}.get(words[0], "%08X" % words[0])
                         got[way] = "%s (exit code %d), saw %s" % (state, p.returncode, " ".join("%X" % w for w in words[1:]))
