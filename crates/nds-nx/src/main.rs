@@ -12,6 +12,9 @@
 //!                                             console of its own when started without one, as the installer does)
 //!   nds-nx send GAME.nro --card DIR | --ftp HOST[:PORT] | --usb    to the console's sdmc:/switch/
 //!   nds-nx send --check --ftp HOST[:PORT] | --usb                  whether the console answers
+//!   nds-nx report DIR [OUT.zip]               a game's folder from the card (sdmc:/switch/nds-nx/<code>/) as a report
+//!                                             to send with a problem: its logs and input (not its saves), the
+//!                                             build's manifest and map, a crash's places named
 // a window of its own on Windows, no console; a command run from one writes to it (attach_console)
 #![cfg_attr(all(windows, feature = "gui"), windows_subsystem = "windows")]
 
@@ -20,7 +23,7 @@ mod gui;
 #[cfg(feature = "gui")]
 mod lang;
 
-use nds_build::{build, icon, nro, rominfo, send, toolchain};
+use nds_build::{build, icon, nro, report, rominfo, send, toolchain};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -28,6 +31,13 @@ use std::process::ExitCode;
 fn run(args: &[String]) -> Result<(), String> {
     let e = |x: std::io::Error| x.to_string();
     match args.first().map(String::as_str) {
+        Some("report") if args.len() == 2 || args.len() == 3 => {
+            let dir = Path::new(&args[1]);
+            let name = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "game".into());
+            let out = args.get(2).map(std::path::PathBuf::from).unwrap_or_else(|| format!("nds-nx-report-{name}.zip").into());
+            let held = report::report(dir, &out)?;
+            println!("{}: {}", out.display(), held.join(", "));
+        }
         Some("rominfo") if args.len() == 2 => {
             let r = rominfo::read(Path::new(&args[1])).map_err(|x| format!("{}: {x}", args[1]))?;
             println!("{}\n{}\n{}", r.code, r.title, r.maker);

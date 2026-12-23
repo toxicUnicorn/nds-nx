@@ -3,6 +3,7 @@ pub mod build;
 pub mod buildid;
 pub mod icon;
 pub mod nro;
+pub mod report;
 pub mod rominfo;
 pub mod send;
 pub mod toolchain;

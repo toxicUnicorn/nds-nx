@@ -175,8 +175,10 @@ The game's folder on the SD card, `sdmc:/switch/nds-nx/<game code>/`, holds what
 | `session.sav` | the save as the session began, when there was one (it is your save: share it only if you want to) |
 
 The build that made the game is named near the start of the log (`build: <id>; ...`); its ELF and map are on the PC (the last three builds of each game) in
-`%LOCALAPPDATA%\nds-nx\diagnostics\builds\<id>`. Open an issue with `log.txt` and `input.txt`, the game's title
-and code, and what you did just before; a dump of the game itself is never needed or wanted.
+`%LOCALAPPDATA%\nds-nx\diagnostics\builds\<id>`. With the folder copied to the PC, `nds-nx report <folder>` makes
+one zip of it to attach: the logs and the input (never the save), the build's manifest and map, and the places of a
+crash of the program named. Open an issue with it, the game's title and code, and what you did just before; a dump
+of the game itself is never needed or wanted.
 
 ## How it works
 

@@ -12,6 +12,9 @@ What each version changed, newest first. How each game plays: [COMPATIBILITY.md]
   same way.
 - The games' work folders on the PC are kept under about 3 GiB: the folders of the games built longest ago are removed
   (a build of such a game starts from the beginning).
+- `nds-nx report <folder>`: a game's folder from the card as one zip to attach to an issue (logs, input, the build's
+  manifest and map, a crash's places named by the build's ELF; never the save).
+- A cartridge file named in Cyrillic (no Latin letter or digit) builds under the cartridge's own title.
 - All the repository's checks run with one command: `python tests/check.py` (`--full` before a release).
 
 ## 0.6.0 (23 December 2026)
