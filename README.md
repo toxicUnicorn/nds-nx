@@ -14,7 +14,8 @@ hardware (both CPUs, 2D and 3D, sound) and the code analysis rules. This project
 > of Zelda: Phantom Hourglass (some drops in cutscenes and menus). 35 games are checked automatically on the PC: 34 pass
 > the comparison against the interpreter. How each game plays on the console: [COMPATIBILITY.md](COMPATIBILITY.md) (filled in as they are played with each build).
 
-Windows installer: see [Releases](https://github.com/toxicUnicorn/nds-nx/releases).
+Windows installer: see [Releases](https://github.com/toxicUnicorn/nds-nx/releases). What each version changed:
+[CHANGELOG.md](CHANGELOG.md).
 
 The project holds no games, BIOS, firmware or any other Nintendo files. Everything comes from your own dumps.
 
@@ -146,6 +147,31 @@ below them. Use the D-pad or touch. Settings are kept per game.
 With "show load" on, the log also gets a `perf` line every 10 seconds: where the frame's time goes (ARM9, ARM7,
 interpreter, 2D, 3D, sound).
 
+## Known limitations
+
+- No savestates, no DS wireless (local or online play) and no microphone.
+- DSi-only games and DSi features are not supported; a game made for both runs as on a DS.
+- Code a game deciphers or builds while it runs is interpreted (slower) unless a profile of the game, made on the PC
+  with `tools/profile.py`, records it for the next build.
+- Some heavy 3D games are below 60 FPS at stock clocks (GoldenEye needs the CPU boost); a lower 3D resolution helps
+  when the GPU cannot keep up.
+- The first build of a game takes minutes; later builds compile only what changed.
+- The window is Windows only; on Linux, the command line builds the same games.
+
+## If something goes wrong
+
+The game's folder on the SD card, `sdmc:/switch/nds-nx/<game code>/`, holds what is needed to find the cause:
+
+| File | What it is |
+|---|---|
+| `log.txt` | the session's notes; its last line says how it ended (`exit: ...`); `log.txt.prev`: the session before |
+| `input.txt` | what was pressed, frame by frame: the session can be played again on the PC (`tools/repro.py`) |
+| `session.sav` | the save as the session began, when there was one (it is your save: share it only if you want to) |
+
+The build that made the game is named near the start of the log (`build: <id>; ...`); its ELF and map are on the PC (the last three builds of each game) in
+`%LOCALAPPDATA%\nds-nx\diagnostics\builds\<id>`. Open an issue with `log.txt` and `input.txt`, the game's title
+and code, and what you did just before; a dump of the game itself is never needed or wanted.
+
 ## How it works
 
 ```
@@ -195,7 +221,7 @@ unless measurements on the console show the interpreter taking a noticeable shar
 2. Hardware accuracy: DMA, interrupts, IPC, timers, ARM7 and ARM9 synchronisation.
 3. More synthetic tests and fuzzing of ARM/Thumb instructions.
 4. 2D, 3D and sound speed.
-5. Code a game loads while it runs: record it in the profile and compile it into the next build.
+5. ~~Code a game loads while it runs: record it in the profile and compile it into the next build.~~ Done in 0.6.0.
 6. Savestates, DS wireless and the microphone.
 
 ## Related projects
