@@ -150,9 +150,10 @@ def page(games, lang):
     L += ["", "## Statuses" if en else "## Статуси", ""]
     L += ["- %s **%s**: %s" % (v[0], v[1 if en else 2], v[3 if en else 4]) for v in STATUS.values()]
     L += ["", ("Graphics, audio, saves: ✅ fine, ⚠️ small faults, ❌ broken, — not seen. 3D: the resolution it was "
-               "played at (OC: CPU overclocked).") if en else
+               "played at (OC: CPU overclocked); in brackets, the scale the log shows (lowered by the runtime when the "
+               "GPU is late).") if en else
           ("Графіка, звук, збереження: ✅ гаразд, ⚠️ дрібні вади, ❌ не працює, — не перевірено. 3D: роздільність, "
-           "з якою грали (OC: розгін CPU)."), ""]
+           "з якою грали (OC: розгін CPU); у дужках — масштаб за логом (рантайм знижує його, коли GPU не встигає)."), ""]
     return "\n".join(L)
 
 

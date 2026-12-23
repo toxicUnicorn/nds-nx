@@ -8,17 +8,17 @@ Only the games listed here were tested; nothing is said of the rest of the DS li
 
 | Game | Code | Status | FPS | Graphics | Audio | Saves | 3D | Build | Tested |
 |---|---|---|---|---|---|---|---|---|---|
-| Chrono Trigger | YQUE USA | 🟢 Playable | — | ✅ | — | — | max | `v0.5.0` | 2026-12-23 |
-| Dragon Quest IX: Sentinels of the Starry Skies | YDQE USA | 🟢 Playable | — | ✅ | — | — | max | `v0.5.0` | 2026-12-23 |
-| Final Fantasy III | AFFE USA | 🟢 Playable | — | ✅ | — | — | — | `v0.5.0` | 2026-12-23 |
-| Front Mission | AFOE USA | 🟢 Playable | — | ✅ | — | — | — | `v0.5.0` | 2026-12-23 |
-| Animal Crossing: Wild World | ADME USA rev 1 | 🟡 Minor issues | — | — | — | — | 4x | `v0.5.0` | 2026-12-23 |
-| GoldenEye 007 | BJCE USA | 🟡 Minor issues | — | — | — | — | max | `v0.5.0` | 2026-12-23 |
-| Kingdom Hearts Re:coded | BK9E USA | 🟡 Minor issues | — | — | — | — | 6x | `v0.5.0` | 2026-12-23 |
-| Metal Slug 7 | YM7E USA | 🟡 Minor issues | — | ✅ | — | — | 6x | `v0.5.0` | 2026-12-23 |
-| New Super Mario Bros. | A2DE USA | 🟡 Minor issues | — | — | — | — | 6x | `v0.5.0` | 2026-12-23 |
-| Castlevania: Dawn of Sorrow | ACVE USA | 🟠 In-game | — | — | — | — | 6x | `v0.5.0` | 2026-12-23 |
-| Mario Kart DS | AMCE USA | 🟠 In-game | — | — | — | — | 5x | `v0.5.0` | 2026-12-23 |
+| Chrono Trigger | YQUE USA | 🟢 Playable | — | ✅ | — | — | max, docked | `v0.5.0` | 2026-12-23 |
+| Dragon Quest IX: Sentinels of the Starry Skies | YDQE USA | 🟢 Playable | — | ✅ | — | — | max, docked | `v0.5.0` | 2026-12-23 |
+| Final Fantasy III | AFFE USA | 🟢 Playable | — | ✅ | — | — | max, docked | `v0.5.0` | 2026-12-23 |
+| Front Mission | AFOE USA | 🟢 Playable | — | ✅ | — | — | max, docked | `v0.5.0` | 2026-12-23 |
+| Animal Crossing: Wild World | ADME USA rev 1 | 🟡 Minor issues | — | — | — | — | max, docked (6x → 4x) | `v0.5.0` | 2026-12-23 |
+| GoldenEye 007 | BJCE USA | 🟡 Minor issues | — | — | — | — | max, docked (6x → 4x) | `v0.5.0` | 2026-12-23 |
+| Kingdom Hearts Re:coded | BK9E USA | 🟡 Minor issues | — | — | — | — | max, docked (6x) | `v0.5.0` | 2026-12-23 |
+| Metal Slug 7 | YM7E USA | 🟡 Minor issues | — | ✅ | — | — | max, docked (6x) | `v0.5.0` | 2026-12-23 |
+| New Super Mario Bros. | A2DE USA | 🟡 Minor issues | — | — | — | — | max, docked (6x) | `v0.5.0` | 2026-12-23 |
+| Castlevania: Dawn of Sorrow | ACVE USA | 🟠 In-game | — | — | — | — | max, docked (6x) | `v0.5.0` | 2026-12-23 |
+| Mario Kart DS | AMCE USA | 🟠 In-game | — | — | — | — | max, docked (5x) | `v0.5.0` | 2026-12-23 |
 | Brain Age: Train Your Brain in Minutes a Day! | ANDE USA | ⚪ Untested | — | — | — | — | — | — | — |
 | Final Fantasy IV | YF4E USA | ⚪ Untested | — | — | — | — | — | — | — |
 | Fire Emblem: Shadow Dragon | YFEE USA | ⚪ Untested | — | — | — | — | — | — | — |
@@ -118,4 +118,4 @@ Only the games listed here were tested; nothing is said of the rest of the DS li
 - ⚫ **Broken**: it does not start
 - ⚪ **Untested**: not played with this build
 
-Graphics, audio, saves: ✅ fine, ⚠️ small faults, ❌ broken, — not seen. 3D: the resolution it was played at (OC: CPU overclocked).
+Graphics, audio, saves: ✅ fine, ⚠️ small faults, ❌ broken, — not seen. 3D: the resolution it was played at (OC: CPU overclocked); in brackets, the scale the log shows (lowered by the runtime when the GPU is late).

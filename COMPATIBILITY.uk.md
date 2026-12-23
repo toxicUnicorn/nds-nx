@@ -8,17 +8,17 @@
 
 | Гра | Код | Статус | FPS | Графіка | Звук | Збереження | 3D | Збірка | Перевірено |
 |---|---|---|---|---|---|---|---|---|---|
-| Chrono Trigger | YQUE USA | 🟢 Можна грати | — | ✅ | — | — | max | `v0.5.0` | 2026-12-23 |
-| Dragon Quest IX: Sentinels of the Starry Skies | YDQE USA | 🟢 Можна грати | — | ✅ | — | — | max | `v0.5.0` | 2026-12-23 |
-| Final Fantasy III | AFFE USA | 🟢 Можна грати | — | ✅ | — | — | — | `v0.5.0` | 2026-12-23 |
-| Front Mission | AFOE USA | 🟢 Можна грати | — | ✅ | — | — | — | `v0.5.0` | 2026-12-23 |
-| Animal Crossing: Wild World | ADME USA rev 1 | 🟡 Дрібні вади | — | — | — | — | 4x | `v0.5.0` | 2026-12-23 |
-| GoldenEye 007 | BJCE USA | 🟡 Дрібні вади | — | — | — | — | max | `v0.5.0` | 2026-12-23 |
-| Kingdom Hearts Re:coded | BK9E USA | 🟡 Дрібні вади | — | — | — | — | 6x | `v0.5.0` | 2026-12-23 |
-| Metal Slug 7 | YM7E USA | 🟡 Дрібні вади | — | ✅ | — | — | 6x | `v0.5.0` | 2026-12-23 |
-| New Super Mario Bros. | A2DE USA | 🟡 Дрібні вади | — | — | — | — | 6x | `v0.5.0` | 2026-12-23 |
-| Castlevania: Dawn of Sorrow | ACVE USA | 🟠 У грі | — | — | — | — | 6x | `v0.5.0` | 2026-12-23 |
-| Mario Kart DS | AMCE USA | 🟠 У грі | — | — | — | — | 5x | `v0.5.0` | 2026-12-23 |
+| Chrono Trigger | YQUE USA | 🟢 Можна грати | — | ✅ | — | — | max, docked | `v0.5.0` | 2026-12-23 |
+| Dragon Quest IX: Sentinels of the Starry Skies | YDQE USA | 🟢 Можна грати | — | ✅ | — | — | max, docked | `v0.5.0` | 2026-12-23 |
+| Final Fantasy III | AFFE USA | 🟢 Можна грати | — | ✅ | — | — | max, docked | `v0.5.0` | 2026-12-23 |
+| Front Mission | AFOE USA | 🟢 Можна грати | — | ✅ | — | — | max, docked | `v0.5.0` | 2026-12-23 |
+| Animal Crossing: Wild World | ADME USA rev 1 | 🟡 Дрібні вади | — | — | — | — | max, docked (6x → 4x) | `v0.5.0` | 2026-12-23 |
+| GoldenEye 007 | BJCE USA | 🟡 Дрібні вади | — | — | — | — | max, docked (6x → 4x) | `v0.5.0` | 2026-12-23 |
+| Kingdom Hearts Re:coded | BK9E USA | 🟡 Дрібні вади | — | — | — | — | max, docked (6x) | `v0.5.0` | 2026-12-23 |
+| Metal Slug 7 | YM7E USA | 🟡 Дрібні вади | — | ✅ | — | — | max, docked (6x) | `v0.5.0` | 2026-12-23 |
+| New Super Mario Bros. | A2DE USA | 🟡 Дрібні вади | — | — | — | — | max, docked (6x) | `v0.5.0` | 2026-12-23 |
+| Castlevania: Dawn of Sorrow | ACVE USA | 🟠 У грі | — | — | — | — | max, docked (6x) | `v0.5.0` | 2026-12-23 |
+| Mario Kart DS | AMCE USA | 🟠 У грі | — | — | — | — | max, docked (5x) | `v0.5.0` | 2026-12-23 |
 | Brain Age: Train Your Brain in Minutes a Day! | ANDE USA | ⚪ Не перевірено | — | — | — | — | — | — | — |
 | Final Fantasy IV | YF4E USA | ⚪ Не перевірено | — | — | — | — | — | — | — |
 | Fire Emblem: Shadow Dragon | YFEE USA | ⚪ Не перевірено | — | — | — | — | — | — | — |
@@ -118,4 +118,4 @@
 - ⚫ **Не працює**: не запускається
 - ⚪ **Не перевірено**: з цією збіркою не перевірено
 
-Графіка, звук, збереження: ✅ гаразд, ⚠️ дрібні вади, ❌ не працює, — не перевірено. 3D: роздільність, з якою грали (OC: розгін CPU).
+Графіка, звук, збереження: ✅ гаразд, ⚠️ дрібні вади, ❌ не працює, — не перевірено. 3D: роздільність, з якою грали (OC: розгін CPU); у дужках — масштаб за логом (рантайм знижує його, коли GPU не встигає).
