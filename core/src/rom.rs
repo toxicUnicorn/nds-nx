@@ -190,6 +190,14 @@ pub struct Overlay {
     compressed: bool,
 }
 
+impl Overlay {
+    /// Code the game puts in memory itself, at `ram` (a profile saw it run there): an overlay of no file, built
+    /// from the bytes seen.
+    pub fn copied(id: u32, ram: u32, size: u32) -> Overlay {
+        Overlay { id, ram, ram_size: size, sinit_start: 0, sinit_end: 0, file: 0, compressed: false }
+    }
+}
+
 fn overlays(rom: &[u8], at: usize) -> Result<Vec<Overlay>> {
     let (off, size) = (u32_at(rom, at)? as usize, u32_at(rom, at + 4)? as usize);
     let table = part(rom, off, off.saturating_add(size), "the overlays' table")?;

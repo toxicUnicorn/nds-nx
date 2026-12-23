@@ -16,6 +16,9 @@ void     arm_code_changed();                             // services: a function
 void     arm_stale(ArmContext& c, uint32_t key);         // services: that is about to happen
 int      arm_check_report();                             // NDS_CHECKED: how the comparisons went (0: all alike)
 extern int g_arm_interp_only;                            // no recompiled code runs: all is interpreted
+#ifdef NDS_PROFILE
+void     nds_prof_interp_target(int cpu, uint32_t key);  // the interpreter calls code there that no module holds
+#endif
 
 // ---- the runtime's view of the modules (core.cpp) --------------------------------------
 const ArmModule* arm_module(const char* name);

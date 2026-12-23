@@ -614,6 +614,7 @@ int64_t g_prof_interp[2] = {-1, -1};
 namespace {
 std::unordered_map<uint32_t, uint64_t> g_prof_calls, g_prof_samples;
 std::unordered_map<uint64_t, uint64_t> g_prof_interp_samples, g_prof_interp_calls, g_prof_stale;   // (CPU, key)
+std::unordered_map<uint64_t, uint64_t> g_prof_interp_targets;     // (CPU, key) the interpreter called, no module there
 std::unordered_map<uint64_t, uint64_t> g_prof_indirect;            // (site, target)
 std::unordered_map<uint64_t, uint64_t> g_prof_bad[2];              // (where it went, where it was expected), by CPU
 }  // namespace
@@ -624,7 +625,79 @@ void nds_prof_sample(int cpu, uint32_t weight) {
     if (g_prof_interp[k] >= 0) g_prof_interp_samples[(uint64_t)cpu << 32 | (uint64_t)g_prof_interp[k]] += weight;
     else g_prof_samples[g_prof_at[k]] += weight;
 }
-void nds_prof_interpreted(int cpu, uint32_t key) { ++g_prof_interp_calls[(uint64_t)cpu << 32 | key]; }
+// The code the interpreter ran, as it was the first time it ran there: from KEY's 256-byte page on, 4 KiB, and on
+// to where its ARM branches forward go (a jump to a body further on, a branch past a table), 32 KiB at most, while
+// the memory goes on (not past an area's end or into a mirror) and up to the next one taken. The recompiler builds such bytes ahead of time as
+// code of their own (code a game copies or unpacks at run time); a place inside one taken earlier is taken again
+// only if its bytes there are not the same now (other code copied over it).
+namespace {
+struct ProfCode { int cpu; uint32_t base; std::vector<uint8_t> bytes; std::vector<uint32_t> keys; };   // (keys: run in it)
+std::vector<ProfCode> g_prof_code;
+void prof_code(int cpu, uint32_t key) {
+    key &= ~1u;
+    const uint8_t* here = fetched(cpu, key);
+    if (!here) return;
+    size_t taken = 0;
+    for (ProfCode& c : g_prof_code) {
+        if (c.cpu != cpu) continue;
+        taken += c.bytes.size();
+        const uint32_t at = key - c.base;
+        if (at < c.bytes.size() && !std::memcmp(&c.bytes[at], here, std::min<size_t>(4, c.bytes.size() - at))) {
+            if (std::find(c.keys.begin(), c.keys.end(), key) == c.keys.end()) c.keys.push_back(key);
+            return;
+        }
+    }
+    if (taken + 0x8000 > 0x80000) return;                       // (the profile stays small: 512 KiB a CPU)
+    const uint32_t lo = key & ~0xFFu;
+    const uint8_t* start = fetched(cpu, lo);
+    uint32_t hi = lo, end = lo + 0x8000;
+    for (const ProfCode& c : g_prof_code)                       // not over another one taken (two modules of the
+        if (c.cpu == cpu && c.base > lo) end = std::min(end, c.base);   // same place would each take the other's for gone)
+    auto grow = [&](uint32_t to) {                              // the pages up to `to`, while the memory goes on
+        for (to = std::min(to, end); hi < to; hi += 0x100)
+            if (fetched(cpu, hi) != start + (hi - lo)) return;
+    };
+    grow(lo + 0x1000);
+    for (uint32_t a = lo; a + 4 <= hi; a += 4) {
+        uint32_t w;
+        std::memcpy(&w, start + (a - lo), 4);
+        if ((w & 0x0E000000u) != 0x0A000000u) continue;        // B, BL, BLX (immediate)
+        const uint32_t to = a + 8 + (uint32_t)((int32_t)(w << 8) >> 6);
+        if (to >= hi && to < end) grow((to & ~0xFFu) + 0x200);
+    }
+    // one block of what meets or touches it and agrees with it where they meet (a place just before one taken
+    // earlier), 64 KiB at most
+    ProfCode c{cpu, lo, std::vector<uint8_t>(start, start + (hi - lo)), {key}};
+    for (bool merged = true; merged;) {
+        merged = false;
+        for (size_t k = 0; k < g_prof_code.size(); ++k) {
+            ProfCode& o = g_prof_code[k];
+            const uint32_t a = std::max(o.base, c.base), b = std::min(o.base + (uint32_t)o.bytes.size(), c.base + (uint32_t)c.bytes.size());
+            const uint32_t from = std::min(o.base, c.base);
+            const uint32_t to = std::max(o.base + (uint32_t)o.bytes.size(), c.base + (uint32_t)c.bytes.size());
+            if (o.cpu != cpu || a > b || to - from > 0x10000) continue;
+            if (a < b && std::memcmp(o.bytes.data() + (a - o.base), c.bytes.data() + (a - c.base), b - a)) continue;
+            std::vector<uint8_t> all(to - from);
+            std::memcpy(&all[o.base - from], o.bytes.data(), o.bytes.size());
+            std::memcpy(&all[c.base - from], c.bytes.data(), c.bytes.size());
+            for (uint32_t k2 : o.keys)
+                if (std::find(c.keys.begin(), c.keys.end(), k2) == c.keys.end()) c.keys.push_back(k2);
+            c = {cpu, from, std::move(all), std::move(c.keys)};
+            g_prof_code.erase(g_prof_code.begin() + (ptrdiff_t)k);
+            merged = true;
+            break;
+        }
+    }
+    g_prof_code.push_back(std::move(c));
+}
+}  // namespace
+
+void nds_prof_interpreted(int cpu, uint32_t key) {
+    if (++g_prof_interp_calls[(uint64_t)cpu << 32 | key] == 1) prof_code(cpu, key);
+}
+void nds_prof_interp_target(int cpu, uint32_t key) {
+    if (++g_prof_interp_targets[(uint64_t)cpu << 32 | key] == 1) prof_code(cpu, key);
+}
 void nds_prof_bad_return(int cpu, uint32_t pc, uint32_t expected) { ++g_prof_bad[cpu == 7][(uint64_t)pc << 32 | expected]; }
 void nds_prof_stale(int cpu, uint32_t key) { ++g_prof_stale[(uint64_t)cpu << 32 | key]; }
 
@@ -653,7 +726,8 @@ void nds_profile_write(const char* path) {
             if (key || w) std::fprintf(f, "%s %d %d %08X %llu\n", what, cpu, ov, key, (unsigned long long)n);
         }
     const std::pair<const char*, const std::unordered_map<uint64_t, uint64_t>*> places[] = {
-        {"interp-sample", &g_prof_interp_samples}, {"interp-call", &g_prof_interp_calls}, {"stale", &g_prof_stale}};
+        {"interp-sample", &g_prof_interp_samples}, {"interp-call", &g_prof_interp_calls},
+        {"interp-target", &g_prof_interp_targets}, {"stale", &g_prof_stale}};
     for (auto& [what, map] : places)
         for (auto& [k, n] : sorted(*map))
             std::fprintf(f, "%s %d %08X %llu\n", what, (int)(k >> 32), (uint32_t)k, (unsigned long long)n);
@@ -662,6 +736,23 @@ void nds_profile_write(const char* path) {
             std::fprintf(f, "bad-return %d %08X %08X %llu\n", k ? 7 : 9, (uint32_t)(w >> 32), (uint32_t)w, (unsigned long long)n);
     for (auto& [k, n] : sorted(g_prof_indirect))
         std::fprintf(f, "indirect %d %08X %08X %llu\n", (int)(k >> 63) ? 7 : 9, (uint32_t)(k >> 32) & 0x7FFFFFFFu, (uint32_t)k, (unsigned long long)n);
+    // the code run 8 times or more (once is mostly a start's own work, not worth a module)
+    for (const ProfCode& c : g_prof_code) {
+        uint64_t runs = 0;
+        for (uint32_t k : c.keys) {
+            const uint64_t at = (uint64_t)c.cpu << 32 | k;
+            for (auto* map : {&g_prof_interp_calls, &g_prof_interp_targets}) {
+                auto it = map->find(at);
+                if (it != map->end()) runs += it->second;
+                it = map->find(at | 1);
+                if (it != map->end()) runs += it->second;
+            }
+        }
+        if (runs < 8) continue;
+        std::fprintf(f, "code %d %08X ", c.cpu, c.base);
+        for (uint8_t b : c.bytes) std::fprintf(f, "%02X", b);
+        std::fputc('\n', f);
+    }
     std::fclose(f);
 }
 #define NDS_PROF_INDIRECT(c, site, key) (++g_prof_indirect[(uint64_t)((c).cpu == 7) << 63 | (uint64_t)((site) & 0x7FFFFFFFu) << 32 | (key)])

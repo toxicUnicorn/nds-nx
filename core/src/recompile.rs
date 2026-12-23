@@ -50,6 +50,9 @@ pub struct Profile {
     pub promote: Map<(u32, u32), u32>,
     /// The functions most of the time went in: (CPU, overlay or -1, key).
     pub hot: Set<(u32, i32, u32)>,
+    /// Code the interpreter ran that no module held, as it was then: (CPU, address, bytes). Each is built as an
+    /// overlay of its own (code a game copies or unpacks at run time), found by its bytes like any overlay.
+    pub copies: Vec<(Cpu, u32, Vec<u8>)>,
 }
 
 impl Profile {
@@ -96,7 +99,17 @@ impl Profile {
                     total += n;
                 }
                 ["interp-sample", ..] => total += n,
-                ["interp-call", c, key, _] => entries.extend(hex(key).map(|k| (cpu(c), k))),
+                ["interp-call" | "interp-target", c @ ("7" | "9"), key, _] => entries.extend(hex(key).map(|k| (cpu(c), k))),
+                ["code", c @ ("7" | "9"), base, bytes] => {
+                    let data: Option<Vec<u8>> = (bytes.len() % 2 == 0 && bytes.bytes().all(|b| b.is_ascii_hexdigit()))
+                        .then(|| (0..bytes.len()).step_by(2).map(|i| u8::from_str_radix(bytes.get(i..i + 2)?, 16).ok()).collect())
+                        .flatten();
+                    if let (Some(b), Some(d)) = (hex(base), data) {
+                        if !d.is_empty() && d.len() <= 0x10000 && b.checked_add(d.len() as u32).is_some() {
+                            p.copies.push((cpu(c), b, d));
+                        }
+                    }
+                }
                 ["bad-return", c, pc, _, _] => p.landings.extend(hex(pc).map(|k| (cpu(c), k))),
                 ["indirect", c, site, key, _] => {
                     if let (Some(s), Some(k)) = (hex(site), hex(key)) {
@@ -353,7 +366,13 @@ impl Module {
         let mut out: Vec<(u32, u32)> = Vec::new();
         for (lo, hi) in parts {
             let Some(s) = self.mem.seg(lo) else { continue };
-            let hi = hi.min(s.end());
+            // on into the next segment where an instruction runs into it (a Thumb BL's second half), as it was read
+            let mut end = s.end();
+            while end < hi {
+                let Some(n) = self.mem.seg(end) else { break };
+                end = n.end();
+            }
+            let hi = hi.min(end);
             match out.last_mut() {
                 Some(last) if lo <= last.1 => last.1 = last.1.max(hi),
                 _ => out.push((lo, hi)),
@@ -465,6 +484,8 @@ struct Whole<'a> {
     overlays: Vec<(&'a Overlay, Arc<Loaded>)>,
     /// Places in the overlays' areas the game is known to go to.
     known: Vec<(u32, bool)>,
+    /// Places a profile saw run in its copied code (as the bytes were then): entries of their copy's module.
+    proven: Vec<u32>,
 }
 
 impl Whole<'_> {
@@ -477,6 +498,9 @@ impl Whole<'_> {
         segs.push(seg.clone());
         let hides = self.segs.iter().any(|s| seg.seg.base < s.end() && s.seg.base < seg.end());
         let mut seeds = self.seeds.clone();
+        if o.id >= FIRST_COPY {
+            seeds.extend(self.proven.iter().filter(|&&k| seg.seg.base <= k && k < seg.end()));
+        }
         let mem = Memory::new(&segs, arch(self.cpu));
         // its static initialisers
         let sinit = (o.sinit_start..o.sinit_end).step_by(4).filter_map(|a| mem.u32(a));
@@ -572,9 +596,15 @@ impl Whole<'_> {
     }
 }
 
+/// The overlay number of a profile's first copied code, and how many of a CPU are taken (the runtime tells a
+/// module by its overlay number + 1 in 11 bits).
+const FIRST_COPY: u32 = 1024;
+const COPIES: usize = 64;
+
 fn programs(rom: &Rom, opt: &Options, log: &mut dyn FnMut(String)) -> Result<Vec<Module>> {
     let mut out = Vec::new();
     for cpu in [Cpu::Arm9, Cpu::Arm7] {
+        let mut copied: Vec<(Overlay, Vec<u8>)> = Vec::new();
         let segs = rom.segments(cpu)?.into_iter().map(Loaded::new).collect();
         let mut overlays = Vec::new();
         for o in rom.overlays(cpu) {
@@ -585,9 +615,21 @@ fn programs(rom: &Rom, opt: &Options, log: &mut dyn FnMut(String)) -> Result<Vec
                 overlays.push((o, Loaded::new(s)));
             }
         }
+        // code a profile saw run that no module held: overlays of their own, numbered after the cartridge's
+        if rom.overlays(cpu).iter().all(|o| o.id < FIRST_COPY) {
+            for (k, (_, base, data)) in opt.profile.copies.iter().filter(|c| c.0 == cpu).enumerate().take(COPIES) {
+                copied.push((Overlay::copied(FIRST_COPY + k as u32, *base, data.len() as u32), data.clone()));
+            }
+        }
         let known = opt.entries.iter().filter(|e| e.0 == cpu).map(|e| e.1);
-        let mut whole = Whole { rom, cpu, segs, seeds: vec![rom.program(cpu).entry], overlays, known: Vec::new() };
+        let mut whole = Whole { rom, cpu, segs, seeds: vec![rom.program(cpu).entry], overlays, known: Vec::new(), proven: Vec::new() };
+        for (o, data) in &copied {
+            whole.overlays.push((o, Loaded::new(Segment { base: o.ram, data: data.clone(), overlay: Some(o.id) })));
+        }
         for key in known {
+            if !copied.is_empty() && copied.iter().any(|(o, _)| o.ram <= key && key < o.ram.wrapping_add(o.ram_size)) {
+                whole.proven.push(key);
+            }
             // an overlay's place is only tried: another overlay may have been there
             if whole.overlays.iter().any(|(_, s)| s.seg.base <= key && key < s.end()) {
                 whole.known.push((key & !1, key & 1 != 0));
@@ -778,5 +820,12 @@ mod profile_tests {
         e.clear();
         assert!(Profile::read(&format!("nds-profile 2\nframes 60\n{body}"), rom, &mut e).is_err());
         assert!(e.is_empty(), "nothing of a profile left out is used");
+    }
+
+    #[test]
+    fn code_a_profile_saw_is_read_as_bytes() {
+        let mut e = Vec::new();
+        let p = Profile::lines("code 9 01FF9A00 1EFF2FE1\ncode 7 037F8000 1EF\ncode 9 02000000 ZZ\ncode 9 02000000 +1\ncode 5 02000000 00\n", &mut e);
+        assert_eq!(p.copies, vec![(Cpu::Arm9, 0x01FF9A00, vec![0x1E, 0xFF, 0x2F, 0xE1])], "odd or not hex: left out");
     }
 }

@@ -12,17 +12,21 @@ first in each kind:
     call CPU MODULE KEY N           how often it was entered
     interp-sample CPU KEY N         ... in code the interpreter ran, from KEY on
     interp-call CPU KEY N           how often the interpreter was started there
+    interp-target CPU KEY N         how often code the interpreter ran called there, no module holding it
     indirect CPU SITE KEY N         a call through a register (SITE: its return address; 0 a jump) that went to KEY
     stale CPU KEY N                 a function found written over
     bad-return CPU PC EXPECTED N    a return that went to PC, not where the call expected
+    code CPU BASE HEX               the bytes of code the interpreter ran that no module held, as they were the
+                                    first time (from its page on, and on to where its branches go)
 
 and last "end" (a profile without it was cut short). The recompiler takes a profile only of this format and made
 with this very cartridge; another one it names and leaves out, and converts as without one.
 
 The recompiler takes it back (nds-core recompile --profile, build.py --profile): the places interpreted become
 functions of their own, the returns to unknown places landings, the calls through registers that mostly go to one
-function direct calls (checked), the hot functions files of their own, compiled harder. A profile only adds
-knowledge: what the game did not reach in this run is converted as without one."""
+function direct calls (checked), the hot functions files of their own, compiled harder, the code a game copies or
+unpacks modules of their own (found in memory by their bytes, like overlays). A profile only adds knowledge: what the
+game did not reach in this run is converted as without one."""
 import argparse
 import os
 import subprocess

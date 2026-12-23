@@ -700,6 +700,13 @@ template <int CPU> struct Interp {
             }
             break;
         }
+#ifdef NDS_PROFILE
+        // a call, or a jump with the return address just after it in lr (a call through a table: add lr, pc, #n
+        // ... add pc, rX, rY); not to lr itself (a return, or back from a recompiled function called)
+        const uint32_t back = (c.r[14] & ~1u) - pc;
+        if (!g_arm_interp_only && (link || (by_reg && (back == 2 || back == 4))) && (k & ~1u) != (c.r[14] & ~1u))
+            nds_prof_interp_target(CPU, k);
+#endif
         if (link && c.r[14] == exit) ++inner;
         if (link || (k & ~1u) <= pc) ARM_POLL(c);
         pc = k & ~1u;
