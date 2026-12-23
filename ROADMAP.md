@@ -2,22 +2,22 @@
 
 ## Technical plan behind the kanban cards
 
-**Status.** The latest release is v1.0.1 (`f6d2a84`), after v1.0.0 (`e2509be`). It has been checked on the PC only. Retesting on the Switch is pending. The analysis of the example in 8.1 is finished. The Lua implementation has not been started. Stages 8 and 9 are not part of the v1.0 completion percentage. Versions v1.1 and v1.2 are tentative.
+**Status.** The latest release is v1.0.1 (`f6d2a84`), after v1.0.0 (`e2509be`). It has been checked on the PC, and 17 games have been played with it on the Switch. The other games are pending. The analysis of the example in 8.1 is finished. The Lua implementation has not been started. Stages 8 and 9 are not part of the v1.0 completion percentage. Versions v1.1 and v1.2 are tentative.
 
-**Retesting games.** The full manual run on the Switch planned for v1.0 is still pending. The games prepared for it were built with v1.0.0 and must be built again to include the fixes of v1.0.1. Until then, use automated tests and input recordings. If needed, reproduce only a specific regression. Keep the earlier reports with the numbers of their builds.
+**Retesting games.** The owner played 17 games on the Switch on 23 December 2026, in builds of `a6f9d53`, whose code is that of v1.0.1. The [compatibility page](COMPATIBILITY.md) has the results. For the games not played yet, use automated tests and input recordings. If needed, reproduce only a specific regression. Keep the earlier reports with the numbers of their builds.
 
-In that run, record baseline results without scripts. For each game, note the build, the ROM revision, the console mode, the clocks, the resolution, the scene and the result. Check separately the transition to the next track in Mario Kart, the completion of the prologue in Castlevania and the smoothness of Animal Crossing at a reading of 60 FPS. For Lua acceptance in v1.1, limit the manual run to control scenarios and related regressions.
+When a game is played, record baseline results without scripts. For each game, note the build, the ROM revision, the console mode, the clocks, the resolution, the scene and the result. Check separately the transition to the next track in Mario Kart, the completion of the prologue in Castlevania and the smoothness of Animal Crossing at a reading of 60 FPS. For Lua acceptance in v1.1, limit the manual run to control scenarios and related regressions.
 
 ## v1.0.1 · Released on 23 December 2026
 
 | ID | Priority | Task | Acceptance criterion | Status |
 |---|---|---|---|---|
 | R1 | P1 | Protect finished files during cache cleanup | Overlapping paths and mixed folders do not lead to data loss. | Fixed, checked on the PC |
-| R4 | P1 | Ōkamiden, crash while the sun is drawn in the intro | Reproduce, find the cause, check the transition to the next scene on the Switch. | Fixed, the scene passes on the PC. The Switch is pending |
-| R2 | P2 | Consistent rotation of the log, the input and the starting save | After an early exit, files of different sessions are not mixed. | Fixed, tested on the PC. The Switch is pending |
+| R4 | P1 | Ōkamiden, crash while the sun is drawn in the intro | Reproduce, find the cause, check the transition to the next scene on the Switch. | Fixed, the scene passes on the PC and on the Switch |
+| R2 | P2 | Consistent rotation of the log, the input and the starting save | After an early exit, files of different sessions are not mixed. | Fixed, tested on the PC. On the Switch the logs rotate and carry session IDs. The input and save files were not examined |
 | R3 | P2 | Accuracy of the verdict that a crash was repeated | Two different crashes of the same kind on neighbouring frames are not taken for a confirmed repeat. | Fixed, checked on the PC |
 
-The [release review](REVIEW.md) gives the evidence for R1–R3. R4 came from the community. According to the report, a clean ROM without an AP patch was used. The reporter's game is USA, code BOOE, revision 0, and the build is v0.6.0 (`69d6e68`). The crash was reproduced on the PC with v1.0.0 and a local copy of the same revision. All four fixes are in v1.0.1 with tests of the shared mechanisms. What remains on the console is the scene of R4 and the session files of R2.
+The [release review](REVIEW.md) gives the evidence for R1–R3. R4 came from the community. According to the report, a clean ROM without an AP patch was used. The reporter's game is USA, code BOOE, revision 0, and the build is v0.6.0 (`69d6e68`). The crash was reproduced on the PC with v1.0.0 and a local copy of the same revision. All four fixes are in v1.0.1 with tests of the shared mechanisms. The owner has confirmed the scene of R4 on the Switch. What remains is to examine R2's input and save files from the console.
 
 ## GNU/Linux · Graphical client and installation
 

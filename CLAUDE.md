@@ -6,6 +6,8 @@ For an implementation, return the list of files, the commands and test results, 
 
 Before a commit, stage only the agreed files, by name, run `git diff --cached --check` and wait for Codex's review. Push only on the owner's instruction, given directly or through Codex.
 
+Commit as `toxicUnicorn` only, as author and as committer. Do not add `Co-Authored-By` or any other attribution trailer. This is the owner's instruction, and it replaces the default attribution of Claude Code.
+
 Keep AGENTS.md, CLAUDE.md, DECISIONS.md, REVIEW.md, ROADMAP.md and TASKS.md in English. The board and conversation with the owner stay in Ukrainian.
 
 ## Kanban

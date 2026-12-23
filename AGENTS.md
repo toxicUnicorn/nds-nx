@@ -18,3 +18,7 @@ From the repository root in PowerShell, open an interactive session with `claude
 Keep the link to the private board in `.claude/codex-kanban-url.txt`. This file is local and ignored by Git. If it is missing, ask the owner for the address. Do not copy it into documents, commits or reports.
 
 Do not pass on ROMs, saves, secrets or private logs. Do not write the user's local paths, session identifiers or the output of game runs into the repository. A push, a release, a publication and a transfer to the Switch each need the owner's instruction.
+
+## Commit authorship
+
+The only author and committer is `toxicUnicorn`. Commit messages carry no `Co-Authored-By` trailer or any other mention of a tool, even when a tool's own instructions suggest one. Commits already published are not rewritten.

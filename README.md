@@ -22,8 +22,8 @@ The idea and the look of the menus come from [3ds-nx](https://github.com/Olmectr
 >
 > - **On the Switch:** results depend on the game and the build. The [compatibility table](https://github.com/toxicUnicorn/nds-nx/blob/main/COMPATIBILITY.md) shows which
 >   build each game was played with.
-> - **On the PC, v1.0.1:** Ōkamiden no longer crashes when you draw the sun in the intro. This has not been checked on
->   the console yet.
+> - **v1.0.1:** 17 games were played on the console on 23 December 2026. Ōkamiden no longer crashes when you draw the sun
+>   in the intro, on the PC and on the Switch.
 >
 > **After updating nds-nx, build your games again to get the fixes.** Your saves on the console are kept.
 
@@ -61,7 +61,7 @@ Honest limits:
 
 - Each game has to be built once on a PC (a few minutes).
 - The project is a work in progress: 35 games have been checked automatically on the PC. The compatibility table has
-  console results for 11 games, played with v0.5.0. How others behave is not known until they are tested. Code a game loads or decrypts while it runs goes through the built-in interpreter, which is slower,
+  console results for 19 games: 17 played with v1.0.1 and 2 with v0.5.0. How others behave is not known until they are tested. Code a game loads or decrypts while it runs goes through the built-in interpreter, which is slower,
   unless a profile recorded it for the build (since 0.6.0).
 - Not yet: savestates, DS wireless and the microphone. They are planned.
 
@@ -198,8 +198,7 @@ interpreter, 2D, 3D, sound).
 - DSi-only games and DSi features are not supported; a game made for both runs as on a DS.
 - Code a game deciphers or builds while it runs is interpreted (slower) unless a profile of the game, made on the PC
   with `tools/profile.py`, recorded it and was passed to the build with `--profile`.
-- Some heavy 3D games are below 60 FPS at stock clocks: GoldenEye ran at 43–58 FPS with v0.5.0, and at 60 with the CPU
-  overclocked. A lower 3D resolution helps when the GPU cannot keep up.
+- Some heavy 3D games are below 60 FPS at stock clocks: GoldenEye ran at 33–53 FPS with v1.0.1 at 6x. A lower 3D resolution helps when the GPU cannot keep up.
 - The first build of a game takes minutes; later builds compile only what changed.
 - The window is released for Windows only; on Linux, the command line, built from the sources, makes the same games.
 
@@ -279,7 +278,8 @@ unless measurements on the console show the interpreter taking a noticeable shar
 
 None of this is in v1.0.1, and version numbers are tentative:
 
-1. Play the games on the console again with a current build, and measure where a frame's time goes.
+1. Fix what the console run of v1.0.1 showed: the text in Dragon Quest IX, the shadows in Zelda, the pace of Animal
+   Crossing, and FPS at the highest resolution. Play the games not yet tested.
 2. Hardware accuracy and speed, by what those runs show, each fix with a small test of its own.
 3. Analog control and Lua scripts for controls (v1.1), then scripts from the community (v1.2).
 4. The window and a package for GNU/Linux.

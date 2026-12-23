@@ -22,7 +22,7 @@ In `platform/switch/main_switch.cpp:166–201` the log is rotated before the sta
 
 **For 1.0.1.** Introduce a shared session identifier, align the moment at which the three files are rotated and mark a missing recording explicitly. The tests must cover a run of A, an early exit from B, a loading error and the next successful run. Keep it possible to match the last crash with the right input without adding saves to the report.
 
-**Fixed in 1.0.1, reviewed by Codex.** `session_begin()` rotates the three files together before the log is opened. The log and `input.txt` carry the same session ID. `session.sav` carries none: the log gives its length and CRC, and only when it equals the save the session starts with. Otherwise the log says that it is not known or that nothing was recorded. `nds-nx report` adds `sessions.txt`. `tests/sessions.py` runs the sequence on the runtime's own `input.cpp`. It has not been run on the console.
+**Fixed in 1.0.1, reviewed by Codex.** `session_begin()` rotates the three files together before the log is opened. The log and `input.txt` carry the same session ID. `session.sav` carries none: the log gives its length and CRC, and only when it equals the save the session starts with. Otherwise the log says that it is not known or that nothing was recorded. `nds-nx report` adds `sessions.txt`. `tests/sessions.py` runs the sequence on the runtime's own `input.cpp`. On the console the logs rotate and carry session IDs, and a session left at the start screen says that nothing was recorded. The input and save files from the console were not examined.
 
 ### R3 · P2 · A match in the kind of ending can hide different failures
 
@@ -44,13 +44,13 @@ A community report. The game crashes while the sun is being drawn. The reporter 
 
 **Cause.** A Thumb function longer than the 2 KB range of `b` reaches its own tail with a `bl`. The tail returns for the whole function. `discover.rs` recognised such a tail only in a straight line of 24 instructions. This one is longer and has branches, so it was compiled as a function that is called.
 
-**Fixed in 1.0.1, reviewed by Codex.** The rule follows the paths from the target, up to 2,048 instructions in all. A target that gives back stack it did not take is a continuation. Code that takes stack or returns through `lr` is a function, and a target in another overlay stays a call. There are no game addresses in the rule. The unit tests in `discover.rs` and the ROM test `long_branch` failed before the change and pass after it. With the fix, AOT code opens the brush, the game accepts a drawn sun and the next cutscene plays. `tools/validate.py` found no differing calls in that scene, nor in the seven other local games whose generated code changed. The Switch has not been checked.
+**Fixed in 1.0.1, reviewed by Codex.** The rule follows the paths from the target, up to 2,048 instructions in all. A target that gives back stack it did not take is a continuation. Code that takes stack or returns through `lr` is a function, and a target in another overlay stays a call. There are no game addresses in the rule. The unit tests in `discover.rs` and the ROM test `long_branch` failed before the change and pass after it. With the fix, AOT code opens the brush, the game accepts a drawn sun and the next cutscene plays. `tools/validate.py` found no differing calls in that scene, nor in the seven other local games whose generated code changed. At the time of the release the Switch had not been checked.
 
-**Remaining.** Confirm the transition to the next scene on the Switch.
+**Confirmed on the Switch.** On 23 December 2026 the owner drew the sun and reached the next scene with build `3e290cc5ba12` of `a6f9d53`, whose code is that of v1.0.1. The log shows overlay 10 loaded twice and a normal exit.
 
 ### OPS-03 kanban
 
-Claude added a separate section to the private board with the cards R1 (P1), R2 (P2), R3 (P2) and R4 (P1). After the release of v1.0.1, R1 and R3 are marked done, and R2 and R4 wait for the console. The 1.0 figures, the 12 Lua cards and the 6 GNU/Linux cards did not change.
+Claude added a separate section to the private board with the cards R1 (P1), R2 (P2), R3 (P2) and R4 (P1). After the release of v1.0.1, R1, R3 and R4 are marked done, and R2 waits for its files from the console to be examined. The 1.0 figures, the 12 Lua cards and the 6 GNU/Linux cards did not change.
 
 ### Checks of the v1.0.0 release copy
 
@@ -58,7 +58,7 @@ In a separate copy made with `git archive v1.0.0`, the Linux CLI and the Windows
 
 ### Checks of v1.0.1
 
-`python3 tests/check.py --full` passed 13 of 13 groups, including 23 synthetic ROMs. The installer downloaded from the release page has the SHA-256 given in the release notes. Installing it, the Windows window and the console were not checked.
+`python3 tests/check.py --full` passed 13 of 13 groups, including 23 synthetic ROMs. The installer downloaded from the release page has the SHA-256 given in the release notes. Installing it and the Windows window were not checked. The console run that followed is OPS-05 in [TASKS.md](TASKS.md).
 
 ## OPS-01 · Coordination and the Lua plan
 

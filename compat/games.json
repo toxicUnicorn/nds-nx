@@ -5,24 +5,26 @@
     "game_code": "ADME",
     "region": "USA",
     "revision": 1,
-    "build": "v0.5.0",
+    "build": "v1.0.1, 93276c75c4a6",
     "tested_at": "2026-12-23",
     "status": "minor",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": "max, docked (6x → 4x)",
+    "fps_average": 59.8,
+    "fps_1_percent_low": 26.1,
+    "resolution": "handheld (4x → 2x), mixed clocks",
     "overclock": false,
     "graphics": null,
     "audio": null,
     "save": null,
     "issues": [
-      "About 60 FPS shown, yet the game feels slow: frame pacing and the 2D threads' waits to check."
+      "The counter shows 60 FPS, but to the player it feels like 30 or less. The log counts about 41 changed pictures a second (a change of the 2D picture or of the 3D data). That does not prove that the other frames repeat, and the cause is not known yet.",
+      "The logged session was handheld. 18 of its 21 samples were at 1020 MHz, the last 3 with the CPU at 1963 MHz: the count stayed about the same."
     ],
-    "last_known": "Slower, uneven frame pacing (Dec 2026).",
+    "last_known": "v0.5.0, max, docked (6x → 4x), Minor issues: About 60 FPS shown, yet the game feels slow: frame pacing and the 2D threads' waits to check. Before that: Slower, uneven frame pacing (Dec 2026).",
     "issues_uk": [
-      "Показує близько 60 FPS, але гра відчувається повільною: перевірити рівномірність кадрів і очікування потоків 2D."
+      "Лічильник показує 60 FPS, але гравцеві здається, що їх 30 або менше. Лог нараховує близько 41 зміненої картинки на секунду (зміна 2D-картинки або даних 3D). Це не доводить, що решта кадрів повторюється, і причина поки невідома.",
+      "Сеанс у лозі йшов у портативному режимі. 18 із 21 вимірювання зроблено на 1020 МГц, останні 3 — із CPU на 1963 МГц: лічильник лишився приблизно таким самим."
     ],
-    "last_known_uk": "Повільніше, нерівномірні кадри (грудень 2026)."
+    "last_known_uk": "v0.5.0, max, docked (6x → 4x), Дрібні вади: Показує близько 60 FPS, але гра відчувається повільною: перевірити рівномірність кадрів і очікування потоків 2D. До того: Повільніше, нерівномірні кадри (грудень 2026)."
   },
   {
     "name": "brainage",
@@ -48,22 +50,24 @@
     "game_code": "ACVE",
     "region": "USA",
     "revision": 0,
-    "build": "v0.5.0",
+    "build": "v1.0.1, 84668d7b346b",
     "tested_at": "2026-12-23",
-    "status": "ingame",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": "max, docked (6x)",
+    "status": "playable",
+    "fps_average": 59.9,
+    "fps_1_percent_low": 46.8,
+    "resolution": "max, docked (6x → 5x)",
     "overclock": false,
     "graphics": null,
     "audio": null,
     "save": null,
     "issues": [
-      "Crashes after the prologue: no memory for a coroutine's stack."
+      "60 FPS with one dip, no crash."
     ],
     "issues_uk": [
-      "Вилітає після прологу: бракує пам’яті на стек корутини."
-    ]
+      "60 FPS з одним просіданням, без вильотів."
+    ],
+    "last_known": "v0.5.0, max, docked (6x), In-game: Crashes after the prologue: no memory for a coroutine's stack.",
+    "last_known_uk": "v0.5.0, max, docked (6x), У грі: Вилітає після прологу: бракує пам’яті на стек корутини."
   },
   {
     "name": "chrono",
@@ -71,22 +75,24 @@
     "game_code": "YQUE",
     "region": "USA",
     "revision": 0,
-    "build": "v0.5.0",
+    "build": "v1.0.1, d90f871719e5",
     "tested_at": "2026-12-23",
     "status": "playable",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": "max, docked",
-    "overclock": false,
+    "fps_average": 60.0,
+    "fps_1_percent_low": 46.7,
+    "resolution": "handheld (4x)",
+    "overclock": true,
     "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "About 10 minutes played, docked, 60 FPS, no crash."
+      "Plays well handheld and docked. The logged session was handheld with the CPU at 1963 MHz; the docked one is the player's word."
     ],
     "issues_uk": [
-      "Близько 10 хвилин гри в доці, 60 FPS, без вильотів."
-    ]
+      "Добре йде і в портативному режимі, і в доці. Сеанс у лозі — портативний, із CPU на 1963 МГц; про док відомо зі слів гравця."
+    ],
+    "last_known": "v0.5.0, max, docked, Playable: About 10 minutes played, docked, 60 FPS, no crash.",
+    "last_known_uk": "v0.5.0, max, docked, Можна грати: Близько 10 хвилин гри в доці, 60 FPS, без вильотів."
   },
   {
     "name": "dq9",
@@ -94,22 +100,26 @@
     "game_code": "YDQE",
     "region": "USA",
     "revision": 0,
-    "build": "v0.5.0",
+    "build": "v1.0.1, 95a6aaac902e",
     "tested_at": "2026-12-23",
-    "status": "playable",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": "max, docked",
+    "status": "minor",
+    "fps_average": 59.9,
+    "fps_1_percent_low": 31.4,
+    "resolution": "max, docked (6x → 3x)",
     "overclock": false,
-    "graphics": "ok",
+    "graphics": "minor",
     "audio": null,
     "save": null,
     "issues": [
-      "Docked, 60 FPS, no crash."
+      "Playable except for the messages over the 3D picture: they have no box behind them, and parts of their letters are missing.",
+      "60 FPS, no crash."
     ],
     "issues_uk": [
-      "У доці 60 FPS, без вильотів."
-    ]
+      "Грати можна, вада лише в повідомленнях поверх 3D-картинки: вони не мають тла, а частини літер бракує.",
+      "60 FPS, без вильотів."
+    ],
+    "last_known": "v0.5.0, max, docked, Playable: Docked, 60 FPS, no crash.",
+    "last_known_uk": "v0.5.0, max, docked, Можна грати: У доці 60 FPS, без вильотів."
   },
   {
     "name": "ff3",
@@ -117,14 +127,14 @@
     "game_code": "AFFE",
     "region": "USA",
     "revision": 0,
-    "build": "v0.5.0",
+    "build": "v1.0.1, 4ea7a79b705b",
     "tested_at": "2026-12-23",
     "status": "playable",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": "max, docked",
+    "fps_average": 59.9,
+    "fps_1_percent_low": 31.9,
+    "resolution": "max, docked (6x)",
     "overclock": false,
-    "graphics": "ok",
+    "graphics": null,
     "audio": null,
     "save": null,
     "issues": [
@@ -132,7 +142,9 @@
     ],
     "issues_uk": [
       "60 FPS у грі."
-    ]
+    ],
+    "last_known": "v0.5.0, max, docked, Playable: 60 FPS in play.",
+    "last_known_uk": "v0.5.0, max, docked, Можна грати: 60 FPS у грі."
   },
   {
     "name": "ff4",
@@ -140,19 +152,24 @@
     "game_code": "YF4E",
     "region": "USA",
     "revision": 0,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": null,
+    "build": "v1.0.1, 0651e2f7d2da",
+    "tested_at": "2026-12-23",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 31.4,
+    "resolution": "max, docked (6x)",
     "overclock": false,
     "graphics": null,
     "audio": null,
     "save": null,
-    "issues": [],
+    "issues": [
+      "60 FPS in play."
+    ],
     "last_known": "60 FPS at 4x (21 Dec 2026).",
-    "last_known_uk": "60 FPS на 4x (21 грудня 2026)."
+    "last_known_uk": "60 FPS на 4x (21 грудня 2026).",
+    "issues_uk": [
+      "60 FPS у грі."
+    ]
   },
   {
     "name": "fireemblem",
@@ -201,24 +218,24 @@
     "game_code": "BJCE",
     "region": "USA",
     "revision": 0,
-    "build": "v0.5.0",
+    "build": "v1.0.1, 5345f92327dc",
     "tested_at": "2026-12-23",
     "status": "minor",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": "max, docked (6x → 4x)",
+    "fps_average": 45.5,
+    "fps_1_percent_low": 20.0,
+    "resolution": "max, docked (6x)",
     "overclock": false,
     "graphics": null,
     "audio": null,
     "save": null,
     "issues": [
-      "At stock clocks 43-58 FPS; with the CPU overclocked, 60."
+      "FPS drops at stock clocks: eight of the log's nine samples are at 33-53 FPS."
     ],
-    "last_known": "40-45 FPS at 4x, CPU load 110-140 % (21 Dec 2026).",
+    "last_known": "v0.5.0, max, docked (6x → 4x), Minor issues: At stock clocks 43-58 FPS; with the CPU overclocked, 60. Before that: 40-45 FPS at 4x, CPU load 110-140 % (21 Dec 2026).",
     "issues_uk": [
-      "На штатних частотах 43–58 FPS; з розгоном CPU — 60."
+      "На штатних частотах FPS просідає: вісім із дев'яти вимірювань у лозі — 33–53 FPS."
     ],
-    "last_known_uk": "40–45 FPS на 4x, навантаження CPU 110–140 % (21 грудня 2026)."
+    "last_known_uk": "v0.5.0, max, docked (6x → 4x), Дрібні вади: На штатних частотах 43–58 FPS; з розгоном CPU — 60. До того: 40–45 FPS на 4x, навантаження CPU 110–140 % (21 грудня 2026)."
   },
   {
     "name": "gtacw",
@@ -226,17 +243,24 @@
     "game_code": "YGXE",
     "region": "USA",
     "revision": 0,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": null,
+    "build": "v1.0.1, 67d84be58eaf",
+    "tested_at": "2026-12-23",
+    "status": "minor",
+    "fps_average": 57.3,
+    "fps_1_percent_low": 18.2,
+    "resolution": "max, docked (6x → 4x)",
     "overclock": false,
     "graphics": null,
     "audio": null,
     "save": null,
-    "issues": []
+    "issues": [
+      "FPS drops at the maximum: down to 34 FPS at 6x in the log. With automatic lowering of the resolution, 60.",
+      "A slight dip in the first cutscene. Whether automatic lowering was on then is not known."
+    ],
+    "issues_uk": [
+      "На максимумі FPS просідає: у лозі до 34 FPS на 6x. З автоматичним зниженням роздільності — 60.",
+      "Невелике просідання в першій заставці. Чи було тоді ввімкнено автоматичне зниження, невідомо."
+    ]
   },
   {
     "name": "inazuma",
@@ -285,17 +309,22 @@
     "game_code": "YKWE",
     "region": "USA",
     "revision": 0,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": null,
+    "build": "v1.0.1, 00a3bff1cc0c",
+    "tested_at": "2026-12-23",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 44.7,
+    "resolution": "max, docked (6x)",
     "overclock": false,
     "graphics": null,
     "audio": null,
     "save": null,
-    "issues": []
+    "issues": [
+      "60 FPS at the fixed maximum."
+    ],
+    "issues_uk": [
+      "60 FPS за сталого максимуму."
+    ]
   },
   {
     "name": "mlbis",
@@ -303,17 +332,22 @@
     "game_code": "CLJE",
     "region": "USA",
     "revision": 0,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": null,
+    "build": "v1.0.1, 96fbddb25dde",
+    "tested_at": "2026-12-23",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 44.1,
+    "resolution": "max, docked (6x)",
     "overclock": false,
     "graphics": null,
     "audio": null,
     "save": null,
-    "issues": []
+    "issues": [
+      "60 FPS at the fixed maximum."
+    ],
+    "issues_uk": [
+      "60 FPS за сталого максимуму."
+    ]
   },
   {
     "name": "mkds",
@@ -321,24 +355,26 @@
     "game_code": "AMCE",
     "region": "USA",
     "revision": 0,
-    "build": "v0.5.0",
+    "build": "v1.0.1, 098bb7f2aada",
     "tested_at": "2026-12-23",
-    "status": "ingame",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": "max, docked (5x)",
+    "status": "minor",
+    "fps_average": 57.4,
+    "fps_1_percent_low": 33.9,
+    "resolution": "max, docked (6x → 4x)",
     "overclock": false,
     "graphics": null,
     "audio": null,
     "save": null,
     "issues": [
-      "Crashes going on to the next track of a Grand Prix (the log ends as the ARM7 runs 0600C180, in VRAM, interpreted)."
+      "Courses were completed, no crash.",
+      "FPS drops at the fixed maximum: down to 38 FPS at 6x in the log. With automatic lowering of the resolution races run at 60, but the course preview still dips."
     ],
-    "last_known": "At 4x: drops to about 30 at a race's start; transparent karts (fixed since), then artifacts and an FPS drop in the course flyover with dual-screen capture (fix not yet seen on the console) (Dec 2026).",
+    "last_known": "v0.5.0, max, docked (5x), In-game: Crashes going on to the next track of a Grand Prix (the log ends as the ARM7 runs 0600C180, in VRAM, interpreted). Before that: At 4x: drops to about 30 at a race's start; transparent karts (fixed since), then artifacts and an FPS drop in the course flyover with dual-screen capture (fix not yet seen on the console) (Dec 2026).",
     "issues_uk": [
-      "Вилітає при переході на наступну трасу турніру (лог обривається, коли ARM7 виконує 0600C180 у VRAM через інтерпретатор)."
+      "Траси пройдено до кінця, без вильотів.",
+      "За сталого максимуму FPS просідає: у лозі до 38 FPS на 6x. З автоматичним зниженням роздільності гонки йдуть на 60, але показ траси перед гонкою все одно просідає."
     ],
-    "last_known_uk": "На 4x: просідання до ~30 на старті гонки; прозорі карти (виправлено), потім артефакти й просідання FPS під час прольоту трасою із захопленням двох екранів (виправлення на консолі ще не перевірено) (грудень 2026)."
+    "last_known_uk": "v0.5.0, max, docked (5x), У грі: Вилітає при переході на наступну трасу турніру (лог обривається, коли ARM7 виконує 0600C180 у VRAM через інтерпретатор). До того: На 4x: просідання до ~30 на старті гонки; прозорі карти (виправлено), потім артефакти й просідання FPS під час прольоту трасою із захопленням двох екранів (виправлення на консолі ще не перевірено) (грудень 2026)."
   },
   {
     "name": "metalslug",
@@ -346,24 +382,24 @@
     "game_code": "YM7E",
     "region": "USA",
     "revision": 0,
-    "build": "v0.5.0",
+    "build": "v1.0.1, e21e346329ce",
     "tested_at": "2026-12-23",
-    "status": "minor",
-    "fps_average": null,
-    "fps_1_percent_low": null,
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 36.1,
     "resolution": "max, docked (6x)",
     "overclock": false,
-    "graphics": "ok",
+    "graphics": null,
     "audio": null,
     "save": null,
     "issues": [
-      "FPS drops in the menus (screen captures take most of the frame); fine in play."
+      "60 FPS at the fixed maximum."
     ],
-    "last_known": "FPS drops (Dec 2026).",
+    "last_known": "v0.5.0, max, docked (6x), Minor issues: FPS drops in the menus (screen captures take most of the frame); fine in play. Before that: FPS drops (Dec 2026).",
     "issues_uk": [
-      "Просідання FPS у меню (більшу частину кадру забирають захоплення екрана); у грі все добре."
+      "60 FPS за сталого максимуму."
     ],
-    "last_known_uk": "Просідання FPS (грудень 2026)."
+    "last_known_uk": "v0.5.0, max, docked (6x), Дрібні вади: Просідання FPS у меню (більшу частину кадру забирають захоплення екрана); у грі все добре. До того: Просідання FPS (грудень 2026)."
   },
   {
     "name": "mph",
@@ -391,22 +427,24 @@
     "game_code": "A2DE",
     "region": "USA",
     "revision": 0,
-    "build": "v0.5.0",
+    "build": "v1.0.1, 1b0a66b55b89",
     "tested_at": "2026-12-23",
     "status": "minor",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": "max, docked (6x)",
+    "fps_average": 56.8,
+    "fps_1_percent_low": 45.7,
+    "resolution": "max, docked (6x → 5x)",
     "overclock": false,
     "graphics": null,
     "audio": null,
     "save": null,
     "issues": [
-      "FPS drops on the world map (waiting for the GPU); fine in levels."
+      "FPS drops on the world map at the fixed maximum: about 51 FPS at 6x in the log, waiting for the GPU. With automatic lowering of the resolution, 60. Levels run at 60 at the fixed maximum."
     ],
     "issues_uk": [
-      "Просідання FPS на карті світу (очікування GPU); на рівнях усе добре."
-    ]
+      "На карті світу за сталого максимуму FPS просідає: у лозі близько 51 FPS на 6x, гра чекає GPU. З автоматичним зниженням роздільності — 60. На рівнях 60 і за сталого максимуму."
+    ],
+    "last_known": "v0.5.0, max, docked (6x), Minor issues: FPS drops on the world map (waiting for the GPU); fine in levels.",
+    "last_known_uk": "v0.5.0, max, docked (6x), Дрібні вади: Просідання FPS на карті світу (очікування GPU); на рівнях усе добре."
   },
   {
     "name": "phoenix",
@@ -580,19 +618,24 @@
     "game_code": "ASME",
     "region": "USA",
     "revision": 0,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": null,
+    "build": "v1.0.1, c55e0abf2451",
+    "tested_at": "2026-12-23",
+    "status": "minor",
+    "fps_average": 58.3,
+    "fps_1_percent_low": 28.4,
+    "resolution": "max, docked (6x → 4x → 3x)",
     "overclock": false,
     "graphics": null,
     "audio": null,
     "save": null,
-    "issues": [],
+    "issues": [
+      "FPS drops at the fixed maximum: down to 44 FPS at 6x in the log, waiting for the GPU. With automatic lowering of the resolution, 60. Not tried with raised clocks."
+    ],
     "last_known": "60 FPS at stock clocks, occasional drops in the intro (21 Dec 2026).",
-    "last_known_uk": "60 FPS на штатних частотах, окремі просідання в заставці (21 грудня 2026)."
+    "last_known_uk": "60 FPS на штатних частотах, окремі просідання в заставці (21 грудня 2026).",
+    "issues_uk": [
+      "За сталого максимуму FPS просідає: у лозі до 44 FPS на 6x, гра чекає GPU. З автоматичним зниженням роздільності — 60. З підвищеними частотами не перевіряли."
+    ]
   },
   {
     "name": "zeldaph",
@@ -600,19 +643,28 @@
     "game_code": "AZEE",
     "region": "USA",
     "revision": 0,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": null,
+    "build": "v1.0.1, e95c0515afd9",
+    "tested_at": "2026-12-23",
+    "status": "minor",
+    "fps_average": 46.5,
+    "fps_1_percent_low": 23.3,
+    "resolution": "max, docked (6x → 3x–4x), mixed clocks",
     "overclock": false,
-    "graphics": null,
+    "graphics": "minor",
     "audio": null,
     "save": null,
-    "issues": [],
+    "issues": [
+      "Shadows flicker: in a series of screenshots Link's own shadow comes and goes.",
+      "FPS drops at the fixed maximum: down to 30 FPS at 6x in the log. With automatic lowering of the resolution, 60 in play and in the story, but not in the opening.",
+      "Raised clocks did not cure the maximum: 40 and 43 FPS in the two such samples. The average here is of the whole session, at all its resolutions and clocks."
+    ],
     "last_known": "60 FPS in play; intros and above all the main menu drop to 30 (21 Dec 2026).",
-    "last_known_uk": "60 FPS у грі; заставки й насамперед головне меню просідають до 30 (21 грудня 2026)."
+    "last_known_uk": "60 FPS у грі; заставки й насамперед головне меню просідають до 30 (21 грудня 2026).",
+    "issues_uk": [
+      "Мерехтять тіні: на серії знімків тінь самого Лінка то є, то зникає.",
+      "За сталого максимуму FPS просідає: у лозі до 30 FPS на 6x. З автоматичним зниженням роздільності — 60 у грі та сюжетних сценах, але не у вступі.",
+      "Підвищені частоти не допомогли на максимумі: 40 і 43 FPS у двох таких вимірюваннях. Середнє тут — за весь сеанс, з усіма його роздільностями й частотами."
+    ]
   },
   {
     "name": "zeldast",
@@ -696,16 +748,46 @@
     "game_code": "AYWE",
     "region": "USA",
     "revision": 1,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": null,
+    "build": "v1.0.1, ff40ff358352",
+    "tested_at": "2026-12-23",
+    "status": "playable",
+    "fps_average": 60.1,
+    "fps_1_percent_low": 44.7,
+    "resolution": "max, docked (6x)",
     "overclock": false,
     "graphics": null,
     "audio": null,
     "save": null,
-    "issues": []
+    "issues": [
+      "60 FPS at the fixed maximum."
+    ],
+    "issues_uk": [
+      "60 FPS за сталого максимуму."
+    ]
+  },
+  {
+    "name": "okamiden",
+    "title": "Ōkamiden",
+    "game_code": "BOOE",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.0.1, 3e290cc5ba12",
+    "tested_at": "2026-12-23",
+    "status": "playable",
+    "fps_average": 59.4,
+    "fps_1_percent_low": 21.7,
+    "resolution": "max, docked (6x)",
+    "overclock": false,
+    "graphics": null,
+    "audio": null,
+    "save": null,
+    "issues": [
+      "Drawing the sun in the opening works and the next scene follows: the crash fixed in 1.0.1 is gone.",
+      "60 FPS at the fixed maximum. The log has 121 longer frames (over 33.4 ms) among 10,213."
+    ],
+    "issues_uk": [
+      "Сонце у вступі малюється, і починається наступна сцена: вильоту, виправленого в 1.0.1, більше немає.",
+      "60 FPS за сталого максимуму. У лозі є 121 довший кадр (понад 33,4 мс) із 10 213."
+    ]
   }
 ]
