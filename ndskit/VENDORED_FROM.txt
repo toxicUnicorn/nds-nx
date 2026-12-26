@@ -79,3 +79,7 @@ Local patches (nds-nx), to offer upstream:
 37. recomp/discover.py: a Thumb function's padding to a word (0000 or a nop) before a start does not hide the end
    of the function before it: tiny virtual methods (`bx lr`, `movs r0, #0; bx lr`) in tables are entries (Zelda:
    Phantom Hourglass called 14 of them through the interpreter).
+38. runtime/machine.cpp: an exception return, or an interrupt's, to a place that names no known thread (a context
+   switch of the program's own, not the SDK's; a change of mode) goes on there instead of stopping; the context a
+   thread saved can be loaded in the same thread; a thread interrupted whose marker is nowhere in the DS's memory is
+   used again (forget_threads).

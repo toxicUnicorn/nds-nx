@@ -26,6 +26,10 @@
 // returned (arm_context_saved); a function's entry is a new thread. A thread
 // switched back in at its save point returns there through `bx lr`, and the
 // recompiled caller of the save unwinds to it (ArmUnwind).
+//
+// All that is the SDK's shape. A program with a switch or an exception return of its own goes on as well, slower: a
+// target that names no thread is run where it is, by the interpreter, on the host stack of the thread that went there
+// (arm_bad_return), and on a new one once too many lie in each other.
 #include "nds.h"
 #include "coro.h"
 #include <algorithm>
@@ -179,7 +183,9 @@ struct Thread {
     bool left;                          // switched away from by an exception return (arm_exception_return)
     bool restart;                       // taken again for a new thread: to its base, then to its key
     std::vector<std::pair<const uint32_t*, uint32_t>> landings;   // of the calls in it that wait for one (ArmLanding)
+    int nested;                         // places the analysis did not know, run one within another (arm_bad_return)
 };
+static const int kNested = 32;
 static std::vector<Thread*> g_threads[2];
 static Thread* g_cur[2];
 static Coro* g_main_co;
@@ -219,7 +225,31 @@ static void thread_main(void* p) {
     }
 }
 
+// A thread interrupted and never gone back to, because the handler wrote another place into the frame it returns by:
+// its marker lies in no memory and no register of the guest's, so nothing can name it any more. Looked for once
+// there are more threads than a game has of its own.
+static const size_t kManyThreads = 16;
+static void forget_threads(int cpu) {
+    auto& ts = g_threads[ci(cpu)];
+    if (ts.size() < kManyThreads) return;
+    std::vector<bool> named(ts.size());
+    auto look = [&](uint32_t v) {           // (the marker, or the marker + 4 that an interrupt leaves in lr)
+        if (v - 0x0F000000u < 16u * (uint32_t)ts.size() && (v & 15u) <= 4) named[(v - 0x0F000000u) / 16] = true;
+    };
+    for (size_t at = 0; at + 4 <= sizeof g_mem; at += 2) {      // (a handler may keep it by halfwords)
+        uint32_t v;
+        std::memcpy(&v, g_mem + at, 4);
+        look(v);
+    }
+    const ArmContext& c = nds_cpu(cpu).c;
+    for (uint32_t v : c.r) look(v);
+    for (auto& bank : c.bank) for (uint32_t v : bank) look(v);
+    for (Thread* t : ts)
+        if (t != g_cur[ci(cpu)] && !t->saved && !named[t->num]) t->left = true;
+}
+
 static Thread* new_thread(int cpu, uint32_t key) {
+    forget_threads(cpu);
     for (Thread* t : g_threads[ci(cpu)])
         if (t->left && !t->saved && !t->restart && t != g_cur[ci(cpu)]) {
             t->restart = true;
@@ -265,7 +295,8 @@ static bool at_return(int cpu, uint32_t k) {
     return (k & 1) ? (ins & 0xFFFF) == 0x4770u : ins == 0xE12FFF1Eu;
 }
 
-// The thread a context goes to, from its target and its sp.
+// The thread a context goes to, from its target and its sp; null: no thread is known for it, and it is no function's
+// entry (a switch, or an exception return, of the program's own).
 static Thread* thread_for(ArmContext& c, uint32_t key) {
     auto& ts = g_threads[ci(c.cpu)];
     if (is_marker(key)) {
@@ -278,7 +309,12 @@ static Thread* thread_for(ArmContext& c, uint32_t key) {
     for (Thread* t : ts)
         if (t->saved && t->saved_sp == c.r[13] && at_return(c.cpu, key) && !arm_lookup(c.cpu, key)) return t;
     if (arm_lookup(c.cpu, key)) return new_thread(c.cpu, key);
-    nds_fatal("a context goes to %08X (sp %08X): no thread saved there, not an entry", key, c.r[13]);
+    uint32_t insn;
+    if (key >> 24 == 0 || !nds_mem_read(c.cpu, key & ~1u, &insn, (key & 1) ? 2 : 4))
+        nds_fatal("a context goes to %08X (sp %08X): no thread saved there, nor memory", key, c.r[13]);
+    nds_once("context", key | (uint32_t)(c.cpu == 7) << 31, "ARM%d: a context goes to %08X (sp %08X), saved by nothing known: interpreted",
+             c.cpu, key, c.r[13]);
+    return nullptr;
 }
 
 static void yield();
@@ -324,7 +360,16 @@ void arm_exception_return(ArmContext& c, uint32_t target) {
     arm_restore_cpsr(c, target);
     Thread* self = g_cur[ci(c.cpu)];
     Thread* t = thread_for(c, c.pc);
-    if (t == self) nds_fatal("an exception return to %08X in its own thread", c.pc);
+    if (!t) {
+        if (self->nested < kNested) return;     // (whoever waits for this code to return sees where it went: arm_bad_return)
+        t = new_thread(c.cpu, c.pc);
+    }
+    if (t == self) {
+        if (c.pc == self->marker) nds_fatal("an exception return to the marker %08X of its own thread", c.pc);
+        self->saved = false;            // the context this thread saved, loaded with no other between
+        c.pc = arm_iw(c.r[14]);
+        return;
+    }
     self->left = true;
     switch_to(c.cpu, t, c.pc);
     self->left = false;
@@ -347,8 +392,14 @@ void nds_irq_return(ArmContext& c) {
     Thread* self = g_cur[ci(c.cpu)];
     if (c.pc == self->marker) return;
     Thread* t = thread_for(c, c.pc);
+    if (!t) t = new_thread(c.cpu, c.pc);        // (its handler wrote another place into the frame)
     if (t == self) nds_fatal("the interrupt returned to %08X in its own thread", c.pc);
     switch_to(c.cpu, t, c.pc);
+    self->left = false;
+    if (self->restart) {                // (forget_threads)
+        self->restart = false;
+        throw ThreadRestart{};
+    }
     if (self->key != self->marker)
         nds_fatal("thread %d (interrupted) switched back in at %08X", self->num, self->key);
 }
@@ -591,7 +642,15 @@ void arm_bad_return(ArmContext& c, uint32_t expected) {
     if (!(c.pc >> 24 == 0 && c.cpu == 7) && nds_mem_read(c.cpu, c.pc & ~1u, b, 4)) {
         nds_once("jump", c.pc | (uint32_t)(c.cpu == 7) << 31, "ARM%d: a jump to %08X, not known beforehand (for %08X): interpreted",
                  c.cpu, c.pc, expected);
-        arm_interpret_to(c, c.pc, expected);
+        struct Nested {
+            Thread* t;
+            explicit Nested(Thread* t) : t(t) { if (t) ++t->nested; }
+            ~Nested() { if (t) --t->nested; }
+        };
+        {
+            Nested in(g_cur[ci(c.cpu)]);
+            arm_interpret_to(c, c.pc, expected);
+        }
         if (c.pc == expected) return;
         if (arm_is_landing(c.cpu, c.pc) && landing_waits(c.cpu, c.pc)) throw ArmUnwind{c.pc};
     }

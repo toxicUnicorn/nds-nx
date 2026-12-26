@@ -40,6 +40,12 @@ Since 1.0.1 the core has a rule of its own for a Thumb `bl` that continues its f
 follows the paths from the target to tell such a tail from a function that is called. The code of games that have such
 places can therefore differ from ndskit's. The comparison with ndskit has not been repeated on the 35 games since.
 
+After 1.0.2 two more rules are the core's own. A guessed function (from a pointer or a call that may be meant for another
+overlay at the same address) is dropped when the function before it runs on into it, or branches to it on a condition from
+right before. And a plain ARM `b` from one overlay into another is followed like a call. How well functions are found is
+measured with `tools/decomp.py` against the lists of two decompilation projects: of 15,666 functions of New Super Mario
+Bros. 15,601 are the same (15,261 before these rules), of 24,608 of Phantom Hourglass 24,506 (24,397).
+
 A profile of a game (`tools/profile.py`: a PC build that counts as it plays) can be passed to the core with
 `--profile`: places that ran in the interpreter become functions, calls through registers that nearly always go to
 one function become direct, and the hot functions are compiled harder. A profile is there for speed, and a game
@@ -90,9 +96,10 @@ rest as fast as before.
 | `tests/arm_arm.py` | The expected values of `tests/instructions_table.py` against ARM's manual: two evaluators written from its pseudo-code (arithmetic; memory and changes of state), which use none of the project's models; every value made wrong must be noticed |
 | `tests/code_changes.py` | Code and constants that change in memory: a synthetic cartridge |
 | `tests/fuzz.py` | Random ARM and Thumb programs (10–500 instructions: loops, pools, calls, memory): the reference model `armemu`, the interpreter and the core's code must reach the same result; reproducible by seed. `--matrix short` and `all`: the same programs with each of the core's optimisations off, all of them, or every set of them, each against `armemu` |
-| `tests/roms.py` | Small cartridges, each about one thing a DS does (literals, unaligned reads, code by copy and by DMA, the cache, timers and interrupts, IntrWait, IPC, memory shared by both CPUs, DMA in step with the display, main memory display, a Thumb `bl` as a long branch; `tests/roms_memory.py`: alignment, repetitions, the width of register accesses, VRAM banks, DIV and SQRT, addresses with nothing there; `tests/roms_events.py`: timers, DMA modes, masked interrupts, the IPC FIFO, the GXFIFO's request; both by numbered cases); each writes PASS or FAIL itself, and some have a fault put in that must be seen |
+| `tests/roms.py` | Small cartridges, each about one thing a DS does (literals, unaligned reads, code by copy and by DMA, the cache, timers and interrupts, IntrWait, IPC, memory shared by both CPUs, DMA in step with the display, main memory display, a Thumb `bl` as a long branch; `tests/roms_threads.py`: thread switches and exception returns that are not the SDK's; `tests/roms_memory.py`: alignment, repetitions, the width of register accesses, VRAM banks, DIV and SQRT, addresses with nothing there; `tests/roms_events.py`: timers, DMA modes, masked interrupts, the IPC FIFO, the GXFIFO's request; both by numbered cases); each writes PASS or FAIL itself, and some have a fault put in that must be seen |
 | `tests/dma_count.py` | How many units a DMA copies for each count, 0 above all (the ARM9's 200000h are too many for a cartridge) |
 | `tests/functions.py` | The functions the core finds in a synthetic program against the map it was made with: entries, code, data, every form of `switch`; and what each function answers, recompiled and interpreted |
+| `tests/decomp.py` | `tools/decomp.py` itself, on made-up lists: each function's state, the balance, where branches go |
 | `tests/optimisations.py` | Each optimisation on small programs where it acts and where it must not: the code, and the result written down by hand, with every set of them off |
 | `tests/sessions.py` | The files sessions leave on the console (log, input, starting save) one after another, and what `tools/repro.py` makes of them and of two ends |
 | `tests/display.py` | The parts of the Switch's renderer that need no GPU: which pixels edge marking may touch, the room of the depth test "equal", when "Lower it when slow" acts, the words of a display capture |
@@ -103,6 +110,7 @@ rest as fast as before.
 | `tests/harness.py` | The checks themselves: what they count, what an empty or a hanging one is, what may leave GitHub as an artifact |
 | `tests/cover.py` | Which lines and branches the checks run, in Rust, C++ and Python ([the baseline](tests/cover/BASELINE.md)) |
 | `tests/mutants.py` | Whether the checks notice a small fault put into the code: apart from everything of the user's, by hand and at night |
+| `tools/decomp.py` | The functions found in a game against those a decompilation project lists (address, size, ARM or Thumb): a second opinion, not the truth. The lists stay outside this repository; without them it says "skipped" |
 | `tools/diagnose.py` | Which optimisation a game's disagreement with the interpreter comes from |
 | `tools/coverage.py` | Which of everything there is (instruction forms, IR steps, hardware registers, DMA modes, interrupts) the games have met; what none has met needs a synthetic test |
 | `tools/benchmark.py` | Frames a second of builds made different ways, with checksums of the picture and memory (an optimisation must not change them); `--commits A B`: two commits in turn on the synthetic workloads of `tests/workloads.py`; `--trend`: against a kept baseline |
@@ -170,6 +178,10 @@ ndskit's runtime switches between them itself, on one core: they are coroutines.
 written in AArch64 assembly: it saves the registers AAPCS64 makes the callee preserve (x19-x30, d8-d15). The first
 function of a new stack has `.cfi_undefined x30`, so that C++ exception unwinding (ndskit uses it to return to saved
 contexts) stops at the stack's edge.
+
+The SDK's context save is known by its shape (`saves_itself` in `discover.rs`), its load by the exception return. A
+program with a switch or an exception return of its own goes on too, slower: a place that names no known thread is run by
+the interpreter (`tests/roms_threads.py`).
 
 ## Start-up: `platform/switch/main_switch.cpp`
 
