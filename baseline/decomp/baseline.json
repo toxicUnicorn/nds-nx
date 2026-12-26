@@ -1,0 +1,36 @@
+{
+ "A2DE": {
+  "source": "https://github.com/gminustwo/replumbed",
+  "revision": "045655c778e577e120c6c01935623996bd7eb23a",
+  "form": "replumbed",
+  "folder": "decomp/config",
+  "rom_sha1": "a22713711b5cd58dfbafc9688dadea66c59888ce",
+  "list_sha256": "187a27d6d7bcf37ced352ec5ecc86b6b99eb6a96174be0d2034a695844017892",
+  "theirs": 15666,
+  "states": {
+   "same": 15601,
+   "other state": 0,
+   "other size": 31,
+   "theirs only": 34,
+   "ours only": 19,
+   "unknown": 0
+  }
+ },
+ "AZEE": {
+  "source": "https://github.com/zeldaret/ph",
+  "revision": "f0799bd6038be6858499ec68f0d03cdbbfa53d0b",
+  "form": "dsd",
+  "folder": "config/usa/arm9",
+  "rom_sha1": "4c8f52dd719918bbcd46e73a8bae8628139c1b85",
+  "list_sha256": "5ac99f3df1fb5bb86ac046ce001cf13dd6daa96b5af977ee3f51e7db02004e8d",
+  "theirs": 24608,
+  "states": {
+   "same": 24510,
+   "other state": 0,
+   "other size": 69,
+   "theirs only": 29,
+   "ours only": 57,
+   "unknown": 0
+  }
+ }
+}

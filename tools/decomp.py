@@ -24,8 +24,14 @@ middle of another of theirs, to none of theirs, a call to none of ours. Each is 
 that of the place it goes to or of the function it is in. What it goes to in another overlay is counted, not judged: nobody
 knows here which overlay is loaded.
 
+baseline/decomp/baseline.json has what was found last in two games: the list's project and its revision, the cartridge's
+SHA-1, the SHA-256 of the facts read and the count of each state. The same cartridge and the same facts are held to it:
+fewer that are the same, or more of any other state, is a regression (exit code 1). Another revision of the list, or
+another cartridge, is said and not judged. --keep writes the counts there (the revision is written by hand).
+
 DIR/ours.tsv, DIR/theirs.tsv, DIR/differences.tsv, DIR/targets.tsv, DIR/report.json: the same input gives the same
-bytes. The exit code is 0 when the numbers add up: each line of both lists is in one state, once."""
+bytes. The exit code is 0 when the numbers add up (each line of both lists is in one state, once) and nothing is worse
+than the baseline."""
 import argparse
 import bisect
 import collections
@@ -43,6 +49,7 @@ import build                                            # noqa: E402
 from ndskit.recomp import discover                      # noqa: E402
 from ndskit.rom import Rom                              # noqa: E402
 
+BASELINE = os.path.join(ROOT, "baseline", "decomp", "baseline.json")
 STATES = ("same", "other state", "other size", "theirs only", "ours only", "unknown")
 
 
@@ -242,12 +249,27 @@ def kind(why):
     return re.sub(r"\b[0-9A-F]+(-[0-9A-F]+)?\b", "", why).replace(":", "").strip()
 
 
+def worse(report, facts, kept):
+    """(what the baseline says of this report, whether anything is worse); facts: the SHA-256 of their list."""
+    was = kept.get(report["code"])
+    if was is None:
+        return "no baseline for %s" % report["code"], False
+    if was["rom_sha1"] != report["rom_sha1"] or was["list_sha256"] != facts:
+        return "the baseline is of another %s: not compared" % ("cartridge" if was["rom_sha1"] != report["rom_sha1"] else "list (revision %s)" % was["revision"][:10]), False
+    now = report["states"]
+    bad = ["%s %d, was %d" % (s, now[s], was["states"][s]) for s in STATES if (now[s] < was["states"][s] if s == "same" else now[s] > was["states"][s])]
+    if bad:
+        return "WORSE than the baseline: " + ", ".join(bad), True
+    return "as the baseline" if now == was["states"] else "better than the baseline (--keep writes it)", False
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("rom")
     ap.add_argument("form", choices=sorted(ADAPTERS))
     ap.add_argument("folder", nargs="?", default="")
     ap.add_argument("--out")
+    ap.add_argument("--keep", action="store_true")
     a = ap.parse_args()
     if not os.path.isdir(a.folder) or not os.path.exists(a.rom):
         print("skipped: %s is not there. Nothing was compared" % (a.folder or "the decompilation's folder" if os.path.exists(a.rom) else a.rom))
@@ -328,8 +350,21 @@ def main():
     split = [str(m) for m, v in modules.items() if len(v) != 1]
     print("modules of theirs in more than one segment: %s" % (", ".join(split) or "none"))
     print("the numbers %s" % ("add up" if adds else "DO NOT add up"))
+    with open(BASELINE, encoding="utf-8") as f:
+        kept = json.load(f)
+    facts = hashlib.sha256("".join(sorted("%s %08X %s %d\n" % (m, at, "T" if f[0] else "A", f[1])
+                                          for m, funcs in theirs.items() for at, f in funcs.items())).encode()).hexdigest()
+    said, bad = worse(report, facts, kept)
+    print(said)
+    if a.keep and adds and report["code"] in kept:
+        if kept[report["code"]]["list_sha256"] != facts:
+            print("another list: write its revision into %s" % BASELINE)
+        kept[report["code"]].update(rom_sha1=report["rom_sha1"], list_sha256=facts, theirs=n_theirs, states=report["states"])
+        with open(BASELINE, "w", encoding="utf-8", newline="\n") as f:
+            f.write(json.dumps(kept, indent=1) + "\n")
+        bad = False
     print(out)
-    return 0 if adds else 1
+    return 0 if adds and not bad else 1
 
 
 if __name__ == "__main__":

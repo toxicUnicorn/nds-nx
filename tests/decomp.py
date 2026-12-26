@@ -5,6 +5,7 @@
 No cartridge, no decompilation's data and no recompiler is needed: two overlays at one address, a program, and the
 lists of two sides are written here, with the state each function must get."""
 import collections
+import json
 import os
 import subprocess
 import sys
@@ -135,8 +136,32 @@ def adapters():
             fact("skipped, with a code of its own: %s" % what, p.returncode == 4 and p.stdout.startswith("skipped"))
 
 
+def baseline():
+    """What a report is held to: the same cartridge and list only; fewer alike or more of another state is worse."""
+    was = {"A": {"rom_sha1": "r", "list_sha256": "l", "revision": "0123456789abcdef", "states": dict(zip(decomp.STATES, (100, 0, 3, 5, 7, 0)))}}
+
+    def now(code="A", rom="r", facts="l", **states):
+        got = dict(was["A"]["states"], **{k.replace("_", " "): v for k, v in states.items()})
+        return decomp.worse({"code": code, "rom_sha1": rom, "states": got}, facts, was)
+    fact("the same", now() == ("as the baseline", False))
+    fact("one fewer alike", now(same=99) == ("WORSE than the baseline: same 99, was 100", True))
+    fact("one more of ours only, though more are alike", now(same=101, ours_only=8)[1])
+    for state in decomp.STATES[1:]:
+        fact("one more: %s" % state, now(**{state.replace(" ", "_"): was["A"]["states"][state] + 1})[1])
+    fact("better is no fault", now(same=101, theirs_only=4) == ("better than the baseline (--keep writes it)", False))
+    for what, args in (("another game", {"code": "B"}), ("another cartridge", {"rom": "x"}), ("another list", {"facts": "x"})):
+        said, bad = now(same=1, **args)
+        fact("%s is not judged, and it says so" % what, not bad and ("no baseline" in said or "not compared" in said))
+    with open(decomp.BASELINE, encoding="utf-8") as f:
+        for code, b in json.load(f).items():
+            fact("the baseline kept for %s: its source, and it adds up" % code,
+                 b["source"].startswith("https://") and len(b["revision"]) == 40 and set(b["states"]) == set(decomp.STATES)
+                 and b["theirs"] == sum(b["states"].values()) - b["states"]["ours only"])
+
+
 compared()
 reached()
 adapters()
+baseline()
 print("cases: %d run, %d failed, 0 skipped" % (count, failed))
 sys.exit(failed != 0)
