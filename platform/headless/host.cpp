@@ -8,6 +8,7 @@
 // NDS_COVERAGE=FILE (the I/O registers, DMA modes and interrupts the game used, counted), NDS_PEEK=ADDR,... (the ARM9's words there at the end, as "peek ADDR VALUE"), NDS_INTERP=1 (no recompiled code: all of the game interpreted),
 // NDS_CHECK=1 (built with CHECKED: each function's first calls, recompiled, against the interpreter; exit code 3 if some differ;
 // those are kept in NDS_OUT as case-*.bin), NDS_REPLAY=FILE (no game: such a call alone, compared again),
+// NDS_SERIALS=1 (after each frame "serial VBLANK N": its 3D job's number, another one when the 3D changed; tests/scenes.py),
 // NDS_INPUT_FILE=FILE (a session's input.txt from the console, played again).
 #include "rt.h"
 #include "display.h"
@@ -104,6 +105,7 @@ int main(int argc, char** argv) {
     g_perf = on("NDS_PERF");
     std::string shots = std::string(",") + (std::getenv("NDS_SHOTS") ? std::getenv("NDS_SHOTS") : "") + ",";
     std::string info = std::string(",") + (std::getenv("NDS_FRAME_INFO") ? std::getenv("NDS_FRAME_INFO") : "") + ",";
+    const bool serials = on("NDS_SERIALS");
     const int frames = std::atoi(argv[2]);
     int n = 0, moved = 0;
     std::vector<uint8_t> was(sizeof g_2d.px);
@@ -132,6 +134,7 @@ int main(int argc, char** argv) {
         }
         polys += (uint32_t)gx_job().polys.size();
         if (gx_job().serial != last) { last = gx_job().serial; ++drawn; moved = n; }
+        if (serials) std::printf("serial %llu %llu\n", (unsigned long long)nds_vblanks(), (unsigned long long)gx_job().serial);
     }
     double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     std::printf("%d frames in %.2f s (%.0f a second), 2D %08X, RAM %08X, %u polygons, 3D pictures that differ: %u, last change at %d\n",

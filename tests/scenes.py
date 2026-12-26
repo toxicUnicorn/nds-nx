@@ -1,7 +1,7 @@
-"""Small pictures whose every colour is known: the 2D's blending and windows, the 3D jobs the runtime makes, and what
-melonDS draws of them.
+"""Small pictures whose every colour is known: the 2D's blending and windows, the 3D jobs the runtime makes, what
+melonDS draws of them, and how often the 3D changes.
 
-    python tests/scenes.py [blend|jobs|raster ...] [--jobs N] [--out DIR]
+    python tests/scenes.py [blend|jobs|raster|pace ...] [--jobs N] [--out DIR]
 
 Needs g++ and core/bin/nds-core (Linux or WSL). One cartridge is made here: its ARM9 plays one of the scenes below, a
 list of register and memory writes, the one the buttons held at its start name. It is built with the headless host.
@@ -11,12 +11,14 @@ list of register and memory writes, the one the buttons held at its start name. 
            0, 1 and 2 threads, and interpreted: one result, one checksum. Then gpu2d_compose alone (tests/scenes.cpp)
   jobs     the 3D job (gx_dump_job): its polygons, their order, kinds and corners. Nothing is drawn
   raster   those jobs drawn by melonDS's software renderer (tools/mdsrun's ref3d): translucent polygons, shadows, depth
+  pace     which VBlanks bring a new 3D picture, by a schedule; the average cannot tell 2, 2 from 1, 3: the list does
 
 Three things that are not one another: that the runtime asked for the right picture (jobs), that the job describes it
-(raster), and that the Switch draws it, which nothing here looks at.
+(raster), and that the Switch draws it, which nothing here looks at. "New 3D pictures" are not "new pictures": a change
+of the 2D alone is none.
 
 melonDS's part needs mdsrun and ref3d (tools/mdsrun/CMakeLists.txt) in $NDS_MDSRUN, or ~/nds-work/mdsrun. Where they
-are not, it is counted as skipped. blend is held to melonDS too, by the same cartridge.
+are not, it is counted as skipped. blend and pace are held to melonDS too, by the same cartridge.
 
 The colours wanted are worked out by hand from GBATEK (blending: (a * EVA + b * EVB) / 16, 3D alpha n as n + 1 of 32)
 with the rounding of melonDS's source, never taken from what was seen."""
@@ -629,7 +631,130 @@ def raster(m, n):
     print("raster: %d scenes drawn by melonDS's software renderer; the Switch's own was not run" % len(pictures))
 
 
-PARTS = {f.__name__: f for f in (blend, jobs, raster)}
+# ---- pace: which VBlanks bring a new 3D picture --------------------------------------------------------------
+FROM, SPAN = 24, 60                                     # the VBlanks looked at: 24-83, all of them in the steady part
+LAST = FROM + SPAN + 6
+COLOURS = [k % 31 + 1 | (k * 7 % 31 + 1) << 5 | (k * 12 % 31 + 1) << 10 for k in range(31)]     # one after another: none twice
+SKIPS = "every other VBlank, one left out"
+# The 3D's registers written in the VBlank, lines 192-214: we take them at line 215 with the polygons (video.cpp,
+# kRenderLine), so they show in the picture that starts there; melonDS takes them at line 192 (GPU3D.cpp, VBlank), one
+# picture later. (Polygons go by SWAP_BUFFERS, at the VBlank in both.)
+CLEARS = "the clear colour alone, 1 and 3 in turn"
+
+
+class Pace(Scene):
+    """One change after another, `gaps` VBlanks between them, over and over (skip: that one change is left out).
+    what: 'quad' (drawn again in the next colour), 'same' (drawn again as it was), 'clear' (the clear colour alone),
+    '2d' (the backdrop's colour alone)."""
+
+    def __init__(self, name, gaps, what="quad", skip=None):
+        super().__init__(name)
+        self.gaps, self.what = gaps, what
+        start3d(self)
+        at = k = 0
+        self.change(0, "quad")
+        while at < LAST:
+            at += gaps[k % len(gaps)]
+            self.vblanks(gaps[k % len(gaps)])
+            k += 1
+            if k != skip:
+                self.change(k, what)
+
+    def change(self, k, what):
+        c = COLOURS[k % len(COLOURS)]
+        if what == "clear":
+            self.w32(0x04000350, 0x3F1F0000 | c)
+        elif what == "2d":
+            self.w16(0x05000000, c)
+        else:
+            draw(self, Quad(c if what == "quad" else RED, 31, 1))
+            self.w32(port(0x50), 0)
+
+
+def paces():
+    return [Pace("every VBlank", [1]), Pace("every other VBlank", [2]), Pace("every third VBlank", [3]), Pace("1 and 3 in turn", [1, 3]),
+            Pace("drawn again as it was", [1], "same"), Pace(CLEARS, [1, 3], "clear"), Pace("the 2D alone", [1], "2d"),
+            Pace(SKIPS, [2], skip=20)]
+
+
+def intervals(changes):
+    """The VBlanks between the changes that fall in FROM ... FROM + SPAN - 1, the last before them included."""
+    before = [v for v in changes if v < FROM][-1:]
+    seen = before + [v for v in changes if FROM <= v < FROM + SPAN]
+    return [b - a for a, b in zip(seen, seen[1:])]
+
+
+def as_scheduled(got, gaps):
+    """Is this list of intervals the schedule's, from any point of it on?"""
+    n = SPAN * len(gaps) // sum(gaps)
+    return any(got == [gaps[(k + s) % len(gaps)] for k in range(n)] for s in range(len(gaps)))
+
+
+def pace(m, n):
+    names = [s for s in m.scenes if isinstance(s, Pace)]
+    ways = [("recompiled", 0), ("recompiled", 1), ("recompiled", 2), ("interpreted", 0), ("recompiled", 0)]      # (the first again, last)
+
+    def ours(j):
+        s, (way, threads) = j
+        text, d = m.go(s, LAST, way, threads, NDS_SERIALS=1, NDS_SHOTS="%d,%d" % (FROM, FROM + 1))
+        at = [(int(a), int(b)) for a, b in re.findall(r"^serial (\d+) (\d+)$", text, re.M)]
+        with open(os.path.join(d, "%d.png" % FROM), "rb") as f, open(os.path.join(d, "%d.png" % (FROM + 1)), "rb") as g:
+            moved = f.read() != g.read()
+        return at, moved
+
+    def theirs(s):
+        """melonDS's 3D has no number: a new picture is one whose rectangle or clear colour is another."""
+        d = m.melonds(s, LAST, NDS_3D_LAYER=1, NDS_SHOTS=",".join(map(str, range(LAST))))
+        seen = []
+        for k in range(LAST):
+            w, _, rgb = read_png(os.path.join(d, "%d-3d.png" % k))
+            seen.append((rgb[(96 * w + 128) * 3:][:3], rgb[(8 * w + 8) * 3:][:3]))
+        return [k for k in range(1, LAST) if seen[k] != seen[k - 1]]
+    todo = [(k, s, w) for s in names for k, w in enumerate(ways)]
+    with concurrent.futures.ThreadPoolExecutor(m.jobs) as ex:
+        got = dict(zip([(s.name, k) for k, s, _ in todo], ex.map(ours, [(s, w) for _, s, w in todo])))
+        ref = dict(zip([s.name for s in names], ex.map(theirs, names))) if m.has_melonds else {}
+    lists, seen = {}, {}
+    for s in names:
+        at, moved = got[s.name, 0]
+        for k, w in enumerate(ways[1:], 1):
+            n.check("%s: the same VBlanks (%s, %d threads%s)" % (s.name, *w, ", again" if k == 4 else ""), got[s.name, k][0], at)
+        n.check("%s: the VBlanks shown" % s.name, [v for v, _ in at if FROM <= v < FROM + SPAN], list(range(FROM, FROM + SPAN)))
+        changes = [v for (v, now), (_, before) in zip(at[1:], at) if now != before]
+        new = sum(FROM <= v < FROM + SPAN for v in changes)
+        lists[s.name] = got_list = intervals(changes)
+        if s.what in ("same", "2d"):
+            n.check("%s: new 3D pictures" % s.name, (new, got_list), (0, []))
+            n.check("%s: does the 2D change" % s.name, moved, s.what == "2d")
+        elif s.name == SKIPS:                           # one update left out must be seen: this is no "every other VBlank"
+            n.check("%s: new 3D pictures, and the gap" % s.name, (new, sorted(got_list)), (29, [2] * 28 + [4]))
+            n.check("%s: is it told from the schedule" % s.name, as_scheduled(got_list, s.gaps), False)
+        else:
+            n.check("%s: new 3D pictures" % s.name, new, SPAN * len(s.gaps) // sum(s.gaps))
+            n.check("%s: as scheduled, %s" % (s.name, got_list), as_scheduled(got_list, s.gaps), True)
+        seen[s.name] = [v for v in changes if FROM <= v < FROM + SPAN]
+        print("pace: %-34s %2d new 3D pictures in VBlanks %d-%d, every %s" % (s.name, new, FROM, FROM + SPAN - 1, " ".join(map(str, got_list[:8])) or "-"))
+    # the average is no test of evenness: 2, 2 and 1, 3 have the same one
+    a, b = lists["every other VBlank"], lists["1 and 3 in turn"]
+    n.check("two schedules of one average, two lists", (sum(a) / len(a) == sum(b) / len(b), a != b), (True, True))
+    if not m.has_melonds:
+        n.skip(len(names), "pace in melonDS: no mdsrun")
+        return
+    # melonDS counts from another VBlank: one shift for all the scenes, found where one update is left out (no other
+    # shift fits there), and then the same VBlanks bring a new picture in both
+    def shifted(name, by):
+        return [v + by for v in ref[name] if FROM <= v + by < FROM + SPAN]
+    fits = [by for by in range(-6, 7) if shifted(SKIPS, by) == seen[SKIPS]]
+    if n.check("melonDS's start: one shift fits, of %s" % fits, len(fits), 1):
+        for s in names:
+            late = s.name == CLEARS
+            n.check("%s: melonDS's VBlanks%s" % (s.name, ", each one later" if late else ""), shifted(s.name, fits[0] - late), seen[s.name])
+            if late:
+                n.known("%s: the first of them" % s.name, shifted(s.name, fits[0])[0], seen[s.name][0], seen[s.name][0] + 1)
+        print("pace: melonDS brings the same pictures, %+d VBlanks" % -fits[0])
+
+
+PARTS = {f.__name__: f for f in (blend, jobs, raster, pace)}
 
 
 def main():
@@ -643,7 +768,7 @@ def main():
     n = Count()
     parts = a.parts or list(PARTS)
     try:
-        m = Machine(blends() + threes(), out, a.jobs)
+        m = Machine(blends() + threes() + paces(), out, a.jobs)
         m.jobs, m.has_melonds = a.jobs, os.path.isfile(os.path.join(MDSRUN, "mdsrun"))
         print("the cartridge: CRC %08X, %d scenes" % (m.crc, len(m.scenes)))
         if "jobs" in parts or "raster" in parts:

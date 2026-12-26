@@ -1,10 +1,11 @@
-// What the Switch's renderer does that needs no GPU (platform/switch/depth.h, edges.h, pace.h).
+// What the Switch's renderer does that needs no GPU (platform/switch/depth.h, edges.h, pace.h, frames.h).
 //
 // edges.h: which pixels edge marking may touch. Every polygon is drawn as the renderer draws it (a
 // fan, each corner carrying its distances, interpolated inside each triangle) and each pixel is held to the distance
 // to all the polygon's sides, worked out for that pixel alone.
 #include "../platform/switch/depth.h"
 #include "../platform/switch/edges.h"
+#include "../platform/switch/frames.h"
 #include "../platform/switch/pace.h"
 #include <cstdio>
 #include <random>
@@ -92,6 +93,148 @@ static void scale() {
     at = 6;
     for (int s = 0; s < 20; ++s) at = d.look(at > 2 ? 40 : 60, 0, 40.0 * at * at / 3, at);
     check(at <= 2, "as many as it takes while they help");
+}
+
+// ScaleWatch's rules at their limits, as pace.h has them now: 57 frames a second, 100 ms of waits, a fifth less wait.
+// They are no aims for a game's speed. A rule changed on purpose changes its rows here in the same commit.
+struct Second { int fps; double window, capture; };
+
+// the scale after each second; what was seen is printed whole when it is not what was wanted
+static void steps(const std::string& what, ScaleWatch& w, int from, const std::vector<Second>& in, const std::vector<int>& want) {
+    std::vector<int> got;
+    int at = from;
+    for (const Second& s : in) got.push_back(at = w.look(s.fps, s.window, s.capture, at));
+    ran += (int)in.size();
+    if (got == want) return;
+    ++bad;
+    std::printf("FAILED: %s, from %d\n", what.c_str(), from);
+    for (size_t i = 0; i < in.size(); ++i)
+        std::printf("    second %zu: %d fps, waits %.0f and %.0f ms: %d, not %d\n", i + 1, in[i].fps, in[i].window, in[i].capture, got[i], want[i]);
+}
+
+static void pace() {
+    const int before = ran;
+    // two seconds alike: nothing after the first
+    const struct { int fps; double wait; int from, to; } rows[] = {
+        {58, 500, 6, 6}, {57, 500, 6, 6}, {56, 99, 6, 6}, {56, 100, 6, 6}, {56, 101, 6, 5}, {30, 500, 6, 3}, {15, 500, 6, 2},
+        {0, 500, 6, 1}, {45, 500, 5, 3}, {56, 500, 2, 1}, {30, 500, 1, 1},
+    };
+    for (auto& r : rows) {
+        const std::string name = std::to_string(r.fps) + " fps, " + std::to_string((int)r.wait) + " ms";
+        ScaleWatch w, c;
+        steps("the window, " + name, w, r.from, {{r.fps, r.wait, 0}, {r.fps, r.wait, 0}}, {r.from, r.to});
+        steps("a capture, " + name, c, r.from, {{r.fps, 0, r.wait}, {r.fps, 0, r.wait}}, {r.from, r.to});
+    }
+    { ScaleWatch w; steps("a good second between two slow ones", w, 6, {{30, 500, 0}, {60, 0, 0}, {30, 500, 0}}, {6, 6, 6}); }
+    { ScaleWatch w; steps("slow, but not for the GPU", w, 6, {{45, 0, 0}, {45, 0, 0}}, {6, 6}); }
+    const std::vector<Second> first = {{40, 0, 400}, {40, 0, 400}};
+    for (double wait : {321.0, 320.0}) {                // (four fifths of 400: not yet less)
+        ScaleWatch w;
+        steps("a capture's wait, the first step", w, 6, first, {6, 4});
+        steps("... which did not shorten it by a fifth", w, 4, {{40, 0, wait}, {40, 0, wait}}, {4, 4});
+        w.reset();
+        steps("... and after a reset", w, 4, first, {4, 2});
+    }
+    { ScaleWatch w; steps("a capture's wait that a step does shorten", w, 6, {{40, 0, 400}, {40, 0, 400}, {40, 0, 319}, {40, 0, 319}}, {6, 4, 4, 2}); }
+    {
+        ScaleWatch w;
+        steps("slow, then full speed: no way back up", w, 6, {{30, 500, 0}, {30, 500, 0}}, {6, 3});
+        steps("... for ten seconds", w, 3, std::vector<Second>(10, {60, 0, 0}), std::vector<int>(10, 3));
+    }
+    // whatever comes: never up, never below 1, nothing at 57 or more, nothing in the first slow second after a reset,
+    // and the same again for the same seconds
+    const unsigned seed = 359;
+    std::mt19937 rng(seed);
+    for (int round = 0; round < 500; ++round) {
+        std::vector<Second> in;
+        const int from = 1 + (int)(rng() % 6), n = 1 + (int)(rng() % 30), reset = (int)(rng() % 30);
+        for (int i = 0; i < n; ++i) in.push_back({(int)(rng() % 61), (double)(rng() % 600), (double)(rng() % 600)});
+        std::vector<int> got[2];
+        const char* wrong = nullptr;
+        for (auto& g : got) {
+            ScaleWatch w;
+            int at = from;
+            for (int i = 0; i < n; ++i) {
+                if (i == reset) w.reset();
+                const int to = w.look(in[i].fps, in[i].window, in[i].capture, at);
+                if (to < 1 || to > at) wrong = "out of 1 to the scale before";
+                if (in[i].fps >= 57 && to != at) wrong = "changed at full speed";
+                if ((i == 0 || i == reset) && to != at) wrong = "changed in the first second";
+                g.push_back(at = to);
+                ++ran;
+            }
+        }
+        if (got[0] != got[1]) wrong = "not the same the second time";
+        if (!wrong) continue;
+        ++bad;
+        std::printf("FAILED: seconds at random, %s (seed %u, sequence %d, from %d, reset before second %d)\n", wrong, seed, round, from, reset + 1);
+        for (int i = 0; i < n; ++i) std::printf("    second %d: %d fps, waits %.0f and %.0f ms: %d\n", i + 1, in[i].fps, in[i].window, in[i].capture, got[0][i]);
+    }
+    std::printf("the 3D's resolution: %d seconds\n", ran - before);
+}
+
+// frames.h: a run's frame times, given here in ns. 33.4 ms is where its count of late frames starts, no aim for a game.
+static FrameTimes times(const std::vector<uint64_t>& ns) {
+    FrameTimes t;
+    for (uint64_t v : ns) t.add(v);
+    return t;
+}
+static std::string line(const FrameTimes& t) {
+    char out[512] = "";
+    return t.report(out, sizeof out) ? out : "nothing";
+}
+static void says(const FrameTimes& t, const char* want, const char* what) {
+    ++ran;
+    if (const std::string got = line(t); got != want) { ++bad; std::printf("FAILED: %s:\n    %s\nnot %s\n", what, got.c_str(), want); }
+}
+
+static void intervals() {
+    std::vector<uint64_t> even(100, 16700000), jump = even, uneven;
+    jump[40] = 50000000;
+    for (int i = 0; i < 50; ++i) { uneven.push_back(8300000); uneven.push_back(25100000); }
+    // (1% low: the worst frame of a hundred, taken as its step's middle: 16.75, 50.05 and 25.15 ms)
+    const FrameTimes e = times(even), j = times(jump), u = times(uneven);
+    says(e, "session: 100 frames in 1.7 s: 59.88 FPS on average, 1% low 59.7 FPS (its frames 16.8 ms), "
+            "99% of frames within 16.8 ms, 0 over 33.4 ms, the longest 16.7 ms", "an even pace");
+    says(j, "session: 100 frames in 1.7 s: 58.71 FPS on average, 1% low 20.0 FPS (its frames 50.0 ms), "
+            "99% of frames within 16.8 ms, 1 over 33.4 ms, the longest 50.0 ms", "one long frame");
+    says(u, "session: 100 frames in 1.7 s: 59.88 FPS on average, 1% low 39.8 FPS (its frames 25.1 ms), "
+            "99% of frames within 25.2 ms, 0 over 33.4 ms, the longest 25.1 ms", "short and long in turn");
+    // the average alone cannot tell the even pace from the uneven one: what is looked at has to be more than that
+    const FrameTimes::Summary a = e.summary(), b = u.summary();
+    check(a.fps == b.fps && a.secs == b.secs, "even and uneven: one average");
+    check(a.low_fps > b.low_fps + 15 && a.p99_ms + 8 < b.p99_ms, "even and uneven: another 1% low and 99%");
+    // the limits
+    for (auto [ns, late] : {std::pair<uint64_t, int>{33399999, 0}, {33400000, 0}, {33400001, 1}})
+        same((int)times({ns}).late, late, "late, " + std::to_string(ns) + " ns");
+    for (auto [ns, step] : {std::pair<uint64_t, int>{0, 0}, {99999, 0}, {100000, 1}, {199999999, 1999}, {200000000, 2000}, {200999999, 2000},
+                            {201000000, 2001}, {4999999999, 6799}, {5000000000, 6800}, {7000000000, 6800}}) {
+        const FrameTimes t = times({ns});
+        same(FrameTimes::step(ns), step, "the step of " + std::to_string(ns) + " ns");
+        same((int)t.hist[step], 1, "... counted there");
+    }
+    const FrameTimes slow = times({5000000000, 7000000000});
+    check(slow.step_ms(6800) == 6000 && slow.longest == 7000000000, "the last step: its frames' mean, 6 s, and the longest, 7 s");
+    says(slow, "session: 2 frames in 12.0 s: 0.17 FPS on average, 1% low 0.2 FPS (its frames 6000.0 ms), "
+               "99% of frames within 7000.0 ms, 2 over 33.4 ms, the longest 7000.0 ms", "two very long frames");
+    // none, and one
+    says(FrameTimes{}, "nothing", "no frames, no line");
+    says(times({300200000}), "session: 1 frames in 0.3 s: 3.33 FPS on average, 1% low 3.3 FPS (its frames 300.5 ms), "
+                             "99% of frames within 301.0 ms, 1 over 33.4 ms, the longest 300.2 ms", "one frame");
+    // The order is not kept: all the long frames together or one by one read the same. What says how evenly the
+    // pictures come is a list of the times (tests/scenes.py, pace).
+    std::vector<uint64_t> sorted = uneven;
+    std::sort(sorted.begin(), sorted.end());
+    const FrameTimes s = times(sorted);
+    check(std::equal(s.hist, s.hist + FrameTimes::kHist, u.hist) && line(s) == line(u), "the same times in another order: the same line");
+    // the menu's time is no frame's
+    FrameClock c;
+    uint64_t gap = 0;
+    check(!c.frame(1000, gap), "the first frame has none before it");
+    check(c.frame(17700, gap) && gap == 16700, "from a frame to the next");
+    c.pause();
+    check(!c.frame(9000000, gap), "none across the menu");
+    check(c.frame(9016700, gap) && gap == 16700, "and on after it");
 }
 
 // capture_words against the formula written out, for every value of a byte in each place
@@ -264,6 +407,8 @@ static void borders() {
 
 int main() {
     scale();
+    pace();
+    intervals();
     words();
     decals();
     room();
