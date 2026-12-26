@@ -70,6 +70,8 @@ def checks(full, out=None, seeds=None):
         ("repeat", "the same C++ on any number of threads", [PY, "tests/repeat.py"]),
         ("harness", "the checks themselves", [PY, "tests/harness.py"]),
         ("installer", "the package, and the installer's check itself", [PY, "tests/installer.py", "--self"]),
+        ("workloads", "the programs that measure speed", [PY, "tests/workloads.py"]),
+        ("bench", "benchmark.py's rules, on made-up numbers", [PY, "tests/benchmark_rules.py"]),
         ("compat", "compatibility list", [PY, "tools/compat.py", "--check"]),
     ]
     cargo = shutil.which("cargo") or os.path.expanduser("~/.cargo/bin/cargo")
