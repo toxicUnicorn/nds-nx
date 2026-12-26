@@ -349,7 +349,7 @@ def timer_cascade():
     a.word(0xE1D040B0)                                   # ldrh r4, [r0]
     a.dp("cmp", 0, 4, imm=5)
     a.b("t", cond=LT)
-    a.finish([(4, 5, "ge")])
+    a.finish([(4, 0x10000, "ge")])
     return a, idle7()
 
 
