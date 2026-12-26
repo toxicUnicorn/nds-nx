@@ -70,11 +70,11 @@ def kept(tmp):
     os.makedirs(d)
     calls = [fuzz.write(9, code, [f], 1, d, "h")[3] for f in funcs]     # (a random function may leave none to compare)
 
-    def keep(func):
+    def keep(func, code=code):
         key, label, bases, small = func
         with open(os.path.join(fuzz.REGRESSIONS, "fuzz-1-9-a.json"), "w") as f:
             json.dump({"seed": 1, "cpu": 9, "key": "%08X" % key, "label": label, "bases": bases, "small": small, "code": code.hex()}, f)
-    keep(funcs[calls.index(0)])
+    keep((fuzz.BASE, "a loop without end", funcs[0][2], funcs[0][3]), b"\xFE\xFF\xFF\xEA")     # b .
     check("a case with no call to compare", run("nothing"), (1, 1, 1))
     keep(next(f for f, n in zip(funcs, calls) if n))
     check("a good case", run("good"), (0, 1, 0))

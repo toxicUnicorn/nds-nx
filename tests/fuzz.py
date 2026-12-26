@@ -109,6 +109,8 @@ class Gen:
                 w &= ~(1 << 21)                           # no writeback
             if w & 0x0E000010 == 0x06000000:              # a register offset: shifted by 4 at most
                 w = w & ~(0x1F << 7) | rng.randrange(5) << 7
+                if w >> 5 & 3 == 3:                       # (ror and rrx would take the index out of all memory)
+                    w &= ~(3 << 5)
             ins = arm.decode_arm(w, self.a.pc, self.arch)
             if ins.op not in arm.LOADS | arm.STORES | {"ldm", "stm", "swp", "swpb"}:
                 continue
@@ -149,12 +151,12 @@ class Gen:
                 left -= 1
             elif r < 0.86 and loops and COUNT not in keep:   # a loop of 1 to 5 turns
                 top = self.lab("L")
+                for name, k in pending:                    # (no branch from outside into it, nor past its count)
+                    a.label(name)
+                pending = []
                 a.dp("mov", COUNT, 0, imm=rng.randint(1, 5))
                 a.label(top)
                 n = rng.randint(2, 8)
-                for name, k in pending:                    # (no branch from outside into it)
-                    a.label(name)
-                pending = []
                 self.arm_body(n, keep | {COUNT}, loops=False)
                 a.dp("sub", COUNT, COUNT, imm=1, s=True)
                 a.b(top, cond=1)
@@ -245,11 +247,11 @@ class Gen:
                 left -= 1
             elif r < 0.87 and loops:
                 top = self.lab("L")
-                a.t_movi(THUMB_COUNT, rng.randint(1, 5))
-                a.label(top)
-                for name, _ in pending:
+                for name, _ in pending:                    # (as in arm_body: the count is set whichever way it comes)
                     a.label(name)
                 pending = []
+                a.t_movi(THUMB_COUNT, rng.randint(1, 5))
+                a.label(top)
                 n = rng.randint(2, 8)
                 self.thumb_body(n, keep | {THUMB_COUNT}, loops=False)
                 a.t_subi(THUMB_COUNT, 1)

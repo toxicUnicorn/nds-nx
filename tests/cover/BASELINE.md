@@ -42,7 +42,7 @@ Medium: a wrong measurement or a wrong report.
 | Gap | What touches it now | Closed by |
 |---|---|---|
 | Expected results come from one model, `armemu`: a fault it shares with the core is not seen | `instructions.py`, `fuzz.py` | UT2 |
-| 163 of the 480 random functions of seeds 1 and 2, and 328 of those of seeds 1-4, have no call `armemu` finishes: nothing of them is compared | counted as incomplete since this report | UT2, UT11 |
+| 163 of the 480 random functions of seeds 1 and 2, and 328 of those of seeds 1-4, have no call `armemu` finishes: nothing of them is compared | counted as incomplete since this report | the generator, since: 4 of 960 left |
 | 18 of 23 cartridges: the checked run compares no call, as all of them touch hardware | counted as incomplete | UT6, UT7 |
 | `platform/switch/display_dk.cpp`: the frame statistics are in a file no check builds | nothing | UT9 |
 | `tools/benchmark.py`, 0%: a failed run or different checksums do not change its exit code | nothing | UT13 |
@@ -51,4 +51,5 @@ Medium: a wrong measurement or a wrong report.
 Low: diagnostics and developers' tools. `tools/profile.py`, `diagnose.py`, `vsmelon.py`, `package.py` and `get_toolchain.py`,
 `ndskit/lz.py`, `rom.py`, `sdat.py` and `melonds.py` never ran. The packaging is UT10's, the others need the owner's decision.
 
-`tests/regressions` does not exist: no fault of the fuzzing has been kept. Its check says EMPTY and is not counted as a pass.
+`tests/regressions` did not exist: its check said EMPTY and was not counted as a pass. Since UT4 it holds four cases of faults
+put in on purpose; no real one has been found.
