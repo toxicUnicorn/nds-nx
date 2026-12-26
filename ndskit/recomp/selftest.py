@@ -94,11 +94,25 @@ def crcs(mem):
     return [zlib.crc32(buf) for _, _, buf in mem.regions]
 
 
+def ended(c, went):
+    """The registers a call left; went: the last address it branched to, whole where bit 0 picks the state. FFFFFFF1 (a
+    random number that code wrote over its own return address) is another place than FFFFFFF0, where it was called from."""
+    if went[-1:] != [SENTINEL]:
+        raise RuntimeError("the call went to %08X, not to its return address" % (went[-1] if went else c.pc))
+    return c.r[:15] + [c.cpsr]
+
+
 def run(mem, cpu, key, st, cp15, max_steps):
     c = armemu.CPU(mem, 5 if cpu == 9 else 4)
     c.cp15 = cp15
     c.set_cpsr(st[15], 0xF)
     c.r[:15] = list(st[:15])
+    went, branch = [], c.branch
+
+    def noted_branch(target, interwork):
+        branch(target, interwork)
+        went[:] = [target & M32 if interwork else c.npc]
+    c.branch = noted_branch
     known = getattr(mem, "known", None)
     if known:
         # only the code discovery found: a pc popped from a random stack can run
@@ -113,7 +127,7 @@ def run(mem, cpu, key, st, cp15, max_steps):
     ran = getattr(mem, "ran", None)
     if ran is None:
         c.call(key, max_steps=max_steps)
-        return c.r[:15] + [c.cpsr]
+        return ended(c, went)
     # which instructions ran, their conditions met: kept only if the whole call was
     met, go = set(), c.step
 
@@ -124,9 +138,10 @@ def run(mem, cpu, key, st, cp15, max_steps):
         go()
     c.step = noted
     c.call(key, max_steps=max_steps)
+    out = ended(c, went)
     for pc, _, thumb in met:
         ran[pc, thumb] = c.fetch(pc, thumb)
-    return c.r[:15] + [c.cpsr]
+    return out
 
 
 def rand_word(rng):

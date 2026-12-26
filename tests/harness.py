@@ -145,6 +145,23 @@ def met(tmp):
         check("a folder with nothing measured", (r.returncode, "nothing measured there" in r.stderr), (1, True))
 
 
+def returned():
+    """A call that ends anywhere but at its return address is not compared: code that writes a random FFFFFFF1 over
+    that address goes on there in Thumb (found by seed 136 of the nightly fuzzing)."""
+    st = fuzz.st
+    code = b"".join(h.to_bytes(2, "little") for h in (0xB500, 0x9100, 0xBC08, 0x469E, 0x4770, 0x46C0))
+    # push {lr}; str r1, [sp]; pop {r3}; mov lr, r3; bx lr
+    for cpu in (9, 7):
+        for r1, n in ((0xFFFFFFF0, 1), (0xFFFFFFF1, 0)):
+            mem = st.new_memory(cpu, [(code, fuzz.BASE)])
+            state = [0, r1] + [0] * 11 + [st.STACK_TOP, st.SENTINEL, 0x1F]
+            check("ARM%d: a call that goes to %08X, compared" % (cpu, r1), st.record(mem, cpu, fuzz.BASE | 1, "x", [state], {})[1], n)
+    # push {lr}; pop {pc}: on the ARM7 it returns in Thumb, to the right address
+    mem = st.new_memory(7, [(b"\x00\xB5\x00\xBD", fuzz.BASE)])
+    lines, n = st.record(mem, 7, fuzz.BASE | 1, "x", [[0] * 13 + [st.STACK_TOP, st.SENTINEL, 0x1F]], {})
+    check("ARM7: pop {pc} into the return address, compared, and still in Thumb", (n, lines[1].split()[-1]), (1, "0000003F"))
+
+
 def reports():
     def f(ran, missed, **more):
         return {"language": "python", "lines": len(cover.numbers(ran) | cover.numbers(missed)), "covered": len(cover.numbers(ran)), "ran": ran, "missed": missed, **more}
@@ -254,6 +271,7 @@ def artifacts(tmp):
 
 def main():
     counting()
+    returned()
     reports()
     with tempfile.TemporaryDirectory(prefix="nds-nx-harness-") as tmp:
         for name, f in (("kept", kept), ("met", met), ("artifacts", artifacts)):
