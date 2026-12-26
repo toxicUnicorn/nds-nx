@@ -1,11 +1,15 @@
 """Small cartridges, each of one thing a DS does, that say themselves whether it went right:
 
-    python tests/roms.py [NAME ...] [--out DIR] [--frames 120]
+    python tests/roms.py [NAME ...] [--out DIR] [--frames 120] [--cases] [--melon MDSRUN]
 
 Needs g++ and core/bin/nds-core (Linux or WSL). Each cartridge is made here (ARM9 at 0x02000000, ARM7 at
 0x02380000), converted by the core, built with the headless host and run three ways: recompiled, interpreted
 (NDS_INTERP) and checked against the interpreter (NDS_CHECK). Its ARM9 writes PASS or FAIL at 0x02300000 and
 what it saw after it; the run reads them back (NDS_PEEK). A cartridge that does not finish in time fails too.
+Some try many small things, each a case with a number (tests/romkit.py): --cases lists them with what was seen, and
+how many there are by CPU, place and width. --melon runs those in melonDS too (tools/mdsrun, built) and says where it
+differs from what is expected: for a rule in doubt, not a check. One named "x: ..." is x with a fault put in: it must
+fail at the case it names, and passes only then.
 
   literal_write   a literal written by the program and read again by the same function
   unaligned       ldr, ldrh and ldrsh across their alignment, from the code and from data
@@ -34,10 +38,18 @@ what it saw after it; the run reads them back (NDS_PEEK). A cartridge that does 
   thread_reuse    a thread made again and again on one stack (as the SDK's threads come and go), by a context save
                   and load of the SDK's form: each takes up the context it should, and the runtime's threads (each
                   with its host stack) do not grow with them: some are left for good after a save, some end
+  memory_map      across the alignment, repetitions and ends of each memory, the DTCM over main RAM, on each CPU
+  mmio_width      bytes, halves and words into registers: which bits take them, what is acknowledged, what stays
+  vram_banks      banks at one address, switched off and back, lent to the ARM7
+  maths           DIV and SQRT at their edges, the operands written in either order
+  nothing_there   the empty GBA slot, an address past the registers
+  wramcnt_refused the shared WRAM given to the ARM9, which the runtime cannot do: it stops at once and says so
   long_branch     Thumb: a function that goes on, by a bl, in a tail of its own past its end, which returns for it
                   after a call and a branch over 30 instructions; and calls by bl to a leaf of the same size"""
 import argparse
+import collections
 import concurrent.futures
+import functools
 import os
 import re
 import struct
@@ -46,101 +58,16 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path[:0] = [ROOT, os.path.join(ROOT, "tools")]
+sys.path[:0] = [ROOT, os.path.join(ROOT, "tools"), os.path.join(ROOT, "tests")]
 import build                                            # noqa: E402
+import roms_memory                                      # noqa: E402
 import runenv                                           # noqa: E402
-from ndskit.recomp.selftest import Asm                  # noqa: E402
+from romkit import (AL, BASE7, BASE9, EQ, FAIL, GE, IE, IF, IME, LT, NE, PASS, RES, SHARED, TAB, Cases, Prog,   # noqa: E402
+                    call, idle7, ret)
 
-BASE9, BASE7 = 0x02000000, 0x02380000
-RES = 0x02300000                                        # PASS / FAIL, then what was seen
-SHARED = 0x02310000
-PASS, FAIL = 0x50415353, 0x4641494C
 RT = os.path.join(ROOT, "ndskit", "runtime")
 HOST = os.path.join(ROOT, "platform", "headless")
 RUNTIME = "core interp machine bios mmio system video gpu2d gx png cart spi sound input".split()
-IME, IE, IF = 0x04000208, 0x04000210, 0x04000214
-EQ, NE, GE, LT, AL = 0, 1, 10, 11, 14
-
-
-class Prog(Asm):
-    """An Asm with constants: li(rd, value) loads one from a pool that pool() puts down."""
-
-    def __init__(self, base):
-        super().__init__(base)
-        self.lits, self.n = [], 0
-
-    def li(self, rd, value, cond=AL):
-        self.n += 1
-        name = "lit%d" % self.n
-        self.lits.append((name, value))
-        self.ldr_lit(rd, name, cond)
-
-    def pool(self):
-        for name, v in self.lits:
-            self.label(name)
-            self.word(v if not isinstance(v, str) else (lambda L, pc, v=v: L[v]))
-        self.lits = []
-
-    def str_(self, rd, rn, off=0):
-        self.mem(False, rd, rn, off)
-
-    def ldr(self, rd, rn, off=0):
-        self.mem(True, rd, rn, off)
-
-    def strh(self, rd, rn):
-        self.word(0xE1C000B0 | rn << 16 | rd << 12)
-
-    def put(self, addr, value, half=False):
-        """*addr = value, with r0 and r1."""
-        self.li(0, addr)
-        self.li(1, value)
-        self.strh(1, 0) if half else self.str_(1, 0)
-
-    def wait(self, addr, mask, want, cond=EQ):
-        """Until (*addr & mask) == want (cond EQ) or >= want (GE): r0-r2."""
-        top = "w%d" % len(self.labels)
-        self.label(top)
-        self.li(0, addr)
-        self.ldr(1, 0)
-        self.li(2, mask)
-        self.dp("and", 1, 1, rm=2)
-        self.li(2, want)
-        self.dp("cmp", 0, 1, rm=2)
-        self.b(top, cond=NE if cond == EQ else LT)
-
-    def finish(self, checks):
-        """checks: (register, want, 'eq' or 'ge'): PASS when all hold. The registers go to RES + 4..."""
-        self.li(12, RES)
-        for k, (r, _, _) in enumerate(checks):
-            self.str_(r, 12, 4 + 4 * k)
-        for r, want, how in checks:                     # (each its own branch: a failed one decides, whatever comes after)
-            self.li(11, want)
-            self.dp("cmp", 0, r, rm=11)
-            self.b("_fail", cond=(EQ if how == "eq" else GE) ^ 1)
-        self.li(0, PASS)
-        self.b("_store")
-        self.label("_fail")
-        self.li(0, FAIL)
-        self.label("_store")
-        self.str_(0, 12)
-        self.label("end")
-        self.b("end")
-        self.pool()
-
-
-def call(a, label):
-    a.b(label, link=True)
-
-
-def idle7():
-    a = Prog(BASE7)
-    a.label("end")
-    a.b("end")
-    return a
-
-
-def ret(n):
-    return 0xE3A00000 | n                               # mov r0, #n
 
 
 # ---- the tests: (ARM9 program, ARM7 program) ---------------------------------------------------
@@ -924,7 +851,15 @@ def long_branch():
 TESTS = {f.__name__: f for f in (literal_write, unaligned, code_copy, dma_code, cache_flush, timer_irq, intr_wait,
                                  ipc_sync, ipc_fifo, shared_ram, dma_vblank, timer_cascade, gx_matrix, dma_display,
                                  mmem_capture, card_dma, card_dma_other, card_owner, vcount_write, vcount_irq,
-                                 timer_dma_fifo, thread_reuse, long_branch)}
+                                 timer_dma_fifo, thread_reuse, long_branch,
+                                 roms_memory.memory_map, roms_memory.mmio_width, roms_memory.vram_banks, roms_memory.maths,
+                                 roms_memory.nothing_there, roms_memory.wramcnt_refused)}
+# the negative controls: a cartridge with a fault put in, which must be seen (its option "fails" says at which case)
+TESTS.update({name: functools.partial(f, True) for name, f in (
+    ("memory_map: the ARM9's ldrh on the ARM7", roms_memory.memory_map),
+    ("mmio_width: a byte into the other half", roms_memory.mmio_width),
+    ("vram_banks: a bank that is off read still", roms_memory.vram_banks),
+    ("maths: a quotient one off", roms_memory.maths))})
 
 
 def cartridge(name, arm9, arm7):
@@ -935,14 +870,68 @@ def cartridge(name, arm9, arm7):
     end = max(o7 + (len(c7) + 0x1FF & ~0x1FF), CARD_WORDS + 0x200)   # (the card's words for the card tests at 0x8000)
     h = bytearray(0x200)
     h[:12] = name.upper().encode()[:12].ljust(12, b"\0")
-    h[12:16] = b"NXT" + bytes([0x41 + list(TESTS).index(name)])
+    n = list(TESTS).index(name)
+    h[12:16] = b"NX" + bytes([0x54 + n // 26, 0x41 + n % 26])            # (NXTA-NXTZ, then NXUA...: letters only)
     h[0x20:0x40] = struct.pack("<8I", o9, BASE9, BASE9, len(c9), o7, BASE7, BASE7, len(c7))
     h[0x80:0x84] = struct.pack("<I", end)
     out = bytearray(h) + bytes(end - 0x200)
     out[o9:o9 + len(c9)] = c9
     out[o7:o7 + len(c7)] = c7
-    out[CARD_WORDS:CARD_WORDS + 0x200] = b"".join(struct.pack("<I", 0xC0DE0000 | k) for k in range(128))
+    if o7 + len(c7) <= CARD_WORDS:                       # (a larger program is no card test)
+        out[CARD_WORDS:CARD_WORDS + 0x200] = b"".join(struct.pack("<I", 0xC0DE0000 | k) for k in range(128))
     return bytes(out)
+
+
+def run_cases(progs, words, code, said):
+    """What is wrong with a run of a Cases cartridge (nothing: ""), and [(CPU, its number, the case, what was seen)]."""
+    opts = progs[2]
+    lines = [x for p in opts.get("log", []) for x in ([y for y in said if re.search(p, y)] or [None])]
+    if lines.count(None) or len(lines) != len(opts.get("log", [])):
+        return "log: not once each: %s" % ", ".join(opts["log"]), []
+    if opts.get("exit"):                                # it must stop, before any verdict
+        return "" if code == opts["exit"] and not words else "exit code %d, not %d" % (code, opts["exit"]), []
+    if not words or code:
+        return "exit code %d: %s" % (code, said[-1] if said else ""), []
+    seen, at = [], 5
+    first = None
+    for cpu, prog in zip((9, 7), progs):
+        if not isinstance(prog, Cases):
+            continue
+        ran, bad, done = words[at:at + 3]
+        got = words[at + 4:at + 4 + len(prog.cases)]
+        at += 4 + len(prog.cases)
+        seen += [(cpu, k + 1, c, v) for k, (c, v) in enumerate(zip(prog.cases, got))]
+        if bad and first is None:
+            c = prog.cases[bad - 1]
+            first = (cpu, c.what)
+            why = "ARM%d case %d of %d, %s: %08X, not %08X" % (cpu, bad, len(prog.cases), c.what, got[bad - 1], c.known.now if c.known else c.want)
+            if c.known:
+                why += " (a known difference that is no longer so: %s)" % c.known.why
+    if opts.get("fails"):
+        ok = words[0] == FAIL and first == opts["fails"]
+        return "" if ok else "it must fail at ARM%d %s; %s" % (*opts["fails"], why if first else "it did not"), seen
+    if first:
+        return why, seen
+    return "" if words[0] == PASS else "%s: counts %s" % ("FAIL" if words[0] == FAIL else "not finished", " ".join("%X" % w for w in words[1:5])), seen
+
+
+def in_melon(mdsrun, rom, progs, out, frames):
+    """The cases where melonDS gives something else than what is expected."""
+    os.makedirs(out, exist_ok=True)
+    subprocess.run([mdsrun, rom, str(frames)], env=runenv.clean(NDS_OUT=out), check=True, capture_output=True, timeout=300)
+    with open(os.path.join(out, "main.bin"), "rb") as f:
+        ram = f.read()
+    diff = []
+    for cpu, prog in zip((9, 7), progs):
+        if isinstance(prog, Cases):
+            at = TAB[cpu] - BASE9
+            ran, bad, done = struct.unpack_from("<3I", ram, at)
+            if ran != len(prog.cases):
+                diff.append("ARM%d ran %d of %d cases" % (cpu, ran, len(prog.cases)))
+            got = struct.unpack_from("<%dI" % len(prog.cases), ram, at + 16)
+            diff += ["ARM%d case %d, %s: %08X, not %08X%s" % (cpu, k + 1, c.what, v, c.want, " (as the runtime)" if c.known and c.known.now == v else "")
+                     for k, (c, v) in enumerate(zip(prog.cases, got)) if v != c.want]
+    return diff
 
 
 def main():
@@ -950,7 +939,12 @@ def main():
     ap.add_argument("names", nargs="*", default=list(TESTS))
     ap.add_argument("--out")
     ap.add_argument("--frames", type=int, default=120)
+    ap.add_argument("--cases", action="store_true")
+    ap.add_argument("--melon", metavar="MDSRUN")
     a = ap.parse_args()
+    unknown = [n for n in a.names if n not in TESTS]
+    if unknown:
+        ap.error("no such cartridge: %s" % ", ".join(unknown))
     out = os.path.abspath(a.out or tempfile.mkdtemp(prefix="nds-nx-roms-"))
     core = build.core() or sys.exit("the recompiler is not built: bash core/build.sh")
     objs = os.path.join(out, "obj")
@@ -967,9 +961,9 @@ def main():
         runtime = list(ex.map(lambda s: obj(s, objs), srcs))
 
         def one(name):
-            d = os.path.join(out, name)
+            d = os.path.join(out, re.sub(r"\W+", "-", name))
             os.makedirs(d, exist_ok=True)
-            rom = os.path.join(d, name + ".nds")
+            rom = os.path.join(d, "game.nds" if ":" in name else name + ".nds")
             with open(rom, "wb") as f:
                 progs = TESTS[name]()
                 f.write(cartridge(name, *progs[:2]))
@@ -979,18 +973,26 @@ def main():
             mine = [obj(os.path.join(code, f), d, "-O1") for f in sorted(os.listdir(code)) if f.endswith(".cpp")]
             exe = os.path.join(d, "headless")
             subprocess.run(["g++", *mine, *runtime, "-lpthread", "-o", exe], check=True)
-            got = {}
+            got, tables = {}, {}
+            of_cases = isinstance(progs[0], Cases)
+            peek = [RES + 4 * k for k in range(5)]
+            if of_cases:
+                peek += [TAB[c] + 4 * k for c, p in zip((9, 7), progs) if isinstance(p, Cases) for k in range(4 + len(p.cases))]
             for way, env in (("recompiled", {}), ("interpreted", {"NDS_INTERP": "1"}), ("checked", {"NDS_CHECK": "1"})):
                 run = os.path.join(d, way)
                 os.makedirs(run, exist_ok=True)
                 try:
                     p = subprocess.run([exe, rom, str(a.frames)], capture_output=True, text=True, timeout=60,
-                                       env=runenv.clean(NDS_OUT=run, NDS_COVERAGE=os.path.join(run, "coverage.txt"), NDS_PEEK="%X,%X,%X,%X,%X" % tuple(RES + 4 * k for k in range(5)), **env))
+                                       env=runenv.clean(NDS_OUT=run, NDS_COVERAGE=os.path.join(run, "coverage.txt"), NDS_PEEK=",".join("%X" % x for x in peek), **env))
                     words = [int(x.split()[2], 16) for x in p.stdout.splitlines() if x.startswith("peek ")]
                     said = (p.stdout + p.stderr).strip().splitlines()
-                    if not words:
+                    if of_cases:
+                        bad, tables[way] = run_cases(progs, words, p.returncode, said)
+                    if of_cases and (bad or progs[2].get("exit")):
+                        got[way] = bad or "PASS"
+                    elif not words:
                         got[way] = "exit code %d: %s" % (p.returncode, said[-1] if said else "")
-                    elif words[0] == PASS and p.returncode == 0:
+                    elif (words[0] == PASS or of_cases) and p.returncode == 0:
                         # and it ran the way it was meant to: recompiled code in the recompiled and checked runs,
                         # none in the interpreted one, calls compared in the checked one
                         f = runenv.facts(p.stdout)
@@ -1012,16 +1014,34 @@ def main():
                         got[way] = "%s (exit code %d), saw %s" % (state, p.returncode, " ".join("%X" % w for w in words[1:]))
                 except subprocess.TimeoutExpired:
                     got[way] = "hangs"
-            return name, got
-        bad = partial = 0
-        for name, got in ex.map(one, a.names):
+            differ = in_melon(a.melon, rom, progs, os.path.join(d, "melonDS"), a.frames) if a.melon and of_cases and not progs[2].get("exit") and ":" not in name else []
+            return name, got, tables, differ
+        bad = partial = ran = known = failed = 0
+        places = collections.Counter()
+        for name, got, tables, differ in ex.map(one, a.names):
             ok = all(v in ("PASS", "PASS, check incomplete") for v in got.values())
             half = ok and any(v != "PASS" for v in got.values())
             bad += not ok
             partial += half
             print("%-14s %s" % (name, ("PASS, check incomplete (no call compared)" if half else "PASS") if ok
                                   else "; ".join("%s: %s" % kv for kv in got.items())), flush=True)
-    print("cases: %d run, %d failed, %d incomplete (cartridges, each run three ways)" % (len(a.names), bad, partial))
+            failed += not ok
+            seen = next(iter(tables.values()), []) if ":" not in name else []
+            ran += max(1, len([c for _, _, c, _ in seen if not c.known]))
+            for cpu, n, c, _ in seen:
+                known += c.known is not None
+                places["ARM%d %s, %s" % (cpu, c.where or "-", "%d bits" % c.width if c.width else "no width")] += 1
+                values = [t[k][3] for t in tables.values() for k in [seen.index((cpu, n, c, _))] if len(t) == len(seen)]
+                if a.cases:
+                    print("    ARM%d %3d %-60s want %08X, saw %s" % (cpu, n, c.what, c.want, " ".join("%08X" % v for v in values)))
+                if c.known:
+                    print("    known: ARM%d, %s: %08X, and on the DS %08X: %s" % (cpu, c.what, c.known.now, c.want, c.known.why))
+            for x in differ:
+                print("    melonDS: " + x)
+    if a.cases:
+        print("\n".join("  %4d  %s" % (n, k) for k, n in sorted(places.items())))
+    print("cases: %d run, %d failed, %d skipped, %d incomplete (cartridges of one case and the cases of the others, each run "
+          "three ways; skipped: the known differences; incomplete: cartridges)" % (ran, failed, known, partial))
     print("%d of %d pass, %d of them with no call compared by the checked run (%s)" % (len(a.names) - bad, len(a.names), partial, out))
     sys.exit(bad != 0)
 
