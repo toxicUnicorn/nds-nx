@@ -39,6 +39,11 @@ pub struct Function {
     /// Its descent met data, an undefined instruction, or the end of the program.
     pub conflict: bool,
     pub sites: Map<u32, Site>,
+    /// Entries of others that its code runs on into, with no jump: nothing a compiler writes. After a call, the
+    /// function called: one that does not come back may stand last.
+    run_into: Vec<(u32, Option<u32>)>,
+    /// Where its conditional branches go.
+    branches: Vec<u32>,
 }
 
 impl Function {
@@ -472,7 +477,7 @@ impl<'a> Program<'a> {
 
     fn descend_once(&mut self, entry: u32, thumb: bool, commit: bool, joins: &Set<u32>, t: &mut Trace) -> (Function, Set<u32>) {
         let mut f = Function { entry, thumb, ..Function::default() };
-        let (mut calls, mut tails) = (Set::default(), Set::default());
+        let (mut calls, mut tails, mut run_into) = (Set::default(), Set::default(), Set::default());
         let mut todo = vec![(entry, Regs::default())];
         let mut seen: Set<u32> = Set::default();
         let mut targets: Set<u32> = [entry].into_iter().collect();
@@ -484,6 +489,7 @@ impl<'a> Program<'a> {
             let mut ended: Option<u8> = None;
             let mut since: Vec<u32> = Vec::new();
             let mut after_bl: Option<u32> = None; // a Thumb bl whose fall-through this is
+            let mut runs_on: Option<(u32, Option<u32>)> = None; // where the last instruction goes on, and what it called
             loop {
                 if seen.contains(&pc) {
                     break;
@@ -495,6 +501,9 @@ impl<'a> Program<'a> {
                     }
                 }
                 if pc != entry && self.entry(pc) == Some(thumb) {
+                    if let Some(on) = runs_on.filter(|on| on.0 == pc) {
+                        run_into.insert(on);
+                    }
                     t.cuts.insert(pc);
                     tails.insert((pc, thumb));
                     break;
@@ -546,6 +555,10 @@ impl<'a> Program<'a> {
                     targets.insert(lr);
                 }
                 let next = pc.wrapping_add(i.size as u32);
+                runs_on = match i.is_call() {
+                    true => i.target.map(|to| (next, Some(to))), // (through a register: who knows whether it comes back)
+                    false => (i.cond != AL || !i.writes_pc()).then_some((next, None)),
+                };
                 if joins.contains(&pc) {
                     ended = None; // met by another path too: its flags are not this path's
                 }
@@ -613,6 +626,7 @@ impl<'a> Program<'a> {
                         continue;
                     }
                     todo.push((to, regs.clone()));
+                    f.branches.push(to);
                     ended = Some(i.cond);
                     since.clear();
                     pc = next;
@@ -702,6 +716,7 @@ impl<'a> Program<'a> {
         f.code = sorted(&seen);
         f.calls = sorted(&calls);
         f.tails = sorted(&tails);
+        f.run_into = sorted(&run_into);
         ruled.retain(|a| targets.contains(a));
         (f, ruled.into_iter().collect())
     }
@@ -1126,15 +1141,17 @@ impl<'a> Program<'a> {
     }
 
     /// To a fixed point. An entry guessed (from a pointer in data, a prologue, a call into an overlay from outside
-    /// it) whose descent meets data once the rest is known was not one: most often another overlay's function,
-    /// loaded at the same addresses. It is refused and the discovery done again without it.
+    /// it) whose descent meets data once the rest is known was not one, nor was one that the code before it runs on
+    /// into: most often another overlay's function, loaded at the same addresses. It is refused and the discovery
+    /// done again without it.
     pub fn run(mut self) -> Program<'a> {
-        const TRIES: usize = 5;
+        const TRIES: usize = 12;
         for n in 1..=TRIES {
             self.guessed.clear();
             self.rounds();
             let wrong = |a: &u32| self.funcs.get(a).is_some_and(|&i| self.order[i].conflict);
-            let bad: Vec<u32> = self.guessed.iter().copied().filter(wrong).collect();
+            let mut bad: Set<u32> = self.guessed.iter().copied().filter(wrong).collect();
+            bad.extend(self.not_starts());
             if bad.is_empty() || n == TRIES {
                 break;
             }
@@ -1163,6 +1180,34 @@ impl<'a> Program<'a> {
             }
         }
         self
+    }
+
+    /// Guessed entries that are in the middle of a function: its code runs on into them, or branches to them on a
+    /// condition from right before. The function must be known, or start with a prologue or where one would (a leaf has
+    /// no prologue). Where it is a guess with no prologue, and what it runs into has one, it is the function that was
+    /// none: data read as code. (A function that ends in a conditional jump to the next one, with no prologue there, looks
+    /// the same as a label: the next one, called from elsewhere alone, is then left to the interpreter.)
+    fn not_starts(&self) -> Vec<u32> {
+        let opens = |f: &Function| is_prologue(self.mem.insn(f.entry, f.thumb), Some(&self.mem));
+        let at = |a: u32| self.funcs.get(&a).map(|&i| &self.order[i]);
+        let comes_back = |a: u32| at(a).is_some_and(|f| f.sites.values().any(|s| s.kind == Kind::Return));
+        let mut out = Vec::new();
+        for f in self.order.iter().filter(|f| !f.conflict) {
+            let known = !self.guessed.contains(&f.entry) || opens(f);
+            let sure = known || self.boundary(f.entry, f.thumb);
+            let run_into = f.run_into.iter().filter(|(_, called)| called.is_none_or(comes_back)).map(|x| x.0);
+            let step = if f.thumb { 2 } else { 4 };
+            let branches = f.branches.iter().copied().filter(|&to| to > f.entry && f.has(to.wrapping_sub(step)));
+            for (to, runs_on) in run_into.map(|to| (to, true)).chain(branches.map(|to| (to, false))) {
+                let Some(g) = at(to).filter(|g| g.entry != f.entry) else { continue };
+                match opens(g) {
+                    false if sure && self.guessed.contains(&to) => out.push(to),
+                    true if runs_on && !known => out.push(f.entry),
+                    _ => {}
+                }
+            }
+        }
+        out
     }
 
     fn rounds(&mut self) {
@@ -1238,7 +1283,7 @@ impl<'a> Program<'a> {
             if self.entry(a).is_some() || self.refused.contains(&a) {
                 continue;
             }
-            let Some(i) = self.mem.insn(a, thumb).filter(|i| i.cond == AL) else { continue };
+            let Some(i) = self.mem.insn(a, thumb).filter(|i| !Self::opens_none(i)) else { continue };
             if !self.crossing.contains(&(a, thumb)) && !(is_prologue(Some(i), Some(&self.mem)) || self.boundary(a, thumb)) {
                 continue; // from another overlay's run: it must also start where a function would
             }
@@ -1293,7 +1338,7 @@ impl<'a> Program<'a> {
         self.bounded.clear();
         let mut memo: Map<(u32, bool, u8), bool> = Map::default();
         for &((t, thumb), _) in &candidates {
-            let starts = self.mem.insn(t, thumb).is_some_and(|i| i.cond == AL) && self.boundary(t, thumb);
+            let starts = self.mem.insn(t, thumb).is_some_and(|i| !Self::opens_none(&i)) && self.boundary(t, thumb);
             if starts && self.once(&mut memo, t, thumb, 1) {
                 self.bounded.insert(t);
             }
@@ -1304,8 +1349,8 @@ impl<'a> Program<'a> {
             let before = out.len();
             candidates.retain(|((t, thumb), places)| {
                 let (t, thumb) = (*t, *thumb);
-                let Some(i) = self.mem.insn(t, thumb).filter(|i| i.cond == AL) else {
-                    return false; // no function opens with a condition
+                let Some(i) = self.mem.insn(t, thumb).filter(|i| !Self::opens_none(i)) else {
+                    return false;
                 };
                 let in_table = places.iter().any(|&p| self.pointer_neighbour(p));
                 let literal = self.literal_loaded.contains(&(t | thumb as u32));
@@ -1350,6 +1395,11 @@ impl<'a> Program<'a> {
         v
     }
 
+    /// What no function opens with: a condition, or in Thumb a halfword of zeros (data that reads as movs r0, r0).
+    fn opens_none(i: &Insn) -> bool {
+        i.cond != AL || i.thumb && i.raw == 0
+    }
+
     /// a follows data, or code that does not run on; or, unclassified, a return or the literal pool of such code: the
     /// end of an unreached function (tiny virtual methods sit in a row).
     fn boundary(&self, a: u32, thumb: bool) -> bool {
@@ -1359,6 +1409,9 @@ impl<'a> Program<'a> {
         let ended = |at: u32, thumb: bool| self.mem.insn(at, thumb).is_some_and(|i| ends(&i));
         let padding = |at: u32| self.size_at(at) == 0 && !self.is_data(at, BYTE) && matches!(self.mem.u16(at), Some(0x0000 | 0x46C0));
         let (two, four) = (a.wrapping_sub(2), a.wrapping_sub(4));
+        if self.mem.seg(a).is_some_and(|s| s.seg.base == a) {
+            return true; // nothing is before it: an overlay's first function
+        }
         if !thumb && self.size_at(two) == 2 {
             return ended(two, true);
         }
@@ -1846,6 +1899,63 @@ mod tests {
         assert!(!p.boundary(AT + 8, ARM) && !p.boundary(AT + 8, THUMB));
         p.mark(AT + 4, 4);
         assert!(p.boundary(AT + 8, ARM) && p.boundary(AT + 8, THUMB));
+    }
+
+    #[test]
+    fn a_segments_first_address_is_a_boundary() {
+        let p = Program::new(&[Loaded::new(Segment { base: AT, data: vec![0; 8], overlay: Some(0) })], Arch::V5TE, &[], None);
+        for thumb in [false, true] {
+            assert!(p.boundary(AT, thumb) && !p.boundary(AT + 4, thumb), "{thumb}");
+        }
+    }
+
+    /// The overlay's functions, by offset (an odd one: Thumb), once the program calls these places in it: some of
+    /// the calls are meant for another overlay, loaded at the same address.
+    fn called_in_overlay(words: &[u32], calls: &[u32]) -> Vec<u32> {
+        const OVER: u32 = 0x100;
+        const BLX: u32 = 0xFA00_0000;
+        let bytes = |w: &[u32]| w.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
+        let mut main = vec![PUSH];
+        for (n, &to) in calls.iter().enumerate() {
+            let at = 4 + 4 * n as u32;
+            main.push(go(if to & 1 != 0 { BLX } else { BL }, at, OVER + (to & !3)));
+        }
+        main.push(POP);
+        let main = Loaded::new(Segment { base: AT, data: bytes(&main), overlay: None });
+        let over = Loaded::new(Segment { base: AT + OVER, data: bytes(words), overlay: Some(0) });
+        let p = Program::new(&[main, over], Arch::V5TE, &[AT], None).run();
+        let mut out: Vec<u32> = p.functions().iter().map(|f| f.key()).filter(|&k| k >= AT + OVER).map(|k| k - AT - OVER).collect();
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn a_call_meant_for_another_overlay_splits_no_function() {
+        const BEQ: u32 = 0x0A00_0000;
+        const CMP: u32 = 0xE350_0000;
+        type Row<'a> = (&'a str, &'a [u32], &'a [u32], &'a [u32]);
+        let rows: [Row; 11] = [
+            ("two functions", &[PUSH, POP, mov(0, 1), BX_LR], &[0, 8], &[0, 8]),
+            ("the code runs on into it", &[PUSH, mov(0, 1), mov(1, 2), POP], &[0, 8], &[0]),
+            ("also with a prologue, once it is the only guess", &[PUSH, mov(0, 1), PUSH, POP], &[0, 8], &[0, 8]),
+            ("after a call that comes back", &[PUSH, go(BL, 4, 0x10), mov(1, 2), POP, mov(0, 1), BX_LR], &[0, 8], &[0, 0x10]),
+            ("after one that does not", &[PUSH, go(BL, 4, 0x10), mov(1, 2), BX_LR, go(B, 0x10, 0x10)], &[0, 8], &[0, 8, 0x10]),
+            ("a label right after", &[PUSH, CMP, go(BEQ, 8, 0x10), POP, mov(0, 1), POP], &[0, 0x10], &[0]),
+            ("a function further on", &[PUSH, CMP, go(BEQ, 8, 0x14), POP, 0, mov(0, 1), BX_LR], &[0, 0x14], &[0, 0x14]),
+            ("a jump on a condition to the next function", &[CMP, go(BEQ, 4, 0xC), BX_LR, PUSH, POP], &[0, 0xC], &[0, 0xC]),
+            ("data that runs into a prologue", &[mov(0, 1), mov(1, 2), PUSH, POP], &[0, 8], &[8]),
+            ("neither has a prologue, the first starts where a function would", &[mov(0, 1), mov(1, 2), mov(2, 3), BX_LR], &[0, 8], &[0]),
+            ("... nor does the first: nobody knows", &[mov(0, 1), mov(1, 2), mov(2, 3), BX_LR], &[4, 8], &[4, 8]),
+        ];
+        for (what, words, calls, want) in rows {
+            assert_eq!(called_in_overlay(words, calls), want, "{what}");
+        }
+    }
+
+    #[test]
+    fn zeros_open_no_thumb_function() {
+        assert_eq!(called_in_overlay(&[0x4770_2001], &[1]), [1]); // movs r0, #1; bx lr
+        assert_eq!(called_in_overlay(&[0x4770_0000], &[1]), [0u32; 0]);
     }
 
     #[test]

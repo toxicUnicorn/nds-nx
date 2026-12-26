@@ -43,7 +43,7 @@ MODULES = {
     "rom": ("nds-core", "core/src/rom.rs", "part|blz|copied|Rom::segments"),
     "memory": ("nds-core", "core/src/memory.rs", "index|inside|crosses|slice"),
     "recompile": ("nds-core", "core/src/recompile.rs", "ranges|crc32|::files|emit"),
-    "discover": ("nds-core", "core/src/discover.rs", "arm_switch|half_table|offset_table|continues|tail|boundary|look_after_bl|forget"),
+    "discover": ("nds-core", "core/src/discover.rs", "arm_switch|half_table|offset_table|continues|tail|boundary|look_after_bl|forget|not_starts|opens_none"),
     "build": ("nds-build", "crates/nds-build/src/build.rs", "needed|deps|state|finished|written|link_inputs|free_for|only_work|prune_work"),
     "nro": ("nds-build", "crates/nds-build/src/nro.rs", "program"),
     "toolchain": ("nds-build", "crates/nds-build/src/toolchain.rs", "inside|owned|lexical|forget_run"),
