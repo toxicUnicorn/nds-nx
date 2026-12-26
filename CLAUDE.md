@@ -8,10 +8,12 @@ Before a commit, stage only the agreed files, by name, run `git diff --cached --
 
 Commit as `toxicUnicorn` only, as author and as committer. Do not add `Co-Authored-By` or any other attribution trailer. This is the owner's instruction, and it replaces the default attribution of Claude Code.
 
-Keep AGENTS.md, CLAUDE.md, DECISIONS.md, REVIEW.md, ROADMAP.md and TASKS.md in English. The board and conversation with the owner stay in Ukrainian.
+Keep AGENTS.md, CLAUDE.md, DECISIONS.md, REVIEW.md, ROADMAP.md and TASKS.md in English. Jira issues and conversation with the owner are in Ukrainian.
 
-## Kanban
+## Jira
 
-When Codex asks, update the existing artifact in Ukrainian. Its address is in the local file `.claude/codex-kanban-url.txt`, which Git ignores. Do not carry it over into documents or commits. Read the current version with `mcp__claude-artifacts__read_artifact`. Make the smallest change with `mcp__claude-artifacts__edit_version`. On a conflict, read the board again and reconcile the difference. Keep the address, the privacy, the style, other people's edits and the separation of releases.
+Jira project `KAN` (nds-nx) is the only place for current tasks, statuses and priorities. Do not read, update, restore or recreate the old kanban artifact, and do not use another artifact or a local file in its place ([D08](DECISIONS.md)).
 
-After writing, read the card back and return its title, its status and the artifact version to Codex. If there is no access, return the exact blocker and the text of the postponed change. Do not create copies of the board. Tell results on the PC apart from confirmation on the Switch.
+Work with it in an interactive session through the connected Jira MCP tools. Write issues in Ukrainian. When Codex asks for a change, read the issue first and make the smallest change. Look for an existing issue before creating one. Keep other people's edits, the links and the hierarchy of epic, task and subtask.
+
+After writing, read each issue back and return its key, title and status to Codex. If the tools or the access are missing, return the exact blocker and the text of the postponed change. Do not extract credentials. Do not put logs, ROMs, saves, secrets or local paths into issues. Do not put the site's address or private links into documents or commits. Tell results on the PC apart from confirmation on the Switch.

@@ -1,6 +1,6 @@
 # NDS-NX · Handover
 
-Claude's kanban board holds the current cards and priorities. This file keeps the context needed to resume work between sessions.
+Jira project `KAN` (nds-nx) holds the current issues, statuses and priorities, and nothing else does ([D08](DECISIONS.md)). Mentions of a board or cards in older entries are history: that board was deleted on 26 December 2026. This file keeps the context needed to resume work between sessions.
 
 - **Roles.** Codex delegates and reviews, Claude Code makes all changes, tests, commits and pushes. [Decision D06](DECISIONS.md).
 - **OPS-01.** Codex gave Claude the plan, received a review and asked for the kanban board to be updated. [Result of the check](REVIEW.md).
@@ -21,4 +21,4 @@ The release has been available on GitHub since 23 December 2026. This is not a l
 - [x] Claude prepares a draft announcement in English for GBAtemp for the owner. It must have links to the release and its notes and to COMPATIBILITY.md, verified changes only, and short instructions for reporting a problem with `nds-nx report`, without saves or ROMs.
 - [x] Codex reviews the draft. It has been reviewed and given to the owner. Only the owner posts it, and whether it has been posted is not known here.
 
-For the next handover, give the card's ID, the limits, the expected result, the evidence of the checks and any postponed board changes.
+For the next handover, give the Jira key, the limits, the expected result, the evidence of the checks and any postponed Jira changes.

@@ -1,6 +1,6 @@
 # NDS-NX · GNU/Linux client and Lua after v1.0
 
-## Technical plan behind the kanban cards
+## Technical plan behind the Jira issues
 
 **Status.** The latest release is v1.0.2 (`306aa3b`), after v1.0.1 (`f6d2a84`). It has been checked on the PC only, and the Switch is pending. 17 games have been played on the Switch with the code of v1.0.1. The other games are pending. The analysis of the example in 8.1 is finished. The Lua implementation has not been started. Stages 8 and 9 are not part of the v1.0 completion percentage. Versions v1.1 and v1.2 are tentative.
 
