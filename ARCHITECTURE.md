@@ -40,11 +40,13 @@ Since 1.0.1 the core has a rule of its own for a Thumb `bl` that continues its f
 follows the paths from the target to tell such a tail from a function that is called. The code of games that have such
 places can therefore differ from ndskit's. The comparison with ndskit has not been repeated on the 35 games since.
 
-After 1.0.2 two more rules are the core's own. A guessed function (from a pointer or a call that may be meant for another
+After 1.0.2 three more rules are the core's own. A guessed function (from a pointer or a call that may be meant for another
 overlay at the same address) is dropped when the function before it runs on into it, or branches to it on a condition from
-right before. And a plain ARM `b` from one overlay into another is followed like a call. How well functions are found is
+right before. And a plain ARM `b` from one overlay into another is followed like a call. What a function
+of the program's goes to in an overlay is looked for there also when only another overlay led to that function; and a call
+to an address that a single overlay has needs no further sign that a function begins there. How well functions are found is
 measured with `tools/decomp.py` against the lists of two decompilation projects: of 15,666 functions of New Super Mario
-Bros. 15,601 are the same (15,261 before these rules), of 24,608 of Phantom Hourglass 24,506 (24,397).
+Bros. 15,601 are the same (15,261 before these rules), of 24,608 of Phantom Hourglass 24,510 (24,397).
 
 A profile of a game (`tools/profile.py`: a PC build that counts as it plays) can be passed to the core with
 `--profile`: places that ran in the interpreter become functions, calls through registers that nearly always go to

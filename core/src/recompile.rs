@@ -465,13 +465,15 @@ fn deciphers_itself(code: &[u8]) -> bool {
     w.windows(4).any(|w| w[0] == 0xE08F_0080 && w[1] >> 24 == 0xEB && w[2] >> 16 == 0xE8BD && w[3] >> 24 == 0xEA)
 }
 
-type Reached = BTreeSet<(u32, bool)>;
+/// Places in an overlay that others reach, and whether it is surely this overlay that is meant: code goes there, and no
+/// other overlay has the address.
+type Reached = BTreeMap<(u32, bool), bool>;
 
-/// An overlay's run: its module (without the program's functions yet), what it reaches outside its memory, and the
-/// program's functions it found.
+/// An overlay's run: its module (without the program's functions yet), what it reaches outside its memory, whether
+/// by a call or a jump (or a pointer in data alone), and the program's functions it found.
 struct Run {
     module: Module,
-    outside: Vec<(u32, bool)>,
+    outside: Vec<((u32, bool), bool)>,
     program: Vec<u32>,
 }
 
@@ -493,6 +495,13 @@ impl Whole<'_> {
         format!("ARM{}", number(self.cpu))
     }
 
+    /// Whether one overlay alone has this address, of all: those left out for deciphering themselves, and a profile's.
+    fn only_one(&self, a: u32) -> bool {
+        let holds = |o: &&Overlay| o.ram <= a && a - o.ram < o.ram_size;
+        let copied = self.overlays.iter().map(|o| o.0).filter(|o| o.id >= FIRST_COPY);
+        self.rom.overlays(self.cpu).iter().filter(|o| o.id < FIRST_COPY).chain(copied).filter(holds).count() == 1
+    }
+
     fn overlay_run(&self, o: &Overlay, seg: &Arc<Loaded>, foreign: &Reached, base: &Program) -> Run {
         let mut segs = self.segs.clone();
         segs.push(seg.clone());
@@ -507,27 +516,32 @@ impl Whole<'_> {
         seeds.extend(sinit.filter(|&v| v != 0 && mem.inside(v & !1, 2)));
         // when it hides some of the program, nothing of the program's run holds
         let mut p = Program::new(&segs, arch(self.cpu), &seeds, (!hides).then_some(base));
-        p.foreign.extend(foreign);
+        p.foreign.extend(foreign.keys());
+        p.called.extend(foreign.iter().filter(|x| *x.1).map(|x| x.0));
         let (lo, hi) = (o.ram, o.ram.wrapping_add(o.ram_size));
         let areas = self.rom.overlays(self.cpu).iter().map(|p| (p.ram, p.ram.wrapping_add(p.ram_size)));
         p.areas = areas.filter(|&(a, b)| b <= lo || a >= hi).collect();
         let p = p.run();
         let inside = |a: u32| seg.holds(a);
-        let mut outside: BTreeSet<(u32, bool)> = BTreeSet::new();
+        let mut outside = Reached::new();
         let mut program = Vec::new();
         let mut code: Set<u32> = Set::default();
         for f in p.functions() {
             code.extend(&f.code);
-            if inside(f.entry) {
-                outside.extend(f.calls.iter().chain(&f.tails).filter(|t| !p.mem.inside(t.0, 1)));
-            } else {
+            // (a function of the program's that this overlay alone led to: no other run may have seen where it goes)
+            if inside(f.entry) || !base.has(f.entry) {
+                for &to in f.calls.iter().chain(&f.tails).filter(|t| !p.mem.inside(t.0, 1)) {
+                    *outside.entry(to).or_insert(false) |= !f.conflict; // (one that ran into data may be no code itself)
+                }
+            }
+            if !inside(f.entry) {
                 program.push(f.key());
             }
         }
         // pointers in its data and literal pools (a vtable of a class whose methods another overlay holds)
         for (a, v) in (seg.seg.base as u64..seg.end().saturating_sub(3)).step_by(4).filter_map(|a| Some((a as u32, p.mem.u32(a as u32)?))) {
             if !code.contains(&a) && v != 0 && (v & 1 != 0 || v & 3 == 0) && !p.mem.inside(v & !1, 1) {
-                outside.insert((v & !1, v & 1 != 0));
+                outside.entry((v & !1, v & 1 != 0)).or_insert(false);
             }
         }
         let name = format!("{}_OV{}", self.name(), o.id);
@@ -539,7 +553,7 @@ impl Whole<'_> {
         let base = Program::new(&self.segs, arch(self.cpu), &self.seeds, None).run();
         log(format!("{}: {} functions discovered without overlays  {:.1} s", self.name(), base.functions().len(), t.elapsed().as_secs_f64()));
         let mut runs: BTreeMap<usize, Run> = BTreeMap::new();
-        let mut reached: Vec<Reached> = vec![self.known.iter().copied().collect(); self.overlays.len()];
+        let mut reached: Vec<Reached> = vec![self.known.iter().map(|&at| (at, false)).collect(); self.overlays.len()];
         let mut todo: Vec<usize> = (0..self.overlays.len()).collect();
         for round in 0..=opt.rounds {
             let list: Vec<(usize, Reached)> = todo.iter().map(|&i| (i, reached[i].clone())).collect();
@@ -556,10 +570,16 @@ impl Whole<'_> {
             // what these reach in the others: those that learn of a new place go again
             todo.clear();
             for (i, _) in &list {
-                for &(to, thumb) in &runs[i].outside {
-                    for (k, (_, seg)) in self.overlays.iter().enumerate() {
-                        if k != *i && seg.holds(to) && reached[k].insert((to, thumb)) && !todo.contains(&k) {
-                            todo.push(k);
+                for &(to, by_code) in &runs[i].outside {
+                    let there: Vec<usize> = (0..self.overlays.len()).filter(|&k| self.overlays[k].1.holds(to.0)).collect();
+                    for &k in there.iter().filter(|&k| k != i) {
+                        let sure = by_code && self.only_one(to.0);
+                        let was = reached[k].get(&to).copied();
+                        if was.is_none_or(|was| sure && !was) {
+                            reached[k].insert(to, sure);
+                            if !todo.contains(&k) {
+                                todo.push(k);
+                            }
                         }
                     }
                 }
@@ -796,6 +816,68 @@ mod tests {
         let run = Program::new(&segs, Arch::V5TE, &[0x0200_0001], None).run();
         let m = Module::new("ARM9".into(), Cpu::Arm9, segs, run, None);
         assert_eq!(m.ranges(&m.funcs[0]), [(0x0200_0000, 0x0200_0008)]);
+    }
+
+    /// The entries found in each overlay (its number, and the address) of a cartridge with this program at 02000000 and
+    /// these overlays.
+    fn found_in_overlays(program: &[u32], overlays: &[(u32, &[u32])]) -> Vec<(i32, u32)> {
+        let bytes = |w: &[u32]| w.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
+        let mut d = vec![0u8; 0x4000];
+        let mut put = |at: usize, w: &[u32]| d[at..at + 4 * w.len()].copy_from_slice(&bytes(w));
+        put(0x20, &[0x4000, 0x0200_0000, 0x0200_0000, 4 * program.len() as u32]);
+        put(0x30, &[0x4000, 0x0380_0000, 0x0380_0000, 0]);
+        put(0x48, &[0x200, 8 * overlays.len() as u32, 0x400, 32 * overlays.len() as u32]);
+        let mut at = 0x5000;
+        for (k, (ram, words)) in overlays.iter().enumerate() {
+            let size = 4 * words.len() as u32;
+            put(0x400 + 32 * k, &[k as u32, *ram, size, 0, 0, 0, k as u32, 0]);
+            put(0x200 + 8 * k, &[at, at + size]);
+            at += size;
+        }
+        d.extend(bytes(program));
+        d.resize(0x5000, 0);
+        overlays.iter().for_each(|o| d.extend(bytes(o.1)));
+        let modules = programs(&Rom::new(d).unwrap(), &Options::default(), &mut |_| {}).unwrap();
+        let mut out = Vec::new();
+        for m in &modules {
+            let Some(o) = &m.overlay else { continue };
+            out.extend(m.funcs.iter().map(|f| (o.0 as i32, f.entry)));
+        }
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn a_call_into_another_overlay_is_looked_for_there() {
+        let go = |op: u32, at: u32, to: u32| op | to.wrapping_sub(at + 8) >> 2 & 0xFF_FFFF;
+        let (bl, b) = (0xEB00_0000, 0xEA00_0000);
+        const PUSH: u32 = 0xE92D_4000;
+        const POP: u32 = 0xE8BD_8000;
+        let (first, second) = (0x0210_0000, 0x0220_0000);
+        // the second overlay: two numbers, then mov r0, #1; bx lr: nothing there says that a function begins
+        let leaf: &[u32] = &[0x1234_5678, 0x0234_5678, 0xE3A0_0001, 0xE12F_FF1E];
+        // the program: push {lr}; bl first; pop {pc}; then mov r1, #1; b leaf, which the first overlay alone calls
+        let program = [PUSH, go(bl, 0x0200_0004, first), POP, 0xE3A0_1001, go(b, 0x0200_0010, second + 8)];
+        let calls = |to: u32| [PUSH, go(bl, first + 4, to), POP];
+        let through = calls(0x0200_000C);
+        assert_eq!(found_in_overlays(&program, &[(first, &through), (second, leaf)]), [(0, first), (1, second + 8)], "through the program");
+        let straight = calls(second + 8);
+        assert_eq!(found_in_overlays(&program[..3], &[(first, &straight), (second, leaf)]), [(0, first), (1, second + 8)], "straight");
+        // another overlay at that address: which one is meant is not known, and neither looks like a function
+        assert_eq!(found_in_overlays(&program[..3], &[(first, &straight), (second, leaf), (second, leaf)]), [(0, first)], "two of them");
+        // where one looks like a function, it is one
+        let sure: &[u32] = &[0x1234_5678, 0x0234_5678, PUSH, POP];
+        assert_eq!(found_in_overlays(&program[..3], &[(first, &straight), (second, leaf), (second, sure)]), [(0, first), (2, second + 8)]);
+        // ... or one that deciphers itself, and so is not looked into
+        let secret: &[u32] = &[0x1234_5678, 0x0234_5678, 0xE08F_0080, 0xEB00_0000, 0xE8BD_0001, 0xEA00_0000];
+        assert!(deciphers_itself(&secret.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>()));
+        assert_eq!(found_in_overlays(&program[..3], &[(first, &straight), (second, leaf), (second, secret)]), [(0, first)], "one kept secret");
+        // called by what runs into no code: it may be data itself
+        let broken = [PUSH, go(bl, first + 4, second + 8), 0xE7FF_FFFF];
+        assert_eq!(found_in_overlays(&program[..3], &[(first, &broken), (second, leaf)]).iter().filter(|x| x.0 == 1).count(), 0, "a conflict");
+        // a number in data alone that could be its address
+        let pointer = [PUSH, POP, second + 8];
+        assert_eq!(found_in_overlays(&program[..3], &[(first, &pointer), (second, leaf)]), [(0, first)], "a pointer in data");
     }
 
     /// push {lr}; bl A; bl B; pop {pc} at 0, A (mov r0, #1; bx lr) at 0x10, B (mov r0, #2; bx lr) at 0x18.

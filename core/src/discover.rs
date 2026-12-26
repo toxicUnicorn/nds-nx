@@ -215,6 +215,8 @@ pub struct Program<'a> {
     crossing: Set<Place>,
     /// The same, found by another overlay's run: taken by a stricter test.
     pub foreign: Set<Place>,
+    /// The same, called or jumped to where no other overlay lies: this one is meant.
+    pub called: Set<Place>,
     /// Other overlays' areas, not loaded in this run.
     pub areas: Vec<(u32, u32)>,
     far_bl: Set<u32>,
@@ -250,6 +252,7 @@ impl<'a> Program<'a> {
             entry_index: Map::default(),
             crossing: Set::default(),
             foreign: Set::default(),
+            called: Set::default(),
             areas: Vec::new(),
             far_bl: Set::default(),
             bl_to: Map::default(),
@@ -304,6 +307,11 @@ impl<'a> Program<'a> {
                 self.entries.push((a, thumb));
             }
         }
+    }
+
+    /// Whether a function was found here.
+    pub fn has(&self, a: u32) -> bool {
+        self.funcs.contains_key(&a)
     }
 
     /// In another overlay's area, its code not loaded here.
@@ -1285,12 +1293,14 @@ impl<'a> Program<'a> {
     /// meant for another overlay loaded at the same address.
     fn crossing_seeds(&mut self) -> Vec<Place> {
         let mut out = Vec::new();
-        for (a, thumb) in sorted(&self.crossing.union(&self.foreign).copied().collect()) {
+        let reached = self.crossing.iter().chain(&self.foreign).chain(&self.called).copied().collect();
+        for (a, thumb) in sorted(&reached) {
             if self.entry(a).is_some() || self.refused.contains(&a) {
                 continue;
             }
             let Some(i) = self.mem.insn(a, thumb).filter(|i| !Self::opens_none(i)) else { continue };
-            if !self.crossing.contains(&(a, thumb)) && !(is_prologue(Some(i), Some(&self.mem)) || self.boundary(a, thumb)) {
+            let meant = self.crossing.contains(&(a, thumb)) || self.called.contains(&(a, thumb));
+            if !meant && !(is_prologue(Some(i), Some(&self.mem)) || self.boundary(a, thumb)) {
                 continue; // from another overlay's run: it must also start where a function would
             }
             if self.clean_descent(a, thumb, 1) {

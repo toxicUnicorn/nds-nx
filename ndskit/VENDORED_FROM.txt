@@ -83,3 +83,5 @@ Local patches (nds-nx), to offer upstream:
    switch of the program's own, not the SDK's; a change of mode) goes on there instead of stopping; the context a
    thread saved can be loaded in the same thread; a thread interrupted whose marker is nowhere in the DS's memory is
    used again (forget_threads).
+39. recomp/selftest.py: a call that goes to FFFFFFF1 did not return: its return address is FFFFFFF0. Code that
+   writes a random FFFFFFF1 over it was counted as ended (nightly fuzzing, seed 136).
