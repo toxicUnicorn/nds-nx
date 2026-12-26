@@ -86,7 +86,7 @@ rest as fast as before.
 |---|---|
 | `cargo test -p nds-core` | Each module of the core, on small programs |
 | `cargo test -p nds-build --no-default-features` | The build: work folders and their clean-up, build IDs, reports |
-| `tests/instructions.py` | Every form of every instruction: registers, flags, memory |
+| `tests/instructions.py` | The forms of instructions (which ran, which not and why: `forms.txt`) and the edge cases: registers, flags, memory |
 | `tests/arm_arm.py` | The expected values of `tests/instructions_table.py` against ARM's manual: two evaluators written from its pseudo-code (arithmetic; memory and changes of state), which use none of the project's models; every value made wrong must be noticed |
 | `tests/code_changes.py` | Code and constants that change in memory: a synthetic cartridge |
 | `tests/fuzz.py` | Random ARM and Thumb programs (10–500 instructions: loops, pools, calls, memory): the reference model `armemu`, the interpreter and the core's code must reach the same result; reproducible by seed. `--matrix short` and `all`: the same programs with each of the core's optimisations off, all of them, or every set of them, each against `armemu` |

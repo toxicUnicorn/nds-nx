@@ -74,7 +74,7 @@ struct Walk {
 }
 
 /// What a Thumb `bl` goes to (after_bl): where its caller goes on, a function, or neither to be told.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum After {
     Goes,
     Function,
@@ -1806,6 +1806,92 @@ mod tests {
             let found = p.functions().iter().any(|f| f.key() == AT + small);
             assert_eq!(found, ends, "{thumb:X?}");
         }
+    }
+
+    #[test]
+    fn a_boundary_is_told_in_the_state_of_the_code_before() {
+        const ARM: bool = false;
+        const THUMB: bool = true;
+        // the words from AT; the instructions already found, (offset, size); then, in that state, is this offset a function's?
+        type Row<'a> = (&'a [u32], &'a [(u32, u8)], bool, u32, bool);
+        let rows: [Row; 16] = [
+            (&[0, 0x4770_2001, 0], &[(4, 2), (6, 2)], ARM, 8, true),     // Thumb: movs r0, #1; bx lr
+            (&[0, 0x3001_4770, 0], &[(4, 2), (6, 2)], ARM, 8, false),    // bx lr; adds r0, #1
+            (&[0, 0x46C0_4770, 0], &[(4, 2)], ARM, 8, true),             // bx lr, and a nop nobody reached
+            (&[0, 0x0000_4770, 0], &[(4, 2)], ARM, 8, true),             // the same with zeros
+            (&[0, 0x46C0_3001, 0], &[(4, 2)], ARM, 8, false),            // adds r0, #1, and a nop
+            (&[0, 0x1234_4770, 0], &[(4, 2)], ARM, 8, false),            // bx lr, and what is no padding
+            (&[0, 0x46C0_4770, 0], &[], ARM, 8, false),                  // nothing of it was found
+            (&[0, BX_LR, 0], &[(4, 4)], THUMB, 8, true),                 // Thumb after ARM's bx lr
+            (&[0, NOP, 0], &[(4, 4)], THUMB, 8, false),                  // and after ARM code that runs on
+            (&[0, BX_LR, 0], &[], THUMB, 8, false),                      // not found: it is not known to be ARM
+            (&[0, 0xE12F_FF13, 0], &[(4, 4)], ARM, 8, true),             // bx r3, found: it ends
+            (&[0, 0xE12F_FF13, 0], &[], ARM, 8, false),                  // not found: only a return tells
+            (&[0, BX_LR, 0], &[], ARM, 8, true),
+            (&[0, NOP, 0], &[], ARM, 8, false),
+            (&[0xE59F_0000, BX_LR, 0x1234_5678, 0], &[], ARM, 0xC, true),    // ldr r0, [pc]; bx lr; the literal
+            (&[0xE59F_0000, BX_LR, 0x1234_5678, 0], &[], THUMB, 0xC, false),
+        ];
+        for (n, (words, found, thumb, at, want)) in rows.iter().enumerate() {
+            let data = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+            let mut p = Program::new(&[Loaded::new(Segment { base: AT, data, overlay: None })], Arch::V5TE, &[], None);
+            for &(o, size) in *found {
+                *p.code.of(&p.mem, AT + o) = size;
+            }
+            assert_eq!(p.boundary(AT + at, *thumb), *want, "row {n}");
+        }
+        // after data there is always one
+        let mut p = Program::new(&[Loaded::new(Segment { base: AT, data: vec![0x11; 12], overlay: None })], Arch::V5TE, &[], None);
+        assert!(!p.boundary(AT + 8, ARM) && !p.boundary(AT + 8, THUMB));
+        p.mark(AT + 4, 4);
+        assert!(p.boundary(AT + 8, ARM) && p.boundary(AT + 8, THUMB));
+    }
+
+    #[test]
+    fn what_a_bl_goes_to_is_told_by_the_stack() {
+        use After::*;
+        let rows: [(&[u16], After); 19] = [
+            (&[0xBC10, 0x4770], Goes),                  // pop {r4}; bx lr
+            (&[0xBD10], Goes),                          // pop {r4, pc}
+            (&[0xB002, 0x4770], Goes),                  // add sp, #8
+            (&[0xB510, 0xBD10], Function),              // push {r4, lr}; pop {r4, pc}
+            (&[0xB082, 0xB002, 0x4770], Function),      // sub sp, #8; add sp, #8
+            (&[0xB000, 0xB510, 0xBD10], Function),      // add sp, #0 says nothing
+            (&[0x3001, 0x4770], Function),              // adds r0, #1; bx lr
+            (&[0xC802, 0x4770], Function),              // ldmia r0!, {r1}: not the stack
+            (&[0xA801, 0x4770], Function),              // add r0, sp, #4: sp stays
+            (&[0x448D, 0x4770], Function),              // add sp, r1: nobody knows by how much
+            (&[0xC002, 0xBD10], Goes),                  // stmia r0!, {r1}: not the stack
+            (&[0x3801, 0xBD10], Goes),                  // subs r0, #1
+            (&[0x4798, 0xBD10], Goes),                  // blx r3 comes back
+            (&[0x4718, 0xBD10], Unknown),               // bx r3 does not
+            (&[0xE000, 0xBD10, 0x4770], Function),      // b over the pop
+            (&[0xD000, 0x4770, 0xBD10], Goes),          // beq: both ways
+            (&[0xDE00, 0xBD10], Unknown),               // undefined
+            (&[0xF800, 0xBD10], Unknown),               // a bl's second half alone
+            (&[0x4800, 0x46C0, 0xBD10, 0xBD10], Unknown),    // ldr r0, [pc]; nop; its literal, which reads as a pop
+        ];
+        let asked = |h: &[u16]| {
+            let data = h.iter().flat_map(|w| w.to_le_bytes()).collect();
+            Program::new(&[Loaded::new(Segment { base: AT, data, overlay: None })], Arch::V5TE, &[], None).after_bl(AT)
+        };
+        for (h, want) in rows {
+            assert_eq!(asked(h), want, "{h:X?}");
+        }
+        // the literal is four bytes and no more: ldr r0, [pc]; b over it; the literal; bx lr
+        assert_eq!(asked(&[0x4800, 0xE001, 0xBD10, 0xBD10, 0x4770]), Function);
+    }
+
+    #[test]
+    fn registers_are_forgotten_by_their_bits() {
+        let mut r = Regs { several: vec![(3, vec![1]), (4, vec![2])], ..Regs::default() };
+        (r.value, r.word, r.offset) = ([Some(1); 16], [Some(2); 16], [Some(3); 16]);
+        r.forget(1 << 3 | 1 << 14);
+        for k in 0..16u8 {
+            let left = k != 3 && k != 14;
+            assert_eq!([r.value, r.word, r.offset].map(|v| v[k as usize].is_some()), [left; 3], "r{k}");
+        }
+        assert_eq!((r.several(Some(3)), r.several(Some(4))), (None, Some(&vec![2])));
     }
 
     #[test]

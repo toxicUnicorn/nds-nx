@@ -26,6 +26,8 @@ The idea and the look of the menus come from [3ds-nx](https://github.com/Olmectr
 >   played on the console yet.
 > - **v1.0.1:** 17 games were played on the console on 23 December 2026. Ōkamiden no longer crashes when you draw the sun
 >   in the intro, on the PC and on the Switch.
+> - **On `main`, not released yet:** fixes in how the recompiler finds functions and return addresses, a build cache that
+>   goes by what is in the files, and a safer check before a file on the console is replaced. Tested on the PC only.
 >
 > **After updating nds-nx, build your games again to get the fixes.** Your saves on the console are kept.
 
@@ -52,9 +54,10 @@ What that gives you:
 
 - **Less work for the Switch's CPU.** Translated code is not decoded again during play, and the CPU's constants and flags are
   computed only where they are used. The time saved goes to 3D at higher resolution: up to 5x handheld, 6x docked.
-- **The CPU's behaviour is tested.** Every ARM and Thumb instruction form is tested against an
-  interpreter and a reference ARM model (tens of thousands of fuzzed cases), and whole games are played both ways and
-  compared call by call. The accuracy of the rest of the hardware depends on the runtime, as with an emulator.
+- **The CPU's behaviour is tested.** 841 forms of ARM and Thumb instructions run recompiled and interpreted, and both are
+  held to a reference ARM model, as are tens of thousands of fuzzed cases. The expected results of 1430 edge cases are
+  checked against ARM's manual. Whole games are played both ways and compared call by call. The accuracy of the rest of
+  the hardware depends on the runtime, as with an emulator.
 - **No JIT pauses.** The code found on the cartridge is compiled before the game starts.
 - **Each game is its own program**, with its own icon in the Homebrew Menu, its own saves and settings.
 - **No JIT needed**, so no special permissions to run code generated at run time.
@@ -116,6 +119,22 @@ for them in the folders above the program, then above the current one. `NDS_NX_R
 also needs MinGW's `dlltool`. `python tools/build.py mygame.nds` is the same build in Python. It needs Python 3.10+, Ninja
 (`pip install ninja`), the Switch tools and `nds-core` from either of the builds above. `NDS_CORE_DIR` names another folder
 for it.
+
+**Checks (Linux or WSL).** `python3 tests/ci.py core` builds the recompiler, and `python3 tests/check.py` runs the checks for every
+change. `--full` is the longer set, for a release, and `--list` names them all. They need g++, CMake, Ninja and Rust, and no
+game: every program they run is made by them. Each check ends in one word:
+
+| Word | Meaning |
+|---|---|
+| `PASS` | everything was compared, and is right |
+| `KNOWN` | right, but for cases left out for a reason that is written down |
+| `PARTIAL` | right as far as it was compared: something could not be |
+| `EMPTY` | there was nothing to run, and that is allowed there |
+| `FAIL`, `ERROR` | a case went wrong, or the check did not come to its end |
+
+How many cases may be left out is in `tests/known.json`: any other number is a failure. (For seeds tried for the first time it is
+a limit.) What the checks reach, and what
+they do not: [tests/cover/BASELINE.md](tests/cover/BASELINE.md).
 
 `--out` and `--work` must be separate folders, neither inside the other.
 
@@ -266,8 +285,9 @@ More: [ARCHITECTURE.md](ARCHITECTURE.md).
 | `tools/` | Also the Switch tools without root (`get_toolchain.py`), the cartridge's name and icon (`rominfo.py`) |
 | `tools/switch_logs.py` | The games' logs from the console: each game's speed and how it ended, two sets compared, imported into `compat/games.json` |
 | `platform/headless/` | A game with no window: measure speed and compare builds (checksums of the picture and memory) |
-| `tests/`, `core/tests/`, `tools/validate.py` | Checks: code that changes in memory; instructions; the core against ndskit; whole games |
+| `tests/`, `core/tests/`, `tools/validate.py` | Checks: instructions, the functions found, small cartridges, fuzzing, pictures, the build; the core against ndskit; whole games. Each of them: [ARCHITECTURE.md](ARCHITECTURE.md) |
 | `tests/check.py` | All the checks in one run: the set for every change, `--full` before a release |
+| `.github/workflows/` | The checks on GitHub: a short set on every push, the usual one on a pull request, a longer one at night, and the release check, started by hand |
 | `legacy/` | The first framework of our own (before ndskit), for reference only |
 
 ndskit is a copy, not a submodule: it carries our changes, listed in `ndskit/VENDORED_FROM.txt`.

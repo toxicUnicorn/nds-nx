@@ -1098,17 +1098,17 @@ printf '%s: %s %s\n' "$(e "$obj")" "$(e "$src")" "$(e "$(dirname "$src")/h.h")" 
             std::fs::write(p, "").unwrap();
         }
         std::fs::write(d.join("a.o.d"), format!("a.o: {} {}", s(&src), s(&h))).unwrap();
+        // (every time here is set, none is waited for)
         ago(&src, 50);
         ago(&h, 50);
         let j = Job { src, obj, flags: vec![] };
-        let sums = Sums::new();
+        let sums = Sums(Mutex::default(), SystemTime::now() - Duration::from_secs(10));
         assert!(needed(&j, "line", &sums), "it has no .o.cmd");
-        std::fs::write(&h, "another").unwrap(); // (its sum is taken already; the compiler reads this)
-        std::fs::File::options().write(true).open(&h).unwrap().set_modified(SystemTime::now() + Duration::from_secs(5)).unwrap();
+        std::fs::write(&h, "another").unwrap(); // (while the compiler ran)
+        ago(&h, 5);
         finished(&j, "line", &sums);
         assert!(!d.join("a.o.cmd").exists());
-        ago(&h, 50);
-        let sums = Sums::new();
+        let sums = Sums::new(); // (the next build: the same file, changed 5 s before it)
         finished(&j, "line", &sums);
         assert!(d.join("a.o.cmd").exists() && !needed(&j, "line", &sums) && needed(&j, "another line", &sums));
     }

@@ -517,7 +517,9 @@ mod tests {
     use std::collections::BTreeMap;
 
     fn nro(author: &str) -> Vec<u8> {
-        let d = scratch(&format!("send-{author}"));
+        // (the tests run at once, and more than one may ask for the same author)
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let d = scratch(&format!("send-{}", N.fetch_add(1, Ordering::Relaxed)));
         std::fs::write(d.join("e"), good_elf()).unwrap();
         crate::nro::write(&d.join("e"), &d.join("o"), "t", author, "1", None, &BTreeMap::new()).unwrap();
         let b = std::fs::read(d.join("o")).unwrap();
