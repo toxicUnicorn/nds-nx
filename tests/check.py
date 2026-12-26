@@ -52,6 +52,7 @@ def checks(full, out=None, seeds=None):
         return [*option, os.path.join(out, name)] if out else []
     found = [
         ("roms", "ROM tests", [PY, "tests/roms.py", *to("roms", "--out")]),
+        ("dma-count", "how many units a DMA copies", [PY, "tests/dma_count.py"]),
         ("instructions", "instructions", [PY, "tests/instructions.py", *to("instructions")]),
         ("code", "code changed in memory", [PY, "tests/code_changes.py"]),
         ("fuzz", "fuzzing, seeds 1-4", [PY, "tests/fuzz.py", "--seeds", "1-4", "--jobs", JOBS, *to("fuzz", "--out")]),

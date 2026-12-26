@@ -378,6 +378,18 @@ class Cases(Prog):
         self.rest()
 
 
+# (the card's words, C0DE0000 on: roms.py's cartridge() puts them there)
+CARD_WORDS = 0x8000
+
+
+def card_read(a, addr=CARD_WORDS):
+    """A ROM read (command B7) of 512 bytes at addr, started; r0-r1."""
+    a.put(0x040001A0, 0x8000, half=True)                 # AUXSPICNT: the slot on, ROM mode
+    a.put(0x040001A8, 0xB7 | (addr >> 24 & 0xFF) << 8 | (addr >> 16 & 0xFF) << 16 | (addr >> 8 & 0xFF) << 24)
+    a.put(0x040001AC, addr & 0xFF)
+    a.put(0x040001A4, 0x81000000)                        # ROMCTRL: start, 512 bytes
+
+
 def cartridge_of(a, b, n9, n7=0, **more):
     """A cartridge of Cases: the numbers of cases are written in the test, not taken from the program."""
     a.verdict(n9, n7)

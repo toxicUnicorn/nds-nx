@@ -43,6 +43,13 @@ fail at the case it names, and passes only then.
   vram_banks      banks at one address, switched off and back, lent to the ARM7
   maths           DIV and SQRT at their edges, the operands written in either order
   nothing_there   the empty GBA slot, an address past the registers
+  timer_rules     when a timer takes its reload value, its prescalers, stopping, counting another's overflows
+  dma_units       DMA at once: each channel and direction, by words and halves, the count, the end's interrupt
+  dma_modes       DMA at HBlank, to GXFIFO, for the ARM7's card, a count of 0, and those that wait for what is not there
+  irq_masks       a request behind IME, IE or the CPSR waits, and is taken once; two are taken one after the other
+  ipc_sync_irq    IPCSYNC's nibble and its interrupt, both ways, allowed and not
+  ipc_queue_9to7  the IPC FIFO at its ends: 16 words, a 17th, emptied, read once more, cleared, off; and _7to9
+  gx_fifo_level   the GXFIFO's interrupt below half full: with 64 commands waiting, 200, and after them
   wramcnt_refused the shared WRAM given to the ARM9, which the runtime cannot do: it stops at once and says so
   long_branch     Thumb: a function that goes on, by a bl, in a tail of its own past its end, which returns for it
                   after a call and a branch over 30 instructions; and calls by bl to a leaf of the same size"""
@@ -60,10 +67,11 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tools"), os.path.join(ROOT, "tests")]
 import build                                            # noqa: E402
+import roms_events                                      # noqa: E402
 import roms_memory                                      # noqa: E402
 import runenv                                           # noqa: E402
-from romkit import (AL, BASE7, BASE9, EQ, FAIL, GE, IE, IF, IME, LT, NE, PASS, RES, SHARED, TAB, Cases, Prog,   # noqa: E402
-                    call, idle7, ret)
+from romkit import (AL, BASE7, BASE9, CARD_WORDS, EQ, FAIL, GE, IE, IF, IME, LT, NE, PASS, RES, SHARED, TAB,   # noqa: E402
+                    Cases, Prog, call, card_read, idle7, ret)
 
 RT = os.path.join(ROOT, "ndskit", "runtime")
 HOST = os.path.join(ROOT, "platform", "headless")
@@ -449,17 +457,6 @@ def mmem_capture():
 
 
 # ---- the card: its words at 0x8000 (cartridge() puts them there) ---------------------------------------------
-CARD_WORDS = 0x8000
-
-
-def card_read(a, addr=CARD_WORDS):
-    """A ROM read (command B7) of 512 bytes at addr, started; r0-r1."""
-    a.put(0x040001A0, 0x8000, half=True)                 # AUXSPICNT: the slot on, ROM mode
-    a.put(0x040001A8, 0xB7 | (addr >> 24 & 0xFF) << 8 | (addr >> 16 & 0xFF) << 16 | (addr >> 8 & 0xFF) << 24)
-    a.put(0x040001AC, addr & 0xFF)
-    a.put(0x040001A4, 0x81000000)                        # ROMCTRL: start, 512 bytes
-
-
 def card_dma():
     """DMA 3 of the ARM9 in card mode (5), repeating, one word a time from the data port: all 128 words come."""
     buf = 0x02200000
@@ -853,13 +850,23 @@ TESTS = {f.__name__: f for f in (literal_write, unaligned, code_copy, dma_code, 
                                  mmem_capture, card_dma, card_dma_other, card_owner, vcount_write, vcount_irq,
                                  timer_dma_fifo, thread_reuse, long_branch,
                                  roms_memory.memory_map, roms_memory.mmio_width, roms_memory.vram_banks, roms_memory.maths,
-                                 roms_memory.nothing_there, roms_memory.wramcnt_refused)}
+                                 roms_memory.nothing_there, roms_memory.wramcnt_refused, roms_events.timer_rules,
+                                 roms_events.dma_units, roms_events.dma_modes, roms_events.irq_masks, roms_events.ipc_sync_irq,
+                                 roms_events.ipc_queue_9to7, roms_events.ipc_queue_7to9, roms_events.gx_fifo_level)}
 # the negative controls: a cartridge with a fault put in, which must be seen (its option "fails" says at which case)
-TESTS.update({name: functools.partial(f, True) for name, f in (
+TESTS.update({name: functools.partial(f, *(how or [True])) for name, f, *how in (
     ("memory_map: the ARM9's ldrh on the ARM7", roms_memory.memory_map),
     ("mmio_width: a byte into the other half", roms_memory.mmio_width),
     ("vram_banks: a bank that is off read still", roms_memory.vram_banks),
-    ("maths: a quotient one off", roms_memory.maths))})
+    ("maths: a quotient one off", roms_memory.maths),
+    ("timer_rules: timer 1 not counting timer 0's overflows", roms_events.timer_rules, "cascade"),
+    ("timer_rules: 1 to 256 for 1 to 64", roms_events.timer_rules, "prescaler"),
+    ("dma_units: one unit more", roms_events.dma_units),
+    ("dma_modes: one line more", roms_events.dma_modes),
+    ("irq_masks: IE left on", roms_events.irq_masks),
+    ("ipc_sync_irq: no request sent", roms_events.ipc_sync_irq),
+    ("ipc_queue_9to7: a word left out", roms_events.ipc_queue_9to7),
+    ("gx_fifo_level: 100 commands for 200", roms_events.gx_fifo_level))})
 
 
 def cartridge(name, arm9, arm7):
