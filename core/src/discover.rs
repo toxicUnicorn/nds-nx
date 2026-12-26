@@ -1814,7 +1814,7 @@ mod tests {
         const THUMB: bool = true;
         // the words from AT; the instructions already found, (offset, size); then, in that state, is this offset a function's?
         type Row<'a> = (&'a [u32], &'a [(u32, u8)], bool, u32, bool);
-        let rows: [Row; 16] = [
+        let rows: [Row; 17] = [
             (&[0, 0x4770_2001, 0], &[(4, 2), (6, 2)], ARM, 8, true),     // Thumb: movs r0, #1; bx lr
             (&[0, 0x3001_4770, 0], &[(4, 2), (6, 2)], ARM, 8, false),    // bx lr; adds r0, #1
             (&[0, 0x46C0_4770, 0], &[(4, 2)], ARM, 8, true),             // bx lr, and a nop nobody reached
@@ -1825,6 +1825,7 @@ mod tests {
             (&[0, BX_LR, 0], &[(4, 4)], THUMB, 8, true),                 // Thumb after ARM's bx lr
             (&[0, NOP, 0], &[(4, 4)], THUMB, 8, false),                  // and after ARM code that runs on
             (&[0, BX_LR, 0], &[], THUMB, 8, false),                      // not found: it is not known to be ARM
+            (&[0, 0x4770_3001, 0], &[(4, 2), (6, 2)], THUMB, 8, true),   // Thumb after Thumb: adds r0, #1; bx lr
             (&[0, 0xE12F_FF13, 0], &[(4, 4)], ARM, 8, true),             // bx r3, found: it ends
             (&[0, 0xE12F_FF13, 0], &[], ARM, 8, false),                  // not found: only a return tells
             (&[0, BX_LR, 0], &[], ARM, 8, true),

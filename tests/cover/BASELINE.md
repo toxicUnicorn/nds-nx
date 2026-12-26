@@ -70,10 +70,48 @@ checks where there were 12.
 | Python: `ndskit`, `ndskit/recomp` | 62.6% | 36.2% (1846 of 5099) | 58.8% | 31.6% |
 | Python: `tools` | 23.9% | 41.2% (953 of 2315) | 21.5% | 36.7% |
 
-The lines of Rust hold the tests that stand in the same files. Python's `ndskit` went down, and no check was lost:
+(Those lines of Rust still held five files that only a test build has, `testing.rs` and others: a mistake of `cover.py`, mended
+since. The tests at the end of an ordinary file were never counted.) Python's `ndskit` went down, and no check was lost:
 `tests/instructions.py` used to call ndskit's own recompiler for the programs it writes beside its C++, and threw that C++
 away. The programs come from `ndskit/recomp/selftest.py` directly now, and that old recompiler (`__main__.py`, `emit.py`, most of
 `discover.py`), which builds nothing here, is run by no check.
+
+## After the review of the epic
+
+Measured on 26 December 2026 on `294e1f1`, 23 groups of checks, seeds 1-4: the code of the programs, without its tests. The branches of Rust and
+the functions are new here, so there is nothing to compare them with. A function is known by the line it begins on: one for
+several types is counted once, and so are two that begin on the same line.
+
+| Part | Lines | Branches | Functions |
+|---|---:|---:|---:|
+| Rust: `core/src` | 95.4% (3334 of 3495) | 87.9% (1698 of 1932) | 95.6% (500 of 523) |
+| Rust: `crates/nds-build/src` | 64.7% (1321 of 2041) | 53.7% (349 of 650) | 62.8% (218 of 347) |
+| Rust: `crates/nds-nx/src/main.rs` | 0% (0 of 115) | 0% (0 of 38) | 0% (0 of 15) |
+| C++: `ndskit/runtime` | 69.6% (3044 of 4374) | 52.2% (3510 of 6728) | 76.2% (346 of 454) |
+| C++: `platform/headless` | 72.4% (89 of 123) | 58.8% (107 of 182) | 72.2% (13 of 18) |
+| C++: `platform/switch`, the headers with no GPU in them | 100% (79 of 79) | 93.2% (69 of 74) | 100% (11 of 11) |
+| Python: `ndskit`, `ndskit/recomp` | 36.2% (1846 of 5099) | 31.6% (779 of 2462) | 42.3% (161 of 381) |
+| Python: `tools` | 41.2% (953 of 2315) | 36.7% (327 of 892) | 44.8% (64 of 143) |
+
+The lines that ran and what was compared are two things. What the checks do not compare is held to `tests/known.json`, by its number:
+
+| Check | Not compared | Left out | Why |
+|---|---:|---:|---|
+| ROM tests | 37 | 6 | cartridges that touch hardware in every call; differences from the DS |
+| instructions | 0 | 19 | unpredictable, or left to the implementation, in ARM's manual |
+| code changed in memory | 0 | 2 | a plain `b` between overlays |
+| the functions found | 0 | 2 | data that reads as a whole function |
+| the Switch's renderer | 0 | 4 | the depth test "equal" near the edge of its room |
+| 2D colours and 3D jobs | 0 | 3 | melonDS's rounding (without melonDS, as on GitHub: 65 not compared, 1 left out) |
+| fuzzing, seeds 1-4; 5-32 | 4; 51 | 0 | functions with no call to compare |
+| the programs that measure speed | 2 | 1 | hardware in every call; `NDS_PERF` misses entries (KAN-374) |
+| Rust: the core | 0 | 1 | a property that is false on purpose |
+
+A case that goes and another that comes are not told apart: the number is held, not the names.
+
+The expected values of `tests/instructions_table.py` were first written from memory. Each was then compared with ARM's manual
+by `tests/arm_arm.py`: none of them was wrong, several named the wrong section, and two cases left out for the ARM7 as
+unpredictable are defined and run now. 36 rest on GBATEK's word, as the manual says unpredictable: a DS alone can settle them.
 
 ## Do the checks notice a fault?
 
@@ -85,10 +123,10 @@ given to the checks that run what it writes. "The same" is a mutant that changes
 |---|---:|---:|---:|---:|---:|---:|---:|
 | `core/src/ir.rs` | 115 | 105 | 0 | 4 | 3 | 3 | 96% |
 | `core/src/rom.rs` | 81 | 74 | 0 | 3 | 2 | 2 | 96% |
-| `core/src/memory.rs` | 22 | 20 | 0 | 2 | 0 | 0 | 91% |
+| `core/src/memory.rs` | 24 | 21 | 0 | 3 | 0 | 0 | 88% |
 | `core/src/recompile.rs` | 83 | 77 | 0 | 0 | 5 | 1 | 100% |
-| `core/src/discover.rs` | 250 | 241 | 2 | 0 | 0 | 7 | 99% |
-| `nds-build`: `build.rs` | 90 | 88 | 0 | 1 | 0 | 1 | 99% |
+| `core/src/discover.rs` | 330 | 319 | 2 | 1 | 1 | 7 | 99% |
+| `nds-build`: `build.rs` | 95 | 91 | 0 | 1 | 0 | 3 | 99% |
 | `nds-build`: `nro.rs` | 101 | 98 | 0 | 0 | 1 | 2 | 100% |
 | `nds-build`: `toolchain.rs` | 19 | 19 | 0 | 0 | 0 | 0 | 100% |
 
@@ -101,6 +139,10 @@ noticed; 3 in the checks themselves, each noticed; a changed comment, not notice
 overflows a cascaded timer counts, the limit of a blended colour, the rounding of a darkened one) were noticed by nothing at
 first: they have cases of their own since. One fault put alike into the runtime and into `armemu`, its model, is noticed by the
 table of `tests/instructions_table.py` alone, whose expectations are written by hand.
+
+`memory.rs`, `discover.rs` and `build.rs` were tried again after the review, on their mended code and on more of their functions
+(`boundary`, `look_after_bl`, `forget`; `state`, `finished`, `written`). 29 mutants of `discover.rs` lived at first, 27 of them in the
+functions added: these have tables of cases of their own since. (The last of them was put in by hand to see its test fail.)
 
 The rest of these files, and the files not named, have not been tried. Nothing of this says anything of the GPU's code or
 of the Switch.
