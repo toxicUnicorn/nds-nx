@@ -897,16 +897,21 @@ void load_tell() {
                   clk_cpu.rate() / 1000000, clk_gpu.rate() / 1000000, clk_mem.rate() / 1000000);
     load_text = t;
     static int second, slow;
+    static TenSeconds ten;
     slow += fps_exact < 58;
+    ten.add(n, fps_exact, game, wait);
     if (++second % 10 == 0) {
         char fresh[32] = "";
+        char whole[96];
+        ten.tell(whole, sizeof whole);
         if (new_shown >= 0) std::snprintf(fresh, sizeof fresh, "%d new pictures, ", new_shown);
         nds_note("speed: %.1f FPS, %sthe longest frame %.1f ms (%d of the last 10 s below 58); a frame: game %.1f ms "
                  "(2D waited for %.1f; captures: the GPU waited for %.1f, its 3D converted %.1f, composed %.1f), drawing %.1f, "
-                 "GPU waited for %.1f; 3D %dx; CPU/GPU/memory %u/%u/%u MHz",
+                 "GPU waited for %.1f; 3D %dx; CPU/GPU/memory %u/%u/%u MHz; %s, the 3D's scale %s%s",
                  fps_exact, fresh, (double)armTicksToNs(worst_shown) / 1e6, slow, game, two, ms(read_wait), ms(read_conv),
                  (double)g_capture_ns / 1e6 / n, draw, wait, t_win->scale,
-                 clk_cpu.rate() / 1000000, clk_gpu.rate() / 1000000, clk_mem.rate() / 1000000);
+                 clk_cpu.rate() / 1000000, clk_gpu.rate() / 1000000, clk_mem.rate() / 1000000,
+                 docked() ? "docked" : "handheld", g_set.auto_res ? "lowered when slow" : "fixed", whole);
         std::string perf = nds_perf_report();
         if (!perf.empty()) nds_note("%s", perf.c_str());
         slow = 0;

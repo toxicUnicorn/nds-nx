@@ -1,6 +1,9 @@
 """What tools/switch_logs.py reads in a log from the Switch, and what it imports: python tests/switch_logs.py"""
+import contextlib
+import io
 import os
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
 import switch_logs                                      # noqa: E402
@@ -59,6 +62,78 @@ def main():
     check("no session line: the seconds' mean, no 1% low", (e["fps_average"], e["fps_1_percent_low"]), (55.2, None))
     check("a damaged number is not read", switch_logs.parse("[ 1:0 -] speed: 1.2.3 FPS, x", "X")["fps"], None)
     check("the entry itself unchanged", entry["build"], "v0.5.0")
+
+    # a series of runs: 4 scenes, 3 each, in the folder as the card has it
+    def session(fps, scale=6, windows=9, how="; docked, the 3D's scale fixed", clocks="1020/768/1600", end="NORMAL_EXIT", whole="; in 10 s: %.2f FPS, game 9.00 ms, GPU %.2f ms"):
+        out = ["[ 0:000 -] build: 0123456789ab; commit abc; cartridge A2DE rev 0, sha256 00; x"]
+        for w in range(windows):
+            v = fps if 2 <= w < windows - 1 else 5.0        # (the way into the scene and out of it)
+            out += ["[ %d:0 -] speed: %.1f FPS, the longest frame 17.0 ms (0 of the last 10 s below 58); a frame: game 9.0 ms, drawing 0.6, "
+                    "GPU waited for 9.9; 3D %dx; CPU/GPU/memory %s MHz%s%s" % (w, 60.0, scale, clocks, how, whole and whole % (v, scale)),
+                    "[ %d:0 -] perf, 600 frames: emulation 7.00 ms a frame: ARM9 %.2f, ARM7 0.37, 3D 0.65, sound 0.13" % (w, v / 10)]
+        return "\n".join(out + ["[ 9:0 -] exit: " + end]) + "\n"
+
+    def series(sessions, first=None, beside=False):
+        with tempfile.TemporaryDirectory() as d:
+            os.mkdir(os.path.join(d, "logs"))
+            names = ["logs/%04d.txt" % (k + 9995) for k in range(len(sessions) - 2)] + ["log.txt.prev", "log.txt"]
+            for n, s in zip(names[-len(sessions):], sessions):
+                with open(os.path.join(d, n), "w") as f:
+                    f.write(s)
+            if beside:
+                with open(os.path.join(d, "log-0001.txt"), "w") as f:
+                    f.write(session(1, 1))
+            with contextlib.redirect_stdout(io.StringIO()) as said:
+                wrong, of = switch_logs.runs(d, ["map 1x", "map 6x", "level 1x", "level 6x"], 3, 60, first)
+            return wrong, {s: [g["fps"] for g in v] for s, v in of.items()}, said.getvalue()
+
+    plan = [(50 + k, 6 if k // 3 % 2 else 1) for k in range(12)]
+    ok = [session(f, s) for f, s in plan]
+    wrong, of, said = series(ok)
+    check("12 runs as planned, past the number 9999", (wrong, of), ([], {"map 1x": [50, 51, 52], "map 6x": [53, 54, 55], "level 1x": [56, 57, 58], "level 6x": [59, 60, 61]}))
+    check("the mean and the spread", "map 6x       FPS      54.0 (53.0 to 55.0, 3 runs)" in said and "GPU w.   6.0 (6.0 to 6.0, 3 runs)" in said, True)
+    check("short ones before them left out, older ones too", series([session(1), session(2, windows=6)] + ok)[:2], ([], of))
+    lost = [session(1, 1), session(50, 1, windows=6)] + ok[1:]       # (the first new run too short, an old one long enough)
+    check("a short one among them, an older run in its place: told", len(series(lost)[0]), 1)
+    check("... with the series' first log said: a run too few", any("the last ones are missing" in w for w in series(lost, "9996")[0]), True)
+    check("a short one among them, the first log said: left out", series([session(1)] + ok[:5] + [session(3, windows=0)] + ok[5:], "9996")[:2], ([], of))
+    check("one run too many since the first: told", len(series([session(1, 1)] + ok, "9995")[0]) >= 1, True)
+    check("logs beside logs/: told", any("order is not known" in w for w in series(ok, beside=True)[0]), True)
+    says = "[ 0:000 -] logs: the log before the last session's could not be kept, and is lost\n"
+    check("a log lost within the series: told", len(series(ok[:4] + [says + ok[4]] + ok[5:])[0]), 1)
+    check("... and in a short session of it, the first log said", len(series(ok[:4] + [says + session(1, windows=0)] + ok[4:], "9995")[0]), 1)
+    for k in (0, 1, 2):                                 # (session k says it: what was lost was played before session k - 1)
+        said = ok[:k] + [says + ok[k]] + ok[k + 1:]
+        check("said in the series' run %d" % (k + 1), [len(series(said, f)[0]) for f in ("9995", None)], [int(k == 2)] * 2)
+    check("one lost before it: no matter", series([says + session(1)] + ok)[0], [])
+    with tempfile.TemporaryDirectory() as d:
+        os.mkdir(os.path.join(d, "game"))
+        for k, text in enumerate(ok[:10]):
+            with open(os.path.join(d, "game", "log-%04d.txt" % (k + 1)), "w") as f:
+                f.write(text)
+        for n, text in zip(("log.txt.prev", "log.txt"), ok[10:]):
+            with open(os.path.join(d, "game", n), "w") as f:
+                f.write(text)
+        was = os.getcwd()
+        os.chdir(d)
+        with contextlib.redirect_stdout(io.StringIO()):
+            got = [switch_logs.runs(p, ["map 1x", "map 6x", "level 1x", "level 6x"], 3, 60)[0] for p in ("./game", "game/", os.path.join(d, "game"))]
+        os.chdir(was)
+    check("the logs beside alone, however the folder is written", got, [[], [], []])
+    for first, told in (("log-0001", True), ("9996", True), ("log.txt.prev", False), ("log.txt", False)):
+        said = series(ok, first, beside=True)[0]
+        check("... with --first %s" % first, any("order is not known" in w for w in said), told)
+    check("one run too few", len(series(ok[:11])[0]), 1)
+    for what, other in (("another scale", session(51, 6)), ("lowered when slow", session(51, 1, how="; docked, the 3D's scale lowered when slow")),
+                        ("in the hand", session(51, 1, how="; handheld, the 3D's scale fixed")), ("not said how", session(51, 1, how="")),
+                        ("the last second alone", session(51, 1, whole="")), ("a pause in it", session(51, 1, whole="; in 14 s: %.2f FPS, game 9.00 ms, GPU %.2f ms")),
+                        ("a crash", session(51, 1, end="GUEST_FATAL")), ("no load shown", "\n".join(x for x in session(51, 1).splitlines() if "perf" not in x)),
+                        ("the load shown for a part of it", "\n".join(x for x in session(51, 1).splitlines() if "perf" not in x or x.startswith("[ 3:")))):
+        check(what + ": told, once", len(series(ok[:1] + [other] + ok[2:])[0]), 1)
+    check("a boost: told, and that the runs differ", len(series(ok[:1] + [session(51, 1, clocks="1785/768/1600")] + ok[2:])[0]), 2)
+    for clocks in ("1020/921/1600", "1020/0/0"):
+        check("all at %s: told of each" % clocks, len(series([session(f, s, clocks=clocks) for f, s in plan])[0]), 12)
+    check("another build: told", len(series(ok[:1] + [ok[1].replace("0123456789ab", "ffffffffffff")] + ok[2:])[0]), 1)
 
     print("cases: %d run, %d failed" % (len(ran), len(bad)))
     print("\n".join(bad) if bad else "switch_logs: all as expected")

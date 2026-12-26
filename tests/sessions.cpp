@@ -27,9 +27,10 @@ int main(int argc, char** argv) {
     }
     if (argc < 4) return 2;
     const std::string dir = argv[1], how = argv[3];
-    session_begin(dir, std::strtoull(argv[2], nullptr, 16));
+    const bool kept = session_begin(dir, std::strtoull(argv[2], nullptr, 16));
     if (!std::freopen((dir + "/log.txt").c_str(), "w", stderr)) return 2;
     nds_note("session id: %016llx", std::strtoull(argv[2], nullptr, 16));
+    if (!kept) nds_note("logs: lost");
     if (how == "left") { nds_note("recording: none (left from the start screen)"); return 0; }
     if (how == "failed") { nds_note("recording: none (the game did not start)"); return 0; }
     auto put = [&](const char* name, const char* text) {

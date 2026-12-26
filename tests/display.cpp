@@ -188,7 +188,26 @@ static void says(const FrameTimes& t, const char* want, const char* what) {
     if (const std::string got = line(t); got != want) { ++bad; std::printf("FAILED: %s:\n    %s\nnot %s\n", what, got.c_str(), want); }
 }
 
+// Ten seconds as one: nine at 40 frames, the last at 60 (which alone would say 60 FPS).
+static void ten_seconds() {
+    TenSeconds t;
+    auto told = [&](const char* want, const char* what) {
+        char out[96] = "x";
+        t.tell(out, sizeof out);
+        ++ran;
+        if (std::string(out) != want) { ++bad; std::printf("FAILED: %s: %s, not %s\n", what, out, want); }
+    };
+    told("", "no second yet");
+    for (int i = 0; i < 9; ++i) t.add(40, 40.0, 9.0, 1.0);
+    t.add(60, 60.0, 3.0, 0.0);
+    told("; in 10 s: 42.00 FPS, game 8.14 ms, GPU 0.86 ms", "ten seconds, every frame counted");
+    t.add(30, 30.0, 20.0, 5.0);
+    t.add(0, 0.0, 1.0, 1.0);
+    told("; in 1 s: 30.00 FPS, game 20.00 ms, GPU 5.00 ms", "begun anew, a second of no frames left out");
+}
+
 static void intervals() {
+    ten_seconds();
     std::vector<uint64_t> even(100, 16700000), jump = even, uneven;
     jump[40] = 50000000;
     for (int i = 0; i < 50; ++i) { uneven.push_back(8300000); uneven.push_back(25100000); }

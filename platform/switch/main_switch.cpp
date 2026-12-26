@@ -9,7 +9,8 @@
 // cartridge's game code as 3ds-nx names its by title ID, beside the games:
 //   sdmc:/switch/nds-nx/<code>/save.sav       the cartridge's save (save2.sav ... save9.sav: the other slots)
 //   sdmc:/switch/nds-nx/<code>/settings.ini   the menu's settings (+ and - together)
-//   sdmc:/switch/nds-nx/<code>/log.txt        the run's notes (log.txt.prev: the run before)
+//   sdmc:/switch/nds-nx/<code>/log.txt        the run's notes (log.txt.prev: the run before;
+//                                             logs/: the 50 before that)
 //   sdmc:/switch/nds-nx/<code>/input.txt      what was pressed, and session.sav the save as the run began: the run
 //                                             played again on the PC (tools/repro.py); .prev: the run before
 // What an earlier version kept in sdmc:/nds-nx/saves/<code>/ is copied over at the first start (and left there).
@@ -164,11 +165,12 @@ int main(int argc, char** argv) {
     cfg.dump = false;                              // no memory dumps on the console
     std::string log = cfg.out + "/log.txt";
     const uint64_t session = randomGet64();
-    session_begin(cfg.out, session);               // the session before's log, input and save set aside, all at once
+    const bool kept = session_begin(cfg.out, session);   // the session before's log, input and save set aside, all at once
     std::freopen(log.c_str(), "w", stderr);        // ndskit's notes, for reports
     static char logbuf[4096];                       // (its own: a write still goes out when memory has run out)
     std::setvbuf(stderr, logbuf, _IOLBF, sizeof logbuf);   // each line written at once: a crash keeps what came before it
     nds_note("session id: %016llx", (unsigned long long)session);
+    if (!kept) nds_note("logs: the log before the last session's could not be kept, and is lost");
     if (!moved_note.empty()) nds_note("saves: could not copy %s here; it is still there", moved_note.c_str());
 
     menu_read_banner(cfg.rom);

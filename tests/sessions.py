@@ -69,6 +69,10 @@ def recorded(tmp):
     check("E", pair(), ("e", True, b"save E", False, False))
     check("D beside it: no save of another session", pair(".prev"), ("d", True, None, False, False))
     log, inp = read(d, "log.txt"), read(d, "input.txt")
+    # the logs before those two: each kept, in the order played
+    kept = lambda: sorted(os.listdir(os.path.join(d, "logs")))
+    ids = lambda: [read(d, "logs/" + n).split("session id: ")[1].split()[0].lstrip("0") for n in kept()]
+    check("the logs before the last two", (kept(), ids()), (["0001.txt", "0002.txt", "0003.txt"], ["a", "b", "c"]))
     check("E's log with D's input", bool(repro.files(log, read(d, "input.txt.prev"), b"save E")[0]), True)
     check("E's log with another save", bool(repro.files(log, inp, b"save X")[0]), True)
     check("E's log without its save", bool(repro.files(log, inp, None)[0]), True)
@@ -78,6 +82,24 @@ def recorded(tmp):
     check("G, an old session.sav left there: not known", pair(), ("10", True, b"save F", False, True))
     session("11", "played", "", "save F")
     check("H, a new game, an old session.sav left there: removed", pair(), ("11", True, None, False, False))
+    with open(os.path.join(d, "logs", "notes.txt"), "w") as f:         # (somebody's own file there)
+        f.write("mine")
+    for n in range(0x20, 0x20 + 60):
+        session("%x" % n, "left")
+    names = kept()
+    check("60 sessions more: the last 50 logs", (len(names), names[0], names[-2], names[-1]), (51, "0017.txt", "0066.txt", "notes.txt"))
+    os.remove(os.path.join(d, "logs", "notes.txt"))
+    check("... in the order played", ids(), ["%x" % n for n in range(0x20 + 8, 0x20 + 58)])
+    shutil.rmtree(os.path.join(d, "logs"))
+    with open(os.path.join(d, "logs"), "w") as f:                       # (no folder to be had: as without one)
+        f.write("a file")
+    for n in ("70", "71", "72", "73"):
+        session(n, "left")
+    check("no such folder to be had: the last two still", (pair()[0], pair(".prev")[0]), ("73", "72"))
+    beside = sorted(n for n in os.listdir(d) if n.startswith("log-"))
+    check("... and the ones before beside them", [read(d, n).split("session id: ")[1].split()[0].lstrip("0") for n in beside], ["%x" % (0x20 + 58), "%x" % (0x20 + 59), "70", "71"])
+    check("nothing lost, nothing said", "lost" in "".join(read(d, n) for n in [*beside, "log.txt", "log.txt.prev"]), False)
+    session("11", "played")
     log = read(d, "log.txt") + "[ 9:000 -] input: input.txt cannot be written: this session's input is not kept whole\n"
     check("an input not kept whole", [len(x) for x in repro.files(log, read(d, "input.txt"), None)], [0, 1])
     old = repro.files("[ 0:000 -] build: x\n", "nds-input 1\n5 3FE 7F 0 0 0\n", b"s")

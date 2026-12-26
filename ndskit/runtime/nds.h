@@ -251,7 +251,8 @@ void input_vblank(uint64_t vblank);     // sets the buttons and the stylus held 
 // starts leaves none behind of another; its number is in the log ("session id: ...") and in input.txt's second line,
 // a comment. input_record, given the save the session starts with ("": none), says in the log what was recorded
 // ("recording: ..."): session.sav's length and CRC only when it is that save, "not known" otherwise.
-void session_begin(const std::string& dir, uint64_t id);
+// The log that was .prev goes to DIR/logs, where the last 50 stay; false: it could not be kept, and is gone.
+bool session_begin(const std::string& dir, uint64_t id);
 void input_host(uint16_t keys, uint16_t ext, bool pen, int x, int y);
 void input_record(const std::string& dir, const std::string& save);
 void input_record_flush();

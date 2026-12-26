@@ -15,6 +15,11 @@
 #include <cstring>
 #include <sstream>
 #include <vector>
+#include <dirent.h>
+#include <sys/stat.h>
+#ifdef _WIN32
+#include <direct.h>
+#endif
 
 void spi_set_pen(bool down, int x, int y);
 
@@ -92,13 +97,49 @@ void input_vblank(uint64_t vbl) {
 // ---- a session's input, kept and played again ------------------------------------------------
 static uint64_t g_session;
 
-void session_begin(const std::string& dir, uint64_t id) {
+// The logs of the sessions before the last two: DIR/logs/0001.txt and on, by the order they were played, the last
+// kLogs of them (a series of measurements is copied from the card once, at its end). With no such folder to be had:
+// DIR/log-0001.txt and on. False: `from` is still where it was.
+static const size_t kLogs = 50;
+static bool keep_log_in(const std::string& folder, const char* before, const std::string& from) {
+    std::vector<unsigned> have;
+    DIR* d = opendir(folder.c_str());
+    if (!d) return false;
+    const size_t skip = std::strlen(before);
+    while (const dirent* e = readdir(d)) {
+        unsigned n;
+        int end = 0;
+        if (std::strncmp(e->d_name, before, skip)) continue;
+        const char* s = e->d_name + skip;
+        if (*s >= '0' && *s <= '9' && std::sscanf(s, "%u.txt%n", &n, &end) == 1 && end && !s[end] && n < 1000000) have.push_back(n);
+    }
+    closedir(d);
+    std::sort(have.begin(), have.end());
+    auto at = [&](unsigned n) { char s[24]; std::snprintf(s, sizeof s, "%04u.txt", n); return folder + "/" + before + s; };
+    if (std::rename(from.c_str(), at(have.empty() ? 1 : have.back() + 1).c_str())) return false;
+    for (size_t k = 0; k + kLogs < have.size() + 1; ++k) std::remove(at(have[k]).c_str());
+    return true;
+}
+
+bool session_begin(const std::string& dir, uint64_t id) {
     g_session = id;
+    const std::string old = dir + "/log.txt.prev", logs = dir + "/logs";
+    bool kept = true;
+    struct stat there;
+    if (stat(old.c_str(), &there) == 0) {
+#ifdef _WIN32
+        _mkdir(logs.c_str());
+#else
+        mkdir(logs.c_str(), 0777);
+#endif
+        kept = keep_log_in(logs, "", old) || keep_log_in(dir, "log-", old);
+    }
     for (const char* n : {"log.txt", "input.txt", "session.sav"}) {
         const std::string f = dir + "/" + n;
         std::remove((f + ".prev").c_str());         // (gone also when the session before has no such file)
         std::rename(f.c_str(), (f + ".prev").c_str());
     }
+    return kept;
 }
 
 // A file's length and CRC; false when it cannot be read whole.

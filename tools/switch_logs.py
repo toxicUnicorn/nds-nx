@@ -3,6 +3,11 @@
     python tools/switch_logs.py summary DIR              a line a game of DIR's logs (DIR/<CODE>/log.txt, as on the
                                                          card's nds-nx/saves; log.txt.prev, the session before, too)
     python tools/switch_logs.py compare OLD NEW          the same games of two sets, was -> is (a baseline and now)
+    python tools/switch_logs.py runs DIR --plan "map 1x, map 6x, level 1x, level 6x" [--each 3] [--last 60] [--first NNNN]
+                                                         one game's folder, the same scenes measured several times, a
+                                                         session each, in the plan's order (each of the plan's EACH
+                                                         times before the next): a line a run, then each scene's mean
+                                                         and spread; what was not as the plan says is told, exit 1
     python tools/switch_logs.py import DIR [--write]     what the logs say into compat/games.json: the build, frame
                                                          rates, resolution and overclock of each game there; --write
                                                          changes the file (its status is the player's to set)
@@ -15,6 +20,12 @@ The numbers: the session line ("session: ... FPS on average, 1% low ...", builds
 "speed:" lines' frame rates (their mean, their lowest second: shown, not imported as the 1% low); from the "perf," lines, a frame's time of the ARM9,
 the 3D, the captures, the 2D's waits and the interpreter (the mean of the windows, and the interpreter's highest
 frame), the GPU's wait from the "speed:" lines; the 3D's scale and the clocks as last logged.
+
+runs reads the session's log, the one before and logs/0001.txt... (the sessions before those, kept by the game), and of
+each only the last LAST seconds but the very last 10 (the way into the scene and out of it are not the scene's).
+Shorter sessions are left out. --first says which log the series begins with (0007, log.txt.prev): there must then be
+as many runs as the plan has. Without it the last ones are taken, and a short session among them is told, for it may be
+one of the plan's, with an older run in its place.
 """
 import argparse
 import datetime
@@ -36,12 +47,19 @@ def mean(v):
     return sum(v) / len(v) if v else None
 
 
-def parse(text, code=None):
-    """One log's numbers (a dict; None where the log has nothing to say)."""
+def parse(text, code=None, last=None):
+    """One log's numbers (a dict; None where the log has nothing to say). last: of so many of its 10 s windows only,
+    the very last one not counted."""
     lines = text.splitlines()
     g = {"code": code, "rev": None, "low_seconds": False, "build": None, "end": "INCOMPLETE_LOG", "fps": None, "low": None, "late": None, "longest": None,
-         "scale": None, "clocks": None, "gpu": None, "interp_max": None, "seconds": 0}
-    fps, gpu, perf, imax = [], [], {k: [] for k, _, _ in PERF}, []
+         "scale": None, "clocks": None, "gpu": None, "interp_max": None, "seconds": 0,
+         "scales": [], "all_clocks": [], "how": [], "game": None, "measured": 0, "whole": 0}
+    fps, gpu, perf, imax, game = [], [], {k: [] for k, _, _ in PERF}, [], []
+    if last:
+        at = [i for i, ln in enumerate(lines) if "] speed: " in ln]
+        g["seconds"] = 10 * len(at)
+        at = at[-last - 1:]
+        lines = [ln for i, ln in enumerate(lines) if len(at) > last and at[0] <= i < at[-1] or not re.search(r"\] (speed: |perf, |session: )", ln)]
     for ln in lines:
         body = ln.split("] ", 1)[1] if ln.startswith("[") and "] " in ln else ln
         if body.startswith("build: "):
@@ -66,6 +84,19 @@ def parse(text, code=None):
             if m:
                 gpu.append(float(m.group(1)))
                 g["scale"], g["clocks"] = int(m.group(2)), m.group(3)
+                g["scales"].append(g["scale"])
+                g["all_clocks"].append(g["clocks"])
+            m = re.search(r"; in (\d+) s: (\d+\.\d+) FPS, game (\d+\.\d+) ms, GPU (\d+\.\d+) ms$", body)
+            whole = last and m and 9 <= int(m.group(1)) <= 12
+            if whole:                                   # (all of its 10 s; the line's others are of the last one)
+                g["whole"] += 1
+                fps[-1:], gpu[-1:] = [float(m.group(2))], [float(m.group(4))]
+                game.append(float(m.group(3)))
+            m = re.search(r"MHz; (\w+), the 3D's scale ([^;]+)", body)
+            g["how"].append("%s, %s" % m.groups() if m else None)
+            m = re.search(r"a frame: game (\d+(?:\.\d+)?)", body)
+            if m and not whole:
+                game.append(float(m.group(1)))
         elif body.startswith("perf, "):
             for k, _, rx in PERF:
                 m = re.search(rx, body)
@@ -76,8 +107,10 @@ def parse(text, code=None):
                 imax.append(float(m.group(1)))
     if g["fps"] is None and fps:                        # (no session line: the seconds' frame rates, the lowest one)
         g["fps"], g["low"], g["low_seconds"] = round(mean(fps), 1), min(fps), True
-    g["seconds"] = 10 * len(fps)
-    g["gpu"] = mean(gpu)
+    if not last:
+        g["seconds"] = 10 * len(fps)
+    g["gpu"], g["game"] = mean(gpu), mean(game)
+    g["measured"] = len(perf["arm9"])                   # (its windows with a perf line)
     for k, _, _ in PERF:
         g[k] = mean(perf[k])
     g["interp_max"] = max(imax) if imax else None
@@ -120,6 +153,91 @@ def summary(top):
               + " ".join("%7s" % num(g[k], f) for k, _, f in COLUMNS))
     print("(ms a frame, but FPS; a session with no speed lines has none)")
     return rows
+
+
+RUNS = [("fps", "FPS", "%.1f"), ("low", "slowest", "%.1f"), ("game", "game", "%.2f")] + COLUMNS[2:]
+
+
+def series(top):
+    """The game's logs in the order played: logs/NNNN.txt, the session before the last, the last."""
+    d = os.path.join(top, "logs")
+    names = sorted((n for n in (os.listdir(d) if os.path.isdir(d) else []) if re.fullmatch(r"\d+\.txt", n)), key=lambda n: int(n[:-4]))
+    beside = sorted((n for n in os.listdir(top) if re.fullmatch(r"log-\d+\.txt", n)), key=lambda n: int(n[4:-4]))
+    out = [os.path.join(d, n) for n in names] + [os.path.join(top, n) for n in (*beside, "log.txt.prev", "log.txt")]
+    return [p for p in out if os.path.isfile(p)]
+
+
+STOCK = "1020/768/1600"                                 # the console's own clocks in the dock (CPU/GPU/memory, MHz)
+
+
+def runs(top, plan, each, last, first=None):
+    """The plan's scenes, each measured `each` times: (what was not as it should be, {scene: its runs})."""
+    wrong, good, short, lost = [], [], [], []
+    files = series(top)
+    kept = {"beside" if os.path.basename(p).startswith("log-") else "in logs/" for p in files if not os.path.basename(p).startswith("log.txt")}
+    if len(kept) > 1 and first not in ("log.txt", "log.txt.prev"):      # (those two are after all the others)
+        wrong.append("logs in logs/ and beside it (log-NNNN.txt): their order is not known, nor whose run is whose")
+    if first:
+        at = [i for i, p in enumerate(files) if first in (os.path.basename(p), os.path.basename(p)[:-4])]
+        if len(at) != 1:
+            sys.exit("--first %s: no such log in %s" % (first, top))
+        files = files[at[0]:]
+    for i, p in enumerate(files):
+        with open(p, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+        g = parse(text, last=last // 10)
+        g["file"] = os.path.relpath(p, top).replace(os.sep, "/")
+        if re.search(r"\] logs: .* is lost", text):
+            lost.append((i - 2, g["file"]))                 # (the one lost was played just before the file before it)
+        if g["fps"] is None:
+            print("%-14s left out: %d s with speeds, %d needed" % (g["file"], g["seconds"], last + 10))
+            short.append((len(good), g["file"]))
+        else:
+            g["at"] = i
+            good.append(g)
+    want = [s for s in plan for _ in range(each)]
+    if len(good) < len(want):
+        wrong.append("%d runs long enough, the plan has %d: the last ones are missing" % (len(good), len(want)))
+    elif len(good) > len(want) and first:
+        wrong.append("%d runs long enough since %s, the plan has %d: whose is whose is not known" % (len(good), first, len(want)))
+    elif len(good) > len(want):
+        print("the last %d of %d runs are taken" % (len(want), len(good)))
+    skipped = max(0, len(good) - len(want))
+    among = [f for n, f in short if skipped < n]
+    if among and not first:
+        wrong.append("too short, after the first run taken: %s. If it is one of the plan's, an older run is in its place: measure again, or say --first" % ", ".join(among))
+    begun = 0 if first else good[skipped]["at"] if good else 0
+    if any(n >= begun for n, _ in lost):
+        wrong.append("a log was lost, as %s says: a run of the series may be missing" % ", ".join(f for n, f in lost if n >= begun))
+    if not first:
+        good = good[skipped:]
+    print("%-14s %-12s " % ("", "scene") + " ".join("%7s" % t for _, t, _ in RUNS))
+    of = {s: [] for s in plan}
+    for s, g in zip(want, good):
+        of[s].append(g)
+        print("%-14s %-12s " % (g["file"], s) + " ".join("%7s" % num(g[k], f) for k, _, f in RUNS))
+        scale = re.search(r"(\d)x", s)
+        for bad, why in ((scale and set(g["scales"]) != {int(scale.group(1))}, "3D at %s, not %s" % (", ".join("%dx" % x for x in sorted(set(g["scales"]))), scale and scale.group(0))),
+                         (set(g["how"]) != {"docked, fixed"}, "not docked with a fixed scale all along: %s" % "; ".join(sorted({x or "not said (an older build)" for x in g["how"]}))),
+                         (len(set(g["all_clocks"])) != 1 or g["all_clocks"][0] != STOCK, "clocks %s, not the stock %s all along" % (", ".join(sorted(set(g["all_clocks"]))), STOCK)),
+                         (g["whole"] != last // 10, "%d of %d lines say what their whole 10 s were (an older build, or a pause)" % (g["whole"], last // 10)),
+                         (g["measured"] != last // 10, '%d of %d "perf" lines: "Show clocks and load" was off' % (g["measured"], last // 10)),
+                         (g["end"] != "NORMAL_EXIT", "ended %s" % g["end"])):
+            if bad:
+                wrong.append("%s (%s): %s" % (g["file"], s, why))
+    for what, k in (("builds", "build"), ("clocks", "clocks")):
+        if len({g[k] for g in good}) > 1:
+            wrong.append("different %s: %s" % (what, ", ".join(sorted({str(g[k]) for g in good}))))
+    print()
+    for s in plan:
+        for k, t, f in RUNS:
+            v = [g[k] for g in of[s] if g[k] is not None]
+            if v:
+                print("%-12s %-8s %s (%s to %s, %d runs)" % (s, t, num(mean(v), f), num(min(v), f), num(max(v), f), len(v)))
+    print("(ms a frame, but FPS and its slowest 10 s; of each run the last %d s but the very last 10)" % last)
+    for w in wrong:
+        print("NOT AS PLANNED: " + w)
+    return wrong, of
 
 
 def compare(old, new):
@@ -215,9 +333,20 @@ def main(argv=None):
     i.add_argument("dir")
     i.add_argument("--write", action="store_true")
     i.add_argument("--date", default=datetime.date.today().isoformat())
+    r = sub.add_parser("runs")
+    r.add_argument("dir")
+    r.add_argument("--plan", required=True)
+    r.add_argument("--each", type=int, default=3)
+    r.add_argument("--last", type=int, default=60)
+    r.add_argument("--first")
     a = ap.parse_args(argv)
     if a.what == "summary":
         summary(a.dir)
+    elif a.what == "runs":
+        plan = [s.strip() for s in a.plan.split(",") if s.strip()]
+        if not plan or len(set(plan)) != len(plan) or a.each < 1 or a.last < 10 or a.last % 10:
+            ap.error("a plan of different scenes, at least one run each, and tens of seconds")
+        return 1 if runs(a.dir, plan, a.each, a.last, a.first)[0] else 0
     elif a.what == "compare":
         compare(a.old, a.new)
     else:

@@ -66,6 +66,25 @@ struct FrameTimes {
     }
 };
 
+// Ten of the load's seconds as one, for the log: every frame of them counted (a line's other numbers are of its last
+// second alone). add() a second: its frames, their rate, and a frame's times on average in it.
+struct TenSeconds {
+    double frames = 0, secs = 0, game = 0, wait = 0;
+    void add(int n, double fps, double game_ms, double wait_ms) {
+        if (n <= 0 || fps <= 0) return;
+        frames += n;
+        secs += n / fps;
+        game += game_ms * n;
+        wait += wait_ms * n;
+    }
+    // the end of the "speed:" line; begins anew
+    void tell(char* out, size_t size) {
+        if (frames > 0) std::snprintf(out, size, "; in %.0f s: %.2f FPS, game %.2f ms, GPU %.2f ms", secs, frames / secs, game / frames, wait / frames);
+        else if (size) *out = 0;
+        *this = {};
+    }
+};
+
 // From one frame to the next, in whatever the clock counts. After a pause (the menu) the next frame has none before it.
 struct FrameClock {
     uint64_t at = 0;                                  // the frame before; 0: none
