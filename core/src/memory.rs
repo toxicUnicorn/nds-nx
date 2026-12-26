@@ -42,8 +42,13 @@ impl Loaded {
         Arc::new(Loaded { seg, words: OnceLock::new(), pushes: OnceLock::new() })
     }
 
-    pub fn end(&self) -> u32 {
-        self.seg.base.wrapping_add(self.seg.data.len() as u32)
+    /// The address after its last byte: 1 << 32 where it goes up to the end of all addresses.
+    pub fn end(&self) -> u64 {
+        self.seg.base as u64 + self.seg.data.len() as u64
+    }
+
+    pub fn holds(&self, a: u32) -> bool {
+        self.seg.base <= a && (a as u64) < self.end()
     }
 
     fn all_words(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
@@ -68,6 +73,8 @@ impl Loaded {
 pub struct Memory {
     /// By address; where one begins inside another, it hides the rest of that one.
     pub segs: Vec<Arc<Loaded>>,
+    /// Where what is seen of each segment ends: at its end, or where the next one begins.
+    tops: Vec<u64>,
     /// Where each segment's marks begin in a `Marks`.
     places: Vec<usize>,
     size: usize,
@@ -85,12 +92,14 @@ impl Memory {
             places.push(size);
             size += s.seg.data.len();
         }
-        Memory { segs, places, size, arch, missed: AtomicBool::new(false) }
+        let next = segs.iter().skip(1).map(|s| s.seg.base as u64).chain([u64::MAX]);
+        let tops = segs.iter().zip(next).map(|(s, next)| s.end().min(next)).collect();
+        Memory { segs, tops, places, size, arch, missed: AtomicBool::new(false) }
     }
 
     fn index(&self, a: u32) -> Option<usize> {
         let i = self.segs.partition_point(|s| s.seg.base <= a).checked_sub(1)?;
-        (a < self.segs[i].end()).then_some(i)
+        ((a as u64) < self.tops[i]).then_some(i)
     }
 
     fn find(&self, a: u32) -> Option<usize> {
@@ -114,7 +123,7 @@ impl Memory {
     }
 
     pub fn inside(&self, a: u32, n: u32) -> bool {
-        self.seg(a).is_some_and(|s| a.wrapping_add(n) <= s.end())
+        self.find(a).is_some_and(|i| a as u64 + n as u64 <= self.tops[i])
     }
 
     /// `to` lies in an overlay and `from` outside it: what `from` reaches there may be another overlay's,
@@ -124,9 +133,13 @@ impl Memory {
     }
 
     fn bytes<const N: usize>(&self, a: u32) -> Option<[u8; N]> {
-        let s = &self.seg(a)?.seg;
+        let i = self.find(a)?;
+        if a as u64 + N as u64 > self.tops[i] {
+            return None; // (a part of it is the next one's, or no one's)
+        }
+        let s = &self.segs[i].seg;
         let o = (a - s.base) as usize;
-        s.data.get(o..o + N)?.try_into().ok()
+        s.data[o..o + N].try_into().ok()
     }
 
     pub fn u32(&self, a: u32) -> Option<u32> {
@@ -150,9 +163,9 @@ impl Memory {
     /// The bytes of [lo, hi), a range that may run from one segment into the next.
     pub fn slice(&self, mut lo: u32, hi: u32, out: &mut Vec<u8>) {
         while lo < hi {
-            let Some(s) = self.seg(lo) else { return };
-            let n = hi.min(s.end());
-            out.extend_from_slice(&s.seg.data[(lo - s.seg.base) as usize..(n - s.seg.base) as usize]);
+            let Some(i) = self.find(lo) else { return };
+            let (s, n) = (&self.segs[i].seg, (hi as u64).min(self.tops[i]) as u32); // (no more than hi)
+            out.extend_from_slice(&s.data[(lo - s.base) as usize..(n - s.base) as usize]);
             lo = n;
         }
     }
@@ -240,12 +253,12 @@ mod tests {
 
     /// The segments that rows [base, length, first byte] say: each byte another than the one before it. None when they
     /// are not for these properties: two of one base (which of them hides the other is the order's affair), or one
-    /// that ends at 4 GB or past it (see the KNOWN differences).
+    /// that ends past 4 GB.
     fn segments(rows: &[Vec<u64>]) -> Option<Vec<Plain>> {
         let mut out: Vec<Plain> = vec![];
         for r in rows {
             let &[base, len, first] = &r[..] else { return None };
-            if len > 0x1000 || base + len >= 1 << 32 || out.iter().any(|s| s.0 == base) {
+            if len > 0x1000 || base + len > 1 << 32 || out.iter().any(|s| s.0 == base) {
                 return None;
             }
             out.push((base, (0..len).map(|k| (first + k * 7) as u8).collect()));
@@ -266,12 +279,11 @@ mod tests {
     /// n bytes from a, all of them within the segment that holds the first.
     fn read(segs: &[Plain], a: u64, n: u64) -> Option<Vec<u8>> {
         let s = holder(segs, a)?;
+        // (another that begins within them, be it empty, hides the rest)
+        if (a..a + n).any(|b| holder(segs, b).is_none_or(|t| t.0 != s.0)) {
+            return None;
+        }
         s.1.get((a - s.0) as usize..(a - s.0 + n) as usize).map(<[u8]>::to_vec)
-    }
-
-    /// A segment begins after `lo` and before `hi`, inside another, of which it hides the rest (see the KNOWN differences).
-    fn hidden(segs: &[Plain], lo: u64, hi: u64) -> bool {
-        segs.iter().any(|t| lo < t.0 && t.0 < hi && segs.iter().any(|s| s.0 < t.0 && t.0 < s.0 + s.1.len() as u64))
     }
 
     fn some_segments(rng: &mut Rng) -> Input {
@@ -303,8 +315,8 @@ mod tests {
             let (mem, mut asked) = (memory(&segs), 0);
             for r in &i[split..] {
                 let &[a, n] = &r[..] else { return Ok(Tried::Dropped) };
-                if a + n.max(4) > 0xFFFF_FFFF {
-                    continue;
+                if a + n > 0xFFFF_FFFF {
+                    continue; // (slice's end is an address: what lies past it has a test of its own)
                 }
                 let at = a as u32;
                 let differs = |what: &str, got: String, want: String| Err(format!("{what} at 0x{a:X}, {n}: {got}, not {want}"));
@@ -316,23 +328,23 @@ mod tests {
                         return differs(&format!("the segment of 0x{b:X}"), format!("{got:X?}"), format!("{want:X?}"));
                     }
                 }
-                let want = holder(&segs, a).is_some_and(|s| a + n <= s.0 + s.1.len() as u64);
+                let want = read(&segs, a, n).is_some();
                 if mem.inside(at, n as u32) != want {
                     return differs("inside", format!("{}", !want), format!("{want}"));
                 }
                 let (got, want) = (mem.u16(at), read(&segs, a, 2).map(|b| u16::from_le_bytes([b[0], b[1]])));
-                if !hidden(&segs, a, a + 2) && got != want {
+                if got != want {
                     return differs("u16", format!("{got:X?}"), format!("{want:X?}"));
                 }
                 let (got, want) = (mem.u32(at), read(&segs, a, 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])));
-                if !hidden(&segs, a, a + 4) && got != want {
+                if got != want {
                     return differs("u32", format!("{got:X?}"), format!("{want:X?}"));
                 }
                 // slice: byte after byte while there is one
                 let want: Vec<u8> = (a..a + n).map_while(|b| read(&segs, b, 1)).flatten().collect();
                 let mut got = vec![];
                 mem.slice(at, (a + n) as u32, &mut got);
-                if !hidden(&segs, a, a + n) && got != want {
+                if got != want {
                     return differs("slice", format!("{got:X?}"), format!("{want:X?}"));
                 }
             }
@@ -391,52 +403,39 @@ mod tests {
         assert_eq!((m.u16(0x100), m.u16(0x104)), (Some(0x0101), Some(0x0101)));
     }
 
-    // ---- KNOWN differences: each says what should be, is ignored (counted as skipped), and is asked for by the
-    // test after them, which fails on the day one of them is gone ----
-
-    /// "Where one begins inside another, it hides the rest of that one" (Memory::segs), but only for the address a
-    /// read begins at: a read that runs into the hiding segment gets the hidden bytes.
-    fn a_read_into_a_segment_that_hides() -> Result<(), String> {
+    /// "Where one begins inside another, it hides the rest of that one" (Memory::segs), for every byte of a read.
+    #[test]
+    fn a_read_that_runs_into_a_segment_lying_over_another_gets_nothing_hidden() {
         let m = Memory::new(&[seg(0x100, &[1; 8], None), seg(0x104, &[2; 4], Some(1))], Arch::V4T);
         let mut b = Vec::new();
         m.slice(0x102, 0x106, &mut b);
-        if b == [1, 1, 2, 2] && m.u32(0x102) != Some(0x0101_0101) { Ok(()) } else { Err(format!("{b:?}, {:X?}", m.u32(0x102))) }
+        assert_eq!(b, [1, 1, 2, 2]);
+        assert_eq!((m.u32(0x102), m.u16(0x103), m.u16(0x102)), (None, None, Some(0x0101)));
+        assert!(m.inside(0x100, 4) && !m.inside(0x100, 5));
+        // past the end of the one that hides, the other is hidden still
+        let m = Memory::new(&[seg(0x100, &[1; 16], None), seg(0x104, &[2; 4], Some(1))], Arch::V4T);
+        assert_eq!((m.u16(0x106), m.u16(0x108)), (Some(0x0202), None));
     }
 
-    /// A range that goes past 4 GB is inside nothing: a + n goes round to a small address, which is below any end.
-    fn a_range_past_the_end_of_all() -> Result<(), String> {
+    #[test]
+    fn a_range_past_the_end_of_all_is_inside_nothing() {
         let m = Memory::new(&[seg(0x0200_0000, &[0; 16], None)], Arch::V4T);
-        if m.inside(0x0200_0004, 0xFFFF_FFFC) { Err("inside(0x2000004, 0xFFFFFFFC) of 16 bytes".into()) } else { Ok(()) }
-    }
-
-    /// A segment that ends at 4 GB: its end is written as 0, and nothing is found in it.
-    fn a_segment_that_ends_at_4_gb() -> Result<(), String> {
-        let m = Memory::new(&[seg(0xFFFF_FFF0, &[7; 16], None)], Arch::V4T);
-        if m.u16(0xFFFF_FFF0) == Some(0x0707) { Ok(()) } else { Err(format!("{:X?}", m.u16(0xFFFF_FFF0))) }
+        assert!(m.inside(0x0200_0004, 12));
+        assert!(!m.inside(0x0200_0004, 0xFFFF_FFFC) && !m.inside(0x0200_0004, u32::MAX));
     }
 
     #[test]
-    #[ignore = "KNOWN: a read that runs into a segment lying over another one gets the hidden bytes"]
-    fn known_a_read_into_a_segment_that_hides() {
-        a_read_into_a_segment_that_hides().unwrap();
-    }
-
-    #[test]
-    #[ignore = "KNOWN: inside() goes round at 4 GB, and says yes"]
-    fn known_a_range_past_the_end_of_all() {
-        a_range_past_the_end_of_all().unwrap();
-    }
-
-    #[test]
-    #[ignore = "KNOWN: a segment that ends at 4 GB is not found"]
-    fn known_a_segment_that_ends_at_4_gb() {
-        a_segment_that_ends_at_4_gb().unwrap();
-    }
-
-    #[test]
-    fn the_known_differences_are_still_there() {
-        for right in [a_read_into_a_segment_that_hides, a_range_past_the_end_of_all, a_segment_that_ends_at_4_gb] {
-            assert!(right().is_err(), "a KNOWN difference is gone: its test is to be run again, without #[ignore]");
-        }
+    fn a_segment_may_end_at_4_gb() {
+        let l = seg(0xFFFF_FFF0, &[7; 16], None);
+        assert!(l.end() == 1 << 32 && l.holds(0xFFFF_FFFF) && l.holds(0xFFFF_FFF0) && !l.holds(0xFFFF_FFEF) && !l.holds(0));
+        let m = Memory::new(&[l], Arch::V4T);
+        assert_eq!((m.u16(0xFFFF_FFF0), m.u32(0xFFFF_FFFC), m.u32(0xFFFF_FFFD), m.u16(0xFFFF_FFFF)), (Some(0x0707), Some(0x0707_0707), None, None));
+        assert!(m.inside(0xFFFF_FFF0, 16) && !m.inside(0xFFFF_FFF0, 17) && m.seg(0).is_none());
+        let mut b = vec![];
+        m.slice(0xFFFF_FFEC, 0xFFFF_FFFF, &mut b);
+        assert!(b.is_empty(), "nothing is there at its beginning");
+        m.slice(0xFFFF_FFFC, 0xFFFF_FFFF, &mut b);
+        assert_eq!(b, [7; 3]);
+        assert!(m.insn(0xFFFF_FFFE, true).is_some(), "the last halfword of all");
     }
 }

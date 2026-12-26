@@ -6,7 +6,7 @@
 //! What a step should compile is worked out here from the sources, not taken from build(); and after each step the
 //! .nro must be, byte for byte, the one a build of the same things from nothing makes.
 use super::*;
-use crate::testing::{elf, rom, scratch, sha, still_wrong, tree};
+use crate::testing::{elf, rom, scratch, sha, tree};
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -354,73 +354,69 @@ fn two_builds_of_one_game_do_not_meet() {
     std::fs::remove_dir_all(&d.top).unwrap();
 }
 
-// ---- KNOWN differences: what the cache does not notice ------------------------------------------------------------
+// ---- what the times of the files do not say ----------------------------------------------------------------------
 
-/// A header changed with the very time its objects have (a copy that keeps times, a file system of coarse ones):
-/// needed() asks for a time that is later. The object of the header as it was is linked.
-fn a_change_at_the_objects_own_time() -> std::result::Result<(), String> {
+/// A header changed that has the very time its objects have, or an older one (a copy that keeps times, an update
+/// unpacked, a disk of coarse times).
+#[test]
+fn a_change_is_seen_whatever_its_time() {
     let d = Desk::new("path-time");
     d.build(&d.ask).result.unwrap();
     d.settle();
     let h = d.top.join("root/ndskit/runtime/render3d.h");
-    std::fs::write(&h, std::fs::read_to_string(&h).unwrap() + "// changed\n").unwrap();
-    let t = mtime(&d.build_dir().join("nx/gx.o")).unwrap();
-    std::fs::File::options().write(true).open(&h).unwrap().set_modified(t).unwrap();
-    let b = d.build(&d.ask);
-    b.result.unwrap();
-    assert!(b.compiled.contains(&"build_info.cpp".into()), "the sources' sum does see it");
-    let r = d.as_anew();
+    let of_it: Vec<String> = d.sources().into_iter().filter(|n| {
+        let o = d.build_dir().join("nx").join(n.replace(".cpp", ".o.d"));
+        n == "build_info.cpp" || std::fs::read_to_string(o).is_ok_and(|t| t.contains("/render3d.h"))
+    }).collect();
+    assert!(of_it.contains(&"gx.cpp".into()) && of_it.len() < d.sources().len());
+    for older in [0, 1000] {
+        std::fs::write(&h, std::fs::read_to_string(&h).unwrap() + "// changed\n").unwrap();
+        let t = mtime(&d.build_dir().join("nx/gx.o")).unwrap() - Duration::from_secs(older);
+        std::fs::File::options().write(true).open(&h).unwrap().set_modified(t).unwrap();
+        d.step(&format!("a header changed {older} s before its objects' time"), &of_it, 1);
+    }
+    // and the other way: a new time alone is no change
+    age(&d.top.join("root"), 0);
+    d.step("every source touched", &[], 0);
     std::fs::remove_dir_all(&d.top).unwrap();
-    r
 }
 
-/// An object whose bytes were spoilt, its .o.cmd there and its time new: nothing looks into it, and it is linked.
-fn an_object_that_was_spoilt() -> std::result::Result<(), String> {
+/// An object, or the program linked, whose bytes were spoilt: its .cmd is there and its time is new.
+#[test]
+fn what_was_spoilt_is_made_again() {
     let d = Desk::new("path-spoilt");
     d.build(&d.ask).result.unwrap();
     d.settle();
-    std::fs::write(d.build_dir().join("nx/gx.o"), "spoilt").unwrap();
-    d.build(&d.ask).result.unwrap();
-    let r = d.as_anew();
+    for (f, bytes) in [("nx/gx.o", "spoilt"), ("nx/gx.o", "")] {
+        std::fs::write(d.build_dir().join(f), bytes).unwrap();
+        d.step(&format!("{f} spoilt"), &just(&["gx.cpp"]), 0);
+    }
+    std::fs::write(d.build_dir().join("game.elf"), "spoilt").unwrap();
+    d.step("the program spoilt", &[], 1);
     std::fs::remove_dir_all(&d.top).unwrap();
-    r
 }
 
-/// A file of the C++ taken away while .done says it is all there: the build goes on without it. (The real linker
-/// does not find what modules.cpp names and refuses, in every later build too: .done stays.)
-fn a_module_that_is_gone() -> std::result::Result<(), String> {
+/// A file of the C++ taken away, changed or put there since .done was written: it is all made again, and what was
+/// as it should be is not compiled again.
+#[test]
+fn the_cpp_is_what_the_recompiler_wrote() {
     let d = Desk::new("path-gone");
     d.build(&d.ask).result.unwrap();
     d.settle();
-    std::fs::remove_file(d.recomp().join("p_arm9_table.cpp")).unwrap();
-    let b = d.build(&d.ask);
-    let list = std::fs::read_to_string(d.build_dir().join("game.elf.rsp")).unwrap();
-    let r = if b.result.is_err() || list.contains("/p_arm9_table.o") { Ok(()) } else { Err("linked without p_arm9_table.o".into()) };
+    let one = d.recomp().join("p_arm9_table.cpp");
+    for what in ["gone", "changed", "one more"] {
+        match what {
+            "gone" => std::fs::remove_file(&one).unwrap(),
+            "changed" => std::fs::write(&one, "int spoilt;\n").unwrap(),
+            _ => std::fs::write(d.recomp().join("p_arm9_999.cpp"), "int spoilt;\n").unwrap(),
+        }
+        let b = d.step(what, &[], 0);
+        assert!(said(&b, "== recompiling"), "{what}");
+    }
+    // a file of someone else's is no part of the game, and stays
+    let extra = d.recomp().join("extra.cpp");
+    std::fs::write(&extra, "int extra;\n").unwrap();
+    let b = d.step("a file of another name", &[], 0);
+    assert!(said(&b, "already recompiled") && extra.exists());
     std::fs::remove_dir_all(&d.top).unwrap();
-    r
-}
-
-#[test]
-#[ignore = "KNOWN: a change at the object's own time is not noticed (needed() asks for a later one)"]
-fn known_a_change_at_the_objects_own_time() {
-    a_change_at_the_objects_own_time().unwrap();
-}
-
-#[test]
-#[ignore = "KNOWN: a spoilt object is linked as it is (its bytes are not looked at)"]
-fn known_an_object_that_was_spoilt() {
-    an_object_that_was_spoilt().unwrap();
-}
-
-#[test]
-#[ignore = "KNOWN: a C++ file that is gone is not made again (.done alone is asked)"]
-fn known_a_module_that_is_gone() {
-    a_module_that_is_gone().unwrap();
-}
-
-#[test]
-fn what_the_cache_does_not_notice_is_still_so() {
-    still_wrong(a_change_at_the_objects_own_time);
-    still_wrong(an_object_that_was_spoilt);
-    still_wrong(a_module_that_is_gone);
 }

@@ -8,8 +8,9 @@ Linux or WSL, with what tests/check.py needs, and gcov (GCC's own), Python's ven
 checks and their seeds are tests/check.py's; nothing in them knows that it is measured. DIR (~/.cache/nds-nx/cover)
 gets report.json, report.md and the data; the instrumented programs are built apart from the ordinary ones.
 
-  Rust     rustc's own instrumentation: lines. Branches need a nightly compiler: "not measured". Unit tests' own
-           code (from #[cfg(test)] on) is left out.
+  Rust     rustc's own instrumentation: lines, functions and branches (a condition's two ways; the option for them is not
+           yet stable: RUSTC_BOOTSTRAP, for the programs measured here alone). Unit tests' own code is left out: what
+           follows #[cfg(test)] in a file, and the files that only a test build has (prop.rs, testing.rs ...).
   C++      gcov: lines and branches (not those of exceptions) of ndskit/runtime, platform and tests, as built into the
            checks' programs. The code made from cartridges is built the same way, but is not in the report; the
            runtime's inline functions that it calls are.
@@ -46,7 +47,7 @@ def sh(*cmd, **more):
 
 
 def cargo_env(d):
-    e = dict(os.environ, RUSTFLAGS="-Cinstrument-coverage", CARGO_TARGET_DIR=os.path.join(CACHE, "cover-target"),
+    e = dict(os.environ, RUSTFLAGS="-Cinstrument-coverage -Zcoverage-options=branch", RUSTC_BOOTSTRAP="1", CARGO_TARGET_DIR=os.path.join(CACHE, "cover-target"),
              LLVM_PROFILE_FILE=os.path.join(d, "rust", "%m-%p.profraw"))
     e["PATH"] = os.path.expanduser("~/.cargo/bin") + os.pathsep + e["PATH"]
     return e
@@ -103,7 +104,7 @@ def measure(d, full, together):
             said = sh("cargo", "test", "-q", "-p", p, *(["--no-default-features"] if p != "nds-core" else []), "--no-run", "--message-format=json", cwd=ROOT, env=quiet)
             found += [m["executable"] for m in map(json.loads, filter(None, said.split("\n"))) if m.get("executable") and m.get("profile", {}).get("test")]
         two = os.path.join(d, "work", "two-rs")
-        subprocess.run(["rustc", "-Cinstrument-coverage", os.path.join(HERE, "two.rs"), "-o", two], env=quiet, check=True)
+        subprocess.run(["rustc", "-Cinstrument-coverage", "-Zcoverage-options=branch", os.path.join(HERE, "two.rs"), "-o", two], env=quiet, check=True)
         return sorted(set(found)) + [two]
     rust = programs()
     core = os.path.join(d, "work", "bin")
@@ -148,20 +149,50 @@ def rust_lines(d, info):
     first, *rest = info["rust"]
     text = sh(llvm("llvm-cov"), "export", "-format=lcov", "-instr-profile", merged, first, *(x for r in rest for x in ("-object", r)))
     files, name = {}, None
+    ways, functions, at = collections.defaultdict(dict), collections.defaultdict(dict), {}
     for line in text.split("\n"):
         if line.startswith("SF:"):
-            name = os.path.relpath(os.path.join(ROOT, line[3:]), ROOT)
+            name, at = os.path.relpath(os.path.join(ROOT, line[3:]), ROOT), {}
             files.setdefault(name, {})
+        elif line.startswith("FN:"):                    # (a function for several types is several: its line is what they share)
+            n, f = line[3:].split(",", 1)
+            at[f] = int(n)
+            functions[name].setdefault(int(n), False)
+        elif line.startswith("FNDA:"):
+            c, f = line[5:].split(",", 1)
+            functions[name][at[f]] |= int(c) > 0
+        elif line.startswith("BRDA:"):
+            n, block, k, c = line[5:].split(",")
+            ways[name][int(n), int(block), int(k)] = ways[name].get((int(n), int(block), int(k)), False) or c not in ("-", "0")
         elif line.startswith("DA:"):
             n, c = line[3:].split(",")[:2]
             files[name][int(n)] = files[name].get(int(n), 0) + int(c)
     out = {}
     for name, lines in files.items():
-        if name.startswith(("..", "/")):
+        if name.startswith(("..", "/")) or name in tests_alone():
             continue
         with open(os.path.join(ROOT, name), encoding="utf-8") as f:
             tests = next((k for k, x in enumerate(f, 1) if x.strip() == "#[cfg(test)]"), 1 << 30)
-        out[name] = ({n: c > 0 for n, c in lines.items() if n < tests}, None)
+        by = collections.defaultdict(list)
+        for (n, _, _), taken in sorted(ways[name].items()):
+            if n < tests:
+                by[n].append(taken)
+        out[name] = ({n: c > 0 for n, c in lines.items() if n < tests}, dict(by))
+        FUNCTIONS[name] = [ran for n, ran in functions[name].items() if n < tests]
+    return out
+
+
+FUNCTIONS = {}                                          # {file: [whether each of its functions ran]}
+
+
+def tests_alone():
+    """The Rust files that only a build of the tests has: `#[cfg(test)] mod x;`."""
+    out = set()
+    for name in ours()["rust"]:
+        with open(os.path.join(ROOT, name), encoding="utf-8") as f:
+            text = f.read()
+        for path, mod in re.findall(r'#\[cfg\((?:all\()?test\b[^\n]*\]\s*(?:#\[path = "([^"]+)"\]\s*)?(?:pub(?:\([^)]*\))? )?mod (\w+);', text):
+            out.add(os.path.normpath(os.path.join(os.path.dirname(name), path or mod + ".rs")).replace(os.sep, "/"))
     return out
 
 
@@ -169,7 +200,7 @@ def gcov(job):
     """gcov's account of some files of data: {file: {line: {how many branches: [taken]}}} and of what it could not read."""
     folder, names = job
     p = subprocess.run(["gcov", "--json-format", "--stdout", "-b", *names], cwd=folder, capture_output=True, text=True)
-    out, bad = {}, [x for x in p.stderr.split("\n") if x.strip()]
+    out, fns, bad = {}, {}, [x for x in p.stderr.split("\n") if x.strip()]
     if p.returncode:
         bad.append("exit code %d for %s" % (p.returncode, ", ".join(names)))
     for text in p.stdout.split("\n"):
@@ -181,13 +212,16 @@ def gcov(job):
             if name.startswith(".."):
                 continue
             lines = out.setdefault(name, {})
+            for g in f["functions"]:
+                key = name, g["start_line"]
+                fns[key] = fns.get(key, False) or g["execution_count"] > 0
             for ln in f["lines"]:
                 ways = [b["count"] > 0 for b in ln["branches"] if not b["throw"]]
                 ran, by = lines.setdefault(ln["line_number"], [False, {}])
                 lines[ln["line_number"]][0] = ran or ln["count"] > 0
                 old = by.get(len(ways), [False] * len(ways))
                 by[len(ways)] = [x or y for x, y in zip(old, ways)]
-    return out, bad
+    return out, fns, bad
 
 
 def cpp_lines(d):
@@ -199,10 +233,12 @@ def cpp_lines(d):
             if n.endswith(".gcda"):
                 folders[b].append(n)
     jobs = [(b, ns[k:k + 20]) for b, ns in sorted(folders.items()) for k in range(0, len(ns), 20)]
-    total = {}
+    total, functions = {}, {}
     with concurrent.futures.ProcessPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as ex:
-        for out, said in ex.map(gcov, jobs):
+        for out, fns, said in ex.map(gcov, jobs):
             bad += said
+            for key, ran in fns.items():
+                functions[key] = functions.get(key, False) or ran
             for name, lines in out.items():
                 mine = total.setdefault(name, {})
                 for n, (ran, by) in lines.items():
@@ -212,6 +248,8 @@ def cpp_lines(d):
                         x[1][size] = [p or q for p, q in zip(x[1].get(size, [False] * size), ways)]
     # an object built and never part of a run program: no data, and that has to be said
     idle = sorted(p for p in noted if not os.path.exists(p + ".gcda"))
+    for (name, _), ran in functions.items():
+        FUNCTIONS.setdefault(name, []).append(ran)
     # (one line built in several ways, NDS_CHECKED or not: the way with the most branches stands for it)
     return {name: ({n: ran for n, (ran, _) in lines.items()},
                    {n: by[max(by)] for n, (_, by) in lines.items() if max(by)}) for name, lines in total.items()}, bad, idle
@@ -232,6 +270,7 @@ def python_lines(d):
         for taken, key in ((True, "executed_branches"), (False, "missing_branches")):
             for a, b in x[key]:
                 ways[a].append((b, taken))
+        FUNCTIONS[os.path.relpath(os.path.join(ROOT, name), ROOT)] = [f["summary"]["covered_lines"] > 0 for k, f in x.get("functions", {}).items() if k]
         out[os.path.relpath(os.path.join(ROOT, name), ROOT)] = (lines, {n: [t for _, t in sorted(w)] for n, w in ways.items()})
     return out
 
@@ -256,7 +295,7 @@ def report(d):
         info = json.load(f)
     with open(os.path.join(d, "checks.json")) as f:
         checks = json.load(f)
-    trouble = ["%s: %s" % (c["name"], c["state"]) for c in checks if c["state"] == "FAIL"]
+    trouble = ["%s: %s" % (c["name"], c["state"]) for c in checks if c["state"] in ("FAIL", "ERROR")]
     if info["exit"] and not trouble:
         trouble.append("tests/check.py: exit code %d" % info["exit"])
     gone = [x for x in info["data"] if not os.path.exists(os.path.join(d, x))]
@@ -268,14 +307,19 @@ def report(d):
     found = {"rust": rust, "c++": cpp, "python": py}
     out = {"complete": not trouble, "trouble": trouble, **{k: info[k] for k in ("commit", "changed", "command", "seeds", "versions")},
            "checks": checks, "files": {}, "not measured": {}, "objects never run": len(idle)}
+    alone = tests_alone()
     for lang, names in ours().items():
         for name in names:
+            if name in alone:                           # (tests, not what is tested)
+                continue
             if name not in found[lang]:
                 out["not measured"][name] = lang
                 continue
             lines, ways = found[lang][name]
             x = {"language": lang, "lines": len(lines), "covered": sum(lines.values()), "missed": spans(n for n, ran in lines.items() if not ran),
                  "ran": spans(n for n, ran in lines.items() if ran)}
+            if name in FUNCTIONS:
+                x.update(functions=len(FUNCTIONS[name]), called=sum(FUNCTIONS[name]))
             if ways is not None:
                 x.update(branches=sum(map(len, ways.values())), taken=sum(map(sum, ways.values())),
                          partly={str(n): "".join("+" if t else "-" for t in w) for n, w in sorted(ways.items()) if not all(w)})
@@ -305,22 +349,25 @@ def page(r):
     out = ["# Coverage", "", "%s · commit %s%s" % ("complete" if r["complete"] else "**INCOMPLETE**", r["commit"][:12], ", with changes" if r["changed"] else ""), "",
            "`%s` · seeds %s · %s" % (r["command"], r["seeds"], ", ".join("%s %s" % x for x in sorted(r["versions"].items()))), ""]
     out += ["- %s" % x for x in r["trouble"][:20]] + ([""] if r["trouble"] else [])
-    out += ["A line that ran is not a line whose result was checked.", "", "| Part | Lines | | Branches | |", "|---|---:|---:|---:|---:|"]
+    out += ["A line that ran is not a line whose result was checked.", "", "| Part | Lines | | Branches | | Functions | |", "|---|---:|---:|---:|---:|---:|---:|"]
 
     def row(title, xs):
         n, c = sum(x["lines"] for x in xs), sum(x["covered"] for x in xs)
         measured = [x for x in xs if "branches" in x]
         b, t = sum(x["branches"] for x in measured), sum(x["taken"] for x in measured)
-        return "| %s | %d of %d | %s | %s | %s |" % (title, c, n, percent(c, n), "%d of %d" % (t, b) if measured else "not measured", percent(t, b))
+        f, g = sum(x.get("functions", 0) for x in xs), sum(x.get("called", 0) for x in xs)
+        return "| %s | %d of %d | %s | %s | %s | %d of %d | %s |" % (title, c, n, percent(c, n), "%d of %d" % (t, b) if measured else "not measured", percent(t, b), g, f, percent(g, f))
     for lang in EXTENSIONS:
         mine = {n: x for n, x in r["files"].items() if x["language"] == lang}
         out.append(row("**%s**" % lang, list(mine.values())))
         for p in sorted({part(n) for n in mine}):
             out.append(row(p, [x for n, x in mine.items() if part(n) == p]))
-    out += ["", "| Check | State | Cases | Failed | Incomplete |", "|---|---|---:|---:|---:|"]
+    out += ["", "| Check | State | Cases | Failed | Incomplete | Skipped |", "|---|---|---:|---:|---:|---:|"]
     for c in r["checks"]:
         n = c["cases"] or {}
-        out.append("| %s | %s | %s | %s | %s |" % (c["name"], c["state"], n.get("run", "?"), n.get("failed", "?"), n.get("incomplete", "?")))
+        out.append("| %s | %s | %s | %s | %s | %s |" % (c["name"], c["state"], *(n.get(k, "?") for k in ("run", "failed", "incomplete", "skipped"))))
+    total = {k: sum((c["cases"] or {}).get(k, 0) for c in r["checks"]) for k in ("run", "failed", "incomplete", "skipped")}
+    out.append("| all | %d checks | %s |" % (len(r["checks"]), " | ".join(str(total[k]) for k in ("run", "failed", "incomplete", "skipped"))))
     out += ["", "| File | Lines | Branches | Lines that did not run |", "|---|---:|---:|---|"]
     for n, x in sorted(r["files"].items()):
         gap = x["missed"]

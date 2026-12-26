@@ -1,7 +1,9 @@
 """What GitHub Actions does around tests/check.py (.github/workflows), so that it can be done anywhere:
 
     python tests/ci.py core                 the versions of the tools, and core/bin/nds-core for Linux
+    python tests/ci.py mark                 beside core/bin/nds-core, its sum and that of the sources it was just built from
     python tests/ci.py summary FILE         check.py's --json as a table (into GitHub's summary of the run)
+    python tests/ci.py speed CODE FILE      benchmark.py's exit code and --json: red, a warning, or nothing to say
     python tests/ci.py version              the release's version: one, wherever it is written
     python tests/ci.py inno DIR             Inno Setup, the version below, into DIR (Windows)
     python tests/ci.py artifact KIND DIR    KIND's files copied into DIR, a new folder, to be uploaded
@@ -32,6 +34,36 @@ ARCHIVE = (b"PK\3\4", b"\x1f\x8b", b"\xfd7zXZ", b"7z\xbc\xaf", b"Rar!", b"BZh", 
 SOMEONE = re.compile(rb"/home/(?!runner\b)[\w.-]+|/Users/(?!runner\b)[\w.-]+|/mnt/[a-z]/|[A-Za-z]:[\\/]+Users[\\/]+(?!runneradmin\b)[\w.-]+", re.I)
 
 
+def core_sources(root=ROOT):
+    """The sum of what the recompiler is built from, whatever the ends of the lines."""
+    h = hashlib.sha256()
+    for p in sorted(glob.glob(os.path.join(root, "core", "src", "**", "*.rs"), recursive=True)) + [os.path.join(root, *x) for x in (("core", "Cargo.toml"), ("Cargo.toml",), ("Cargo.lock",))]:
+        with open(p, "rb") as f:
+            b = f.read().replace(b"\r\n", b"\n")
+        h.update(b"%s %d\n" % (os.path.relpath(p, root).replace(os.sep, "/").encode(), len(b)) + b)
+    return h.hexdigest()
+
+
+def made_of(root):
+    """The recompiler that is there, and the sources that are."""
+    return "%s %s\n" % (digest(os.path.join(root, "core", "bin", "nds-core")), core_sources(root))
+
+
+def mark(root=ROOT):
+    with open(os.path.join(root, "core", "bin", "sources.sha256"), "w", newline="\n") as f:
+        f.write(made_of(root))
+
+
+def old_core(root=ROOT):
+    """Why the checks would try another recompiler than the sources', or None."""
+    try:
+        with open(os.path.join(root, "core", "bin", "sources.sha256")) as f:
+            same = f.read() == made_of(root)
+    except OSError:
+        return "core/bin/nds-core does not say what it was built from: bash core/build.sh"
+    return None if same else "core/bin/nds-core is not the one built from the sources there are now: bash core/build.sh"
+
+
 def core():
     env = dict(os.environ, RUSTUP_TOOLCHAIN=RUST)
     for cmd in (["g++", "--version"], ["cmake", "--version"], ["ninja", "--version"], [sys.executable, "--version"], ["cargo", "--version"], ["rustc", "--version"]):
@@ -40,6 +72,7 @@ def core():
     subprocess.run(["cargo", "build", "--release", "--locked", "-p", "nds-core", "--target-dir", target], cwd=ROOT, env=env, check=True)
     os.makedirs(os.path.join(ROOT, "core", "bin"), exist_ok=True)
     shutil.copy2(os.path.join(target, "release", "nds-core"), os.path.join(ROOT, "core", "bin"))
+    mark()
 
 
 def summary(path):
@@ -49,16 +82,41 @@ def summary(path):
     with open(path, encoding="utf-8") as f:
         rows = json.load(f)
     commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
-    out = ["Commit %s" % commit, "", "| Check | State | Cases | Failed | Incomplete | Seconds | Again |", "|---|---|---:|---:|---:|---:|---|"]
+    out = ["Commit %s" % commit, "", "| Check | State | Cases | Failed | Incomplete | Skipped | Seconds | Again |", "|---|---|---:|---:|---:|---:|---:|---|"]
     for r in rows:
         n = r["cases"] or {}
-        out.append("| %s | %s | %s | %s | %s | %.0f | `python tests/check.py --only %s%s` |"
-                   % (r["what"], r["state"], n.get("run", "?"), n.get("failed", "?"), n.get("incomplete", "?"), r["seconds"], r["name"], " --seeds " + r["seeds"] if r["seeds"] else ""))
+        out.append("| %s | %s | %s | %s | %s | %s | %.0f | `python tests/check.py --only %s%s` |"
+                   % (r["what"], r["state"], n.get("run", "?"), n.get("failed", "?"), n.get("incomplete", "?"), n.get("skipped", "?"), r["seconds"], r["name"], " --seeds " + r["seeds"] if r["seeds"] else ""))
     text = "\n".join(out) + "\n"
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
             f.write(text)
     print(text)
+
+
+def speed(code, path):
+    """What a measurement says to whoever looks at the run: red where there is none (benchmark.py's 3, a crash, no file),
+    a warning to be looked into where the two versions do not do the same (4), a warning where the later is slower."""
+    code = int(code)
+    if not os.path.exists(path):
+        sys.exit("::error title=speed::nothing was measured: exit code %d and no report" % code)
+    with open(path, encoding="utf-8") as f:
+        programs = json.load(f)["programs"]
+    said = [(p["name"], p["comparison"]) for p in programs]
+    for name, c in said:
+        if c["state"] == "behaviour differs":
+            print("::warning title=%s: not the same work::%s. No speed is to be read from it: find out why first" % (name, c["why"]))
+        elif c["state"] == "invalid":
+            print("::error title=%s: no measurement::%s" % (name, c["why"]))
+        elif c["verdict"] == "slower":
+            print("::warning title=%s: slower::%+.1f%%, on a machine shared with others" % (name, c["change"]))
+    states = {c["state"] for _, c in said}
+    want = 3 if "invalid" in states or not said else 4 if "behaviour differs" in states else 0
+    if code != want:
+        sys.exit("::error title=speed::exit code %d, and the report says %d" % (code, want))
+    if want == 3:
+        sys.exit("not a measurement")
+    print("%d programs measured" % len(said) if not want else "measured, and not the same work: see the warnings")
 
 
 def version(root=ROOT):
@@ -135,7 +193,7 @@ def sums(d):
 
 
 def main(args):
-    todo = {"core": (core, 0), "summary": (summary, 1), "version": (version, 0), "inno": (inno, 1), "artifact": (artifact, 2), "sums": (sums, 1)}
+    todo = {"core": (core, 0), "mark": (mark, 0), "summary": (summary, 1), "version": (version, 0), "speed": (speed, 2), "inno": (inno, 1), "artifact": (artifact, 2), "sums": (sums, 1)}
     if not args or args[0] not in todo or len(args) - 1 not in (todo[args[0]][1], todo[args[0]][1] + (args[0] == "artifact")):
         sys.exit(__doc__)
     todo[args[0]][0](*args[1:])

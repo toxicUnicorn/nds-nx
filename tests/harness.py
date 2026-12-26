@@ -42,13 +42,32 @@ def counting():
         return r["state"], r["code"]
     check("cases run", state("print('cases: 1 run, 0 failed')"), ("PASS", 0))
     check("failures, and an exit code of 0", state("print('cases: 2 run, 1 failed')"), ("FAIL", 0))
-    check("none run, where some must", state("print('cases: 0 run, 0 failed')"), ("FAIL", 0))
+    check("none run, where some must", state("print('cases: 0 run, 0 failed')"), ("ERROR", 0))
     check("none run, where there may be none", state("print('cases: 0 run, 0 failed')", "fuzz-kept"), ("EMPTY", 0))
-    check("it does not say", state("print('fine')"), ("FAIL", 0))
-    check("a crash after its count", state("import os; print('cases: 1 run, 0 failed', flush=True); os.abort()")[0], "FAIL")
-    check("a hang, and of what it started", state("import subprocess, sys; subprocess.run([sys.executable, '-c', 'import time; time.sleep(60)'])", limit=0.5), ("FAIL", 124))
-    check("a hang", state("import time; time.sleep(60)", limit=0.5), ("FAIL", 124))
-    check("no such program", checks.one(("x", "x", ["/no/such/program"]), None)["state"], "FAIL")
+    check("it does not say", state("print('fine')"), ("ERROR", 0))
+    check("a crash after its count", state("import os; print('cases: 1 run, 0 failed', flush=True); os.abort()")[0], "ERROR")
+    check("a hang, and of what it started", state("import subprocess, sys; subprocess.run([sys.executable, '-c', 'import time; time.sleep(60)'])", limit=0.5), ("ERROR", 124))
+    check("a hang", state("import time; time.sleep(60)", limit=0.5), ("ERROR", 124))
+    check("no such program", checks.one(("x", "x", ["/no/such/program"]), None)["state"], "ERROR")
+    check("an exit code of 1, and no case that failed", state("import sys; print('cases: 3 run, 0 failed'); sys.exit(1)"), ("ERROR", 1))
+    check("left out, and tests/known.json knows nothing of it", state("print('cases: 9 run, 0 failed, 1 skipped')"), ("FAIL", 0))
+
+    def judged(incomplete, skipped, name="x", seeds=None):
+        known = {"x": [{"incomplete": 4, "skipped": 2, "why": "-"}], "s": [{"incomplete": 0, "skipped": 3, "why": "-"}, {"incomplete": 9, "skipped": 3, "why": "-"}],
+                 "new": {"incomplete, at most a seed on average": 3, "why": "-"}}
+        return checks.judge(name, 0, {"run": 100, "failed": 0, "incomplete": incomplete, "skipped": skipped}, seeds, known)[0]
+    check("as known: something was not compared", judged(4, 2), "PARTIAL")
+    check("150 not compared where 4 are known", judged(150, 2), "FAIL")
+    check("one fewer: the file is to say so", (judged(3, 2), judged(4, 1)), ("FAIL", "FAIL"))
+    check("one more left out", judged(4, 3), "FAIL")
+    check("with a tool and without it", (judged(0, 3, "s"), judged(9, 3, "s"), judged(5, 3, "s")), ("KNOWN", "PARTIAL", "FAIL"))
+    check("new seeds: a limit for each", (judged(96, 0, "new", "33-64"), judged(97, 0, "new", "33-64"), judged(0, 0, "new", "33-64")), ("PARTIAL", "FAIL", "PASS"))
+    check("... and for one, or some", (judged(3, 0, "new", "33"), judged(4, 0, "new", "33"), judged(9, 0, "new", "33,40-41"), judged(10, 0, "new", "33,40-41")),
+          ("PARTIAL", "FAIL", "PARTIAL", "FAIL"))
+    check("nothing left out", judged(0, 0, "another"), "PASS")
+    names = {c[0] for c in checks.checks(True, None, "33-64")}
+    check("tests/known.json names checks there are, each with its why", [k for k, v in checks.expected().items()
+          if k not in names or not all(x["why"] for x in (v if isinstance(v, list) else [v]))], [])
 
 
 def kept(tmp):
@@ -195,6 +214,39 @@ def artifacts(tmp):
     for p, text in files.items():
         put(os.path.join(root, p), text.encode())
     check("one version", stops(ci.version, root), None)
+    for p in ("core/src/a.rs", "core/src/b/c.rs", "core/Cargo.toml", "Cargo.toml"):
+        put(os.path.join(root, p), b"1\n2\n")
+    put(os.path.join(root, "core/bin/nds-core"), b"one")
+    said = [ci.old_core(root) is None]
+    ci.mark(root)
+    said.append(ci.old_core(root) is None)
+    put(os.path.join(root, "core/src/a.rs"), b"1\r\n2\r\n")
+    said.append(ci.old_core(root) is None)
+    put(os.path.join(root, "core/src/b/c.rs"), b"1\n3\n")
+    said.append(ci.old_core(root) is None)
+    ci.mark(root)
+    put(os.path.join(root, "core/bin/nds-core"), b"another")
+    said.append(ci.old_core(root) is None)
+    check("the recompiler: no mark, marked, other ends of lines, sources changed since, another program put there", said, [False, True, True, False, False])
+
+    def speed(code, *states):
+        path = os.path.join(tmp, "speed.json")
+        with open(path, "w") as f:
+            json.dump({"programs": [{"name": "p%d" % k, "comparison": {"state": s, "why": "w", "verdict": v, "change": 9.0}} for k, (s, v) in enumerate(states)]}, f)
+        said, red = io.StringIO(), False
+        with contextlib.redirect_stdout(said):
+            try:
+                ci.speed(str(code), path)
+            except SystemExit:
+                red = True
+        return red, said.getvalue().count("::warning"), said.getvalue().count("::error")
+    fine, slow, other, none = ("comparable", "within the spread"), ("comparable", "slower"), ("behaviour differs", None), ("invalid", None)
+    check("speed: measured", speed(0, fine, fine), (False, 0, 0))
+    check("speed: slower is a warning", speed(0, fine, slow), (False, 1, 0))
+    check("speed: not the same work is a warning of its own", speed(4, fine, other), (False, 1, 0))
+    check("speed: no measurement is red, whatever the others say", speed(3, none, slow, other), (True, 2, 1))
+    check("speed: an exit code the report does not bear out", (speed(1, fine)[0], speed(0, none)[0], speed(0, other)[0], speed(0)[0]), (True,) * 4)
+    check("speed: no report", stops(ci.speed, "3", os.path.join(tmp, "no such file")) is not None, True)
     put(os.path.join(root, "tools", "build.py"), b'VERSION = "1.2.4"')
     check("two versions", (stops(ci.version, root) or "")[:15], "not one version")
     check("the seeds of the nights", [checks.new_seeds(n) for n in (1, 2, 1)], ["33-64", "65-96", "33-64"])

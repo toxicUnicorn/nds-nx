@@ -92,7 +92,9 @@ pub fn ours<E>(read: &mut dyn FnMut(u64, usize) -> Result<Vec<u8>, E>) -> Result
         return Ok(false);
     }
     let nacp = u64::from_le_bytes(a[0x18..0x20].try_into().unwrap());
-    let author = read(size + nacp + 0x200, 0x100)?;
+    // (the file says where, and it may be anyone's: a place past the end of all numbers is nowhere)
+    let Some(at) = nacp.checked_add(size + 0x200).filter(|&at| at <= i64::MAX as u64) else { return Ok(false) };
+    let author = read(at, 0x100)?;
     Ok(author.split(|&b| b == 0).next() == Some(b"nds-nx"))
 }
 
@@ -511,7 +513,7 @@ pub fn ftp(host: &str, port: &str, path: &Path, job: &Job) -> R<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{good_elf, scratch, still_wrong};
+    use crate::testing::{good_elf, scratch};
     use std::collections::BTreeMap;
 
     fn nro(author: &str) -> Vec<u8> {
@@ -556,25 +558,25 @@ mod tests {
         assert_eq!(asked(&b), Ok(false), "a NACP past the end");
     }
 
-    /// A NACP said to be at u64::MAX is nowhere: such a file is not ours. ours() adds without looking: a debug
-    /// build panics, and a release build goes round to a place near the assets' beginning, where this file has the
-    /// name put.
-    fn a_nacp_at_the_end_of_all() -> Result<(), String> {
-        let mut b = nro("someone");
-        let (size, nacp) = assets(&b);
-        b[nacp..nacp + 8].fill(0xFF);
-        b[size + 0x1FF..size + 0x206].copy_from_slice(b"nds-nx\0");
-        match asked(&b)? { false => Ok(()), true => Err("taken for ours".into()) }
-    }
-
+    /// A NACP said to be near u64::MAX is nowhere: such a file is not ours. A sum that goes round (it did: a panic in
+    /// a debug build) ends near the assets' beginning, where this file has the name put.
     #[test]
-    #[ignore = "KNOWN: ours() overflows on a NACP's offset near u64::MAX (a panic in debug, another place read in release)"]
-    fn known_a_nacp_at_the_end_of_all() {
-        a_nacp_at_the_end_of_all().unwrap();
-    }
-
-    #[test]
-    fn a_nacp_at_the_end_of_all_is_still_misread() {
-        still_wrong(a_nacp_at_the_end_of_all);
+    fn a_nacp_at_the_end_of_all_is_nowhere() {
+        let good = nro("someone");
+        let (size, nacp) = assets(&good);
+        for back in [0, 0x100, 0x1C0] {
+            let mut b = good.clone();
+            b[nacp..nacp + 8].copy_from_slice(&(u64::MAX - back).to_le_bytes());
+            let round = size + 0x1FF - back as usize;
+            b[round..round + 7].copy_from_slice(b"nds-nx\0");
+            assert_eq!(asked(&b), Ok(false), "u64::MAX - 0x{back:X}");
+        }
+        // and one whose sum is a number, but no place a file can have: nothing is read there
+        for at in [u64::MAX, i64::MAX as u64 + 1] {
+            let mut b = good.clone();
+            b[nacp..nacp + 8].copy_from_slice(&(at - size as u64 - 0x200).to_le_bytes());
+            let far = ours::<String>(&mut |o, n| if o > 1 << 40 { Err(format!("read at {o:X}")) } else { Ok(b[o as usize..][..n].to_vec()) });
+            assert_eq!(far, Ok(false));
+        }
     }
 }

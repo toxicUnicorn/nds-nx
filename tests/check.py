@@ -18,11 +18,23 @@
   --json FILE    the results in a file: each check's state, its cases, its seconds and its command
 
 Each check says how many cases it ran ("cases: 23 run, 0 failed"; cargo's own count for the Rust tests). A check
-that ran none is EMPTY: not a failure where nothing has to be there (the kept cases of the fuzzing), and not a pass.
+says it in one of these words, the first that holds:
+
+  ERROR     it did not come to its end, or does not say what it ran: no compiler, a crash, out of time, no case
+  FAIL      a case went wrong, or tests/known.json is no longer right (below)
+  EMPTY     nothing to run, where nothing has to be there (the kept cases of the fuzzing)
+  PARTIAL   all that was compared is right, and something could not be compared ("incomplete")
+  KNOWN     all was compared; some cases are left out by name ("skipped"): differences known and not mended, and what
+            the architecture leaves open
+  PASS      everything, and nothing left out
+
+How many may be incomplete or skipped is in tests/known.json, for each check, exactly: one more is a FAIL, and one
+fewer too, until the file says so, or it could come back unseen. Where the seeds are new each time it is a limit.
+Only ERROR and FAIL make the exit code 1.
 Needs what the checks need (Linux or WSL: g++, CMake, Ninja, core/bin/nds-core, cargo for the Rust part; a check
 whose tool is missing fails, it is not left out). Whole games are checked elsewhere (tools/validate.py, with the
 cartridges, which are not in the repository), and the Windows installer on a machine to throw away
-(tests/installer.py, in GitHub's release check). Each check's last lines are shown when it fails; exit 1 if any did."""
+(tests/installer.py, in GitHub's release check). Each check's last lines are shown when it fails."""
 import argparse
 import concurrent.futures
 import json
@@ -35,6 +47,9 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+import ci                                               # noqa: E402
+
 PY = sys.executable
 JOBS = str(max(1, (os.cpu_count() or 2) - 2))
 PUSH = ("rust-core", "rust-build", "instructions")
@@ -56,6 +71,7 @@ def checks(full, out=None, seeds=None):
         ("roms", "ROM tests", [PY, "tests/roms.py", *to("roms", "--out")]),
         ("dma-count", "how many units a DMA copies", [PY, "tests/dma_count.py"]),
         ("instructions", "instructions", [PY, "tests/instructions.py", *to("instructions")]),
+        ("arm-arm", "the instructions' table, against ARM's manual", [PY, "tests/arm_arm.py"]),
         ("code", "code changed in memory", [PY, "tests/code_changes.py"]),
         ("functions", "the functions found, against a known map", [PY, "tests/functions.py", *to("functions", "--out")]),
         ("optimisations", "each optimisation on small programs", [PY, "tests/optimisations.py", *to("optimisations", "--out")]),
@@ -122,18 +138,54 @@ def run(cmd, limit):
         return 124, "%s\nstopped: it took longer than %d s" % (text, limit)
 
 
+STATES = ("ERROR", "FAIL", "EMPTY", "PARTIAL", "KNOWN", "PASS")
+BAD = ("ERROR", "FAIL")
+
+
+def expected():
+    with open(os.path.join(ROOT, "tests", "known.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def unlike(name, n, seeds, known):
+    """What is not as tests/known.json has it for this check, or None."""
+    got = {k: n[k] for k in ("incomplete", "skipped")}
+    if seeds:                                           # (33, 33-64, 33,40-41: tried for the first time)
+        parts = [list(map(int, p.split("-"))) for p in seeds.split(",")]
+        count = sum(p[-1] - p[0] + 1 for p in parts)
+        most = {k: known.get(name, {}).get(k + ", at most a seed on average", 0) * count for k in got}
+        return None if all(got[k] <= most[k] for k in got) else "%s, and at most %s for these seeds" % (got, most)
+    may = known.get(name, [{"incomplete": 0, "skipped": 0}])
+    return None if any(all(got[k] == m[k] for k in got) for m in may) else "%s, and tests/known.json has %s" % (got, " or ".join(map(str, [{k: m[k] for k in got} for m in may])))
+
+
+def judge(name, code, n, seeds=None, known=None):
+    """(the state, why)."""
+    if code in (124, 127) or code < 0:
+        return "ERROR", "it did not come to its end: exit code %d" % code
+    if n is None:
+        return "ERROR", "it does not say how many cases it ran"
+    if n["failed"]:
+        return "FAIL", "" if code else "it counts failures, and its exit code is 0"
+    if code:
+        return "ERROR", "exit code %d, and no case that failed" % code
+    if not n["run"]:
+        return ("EMPTY", "") if name in MAY_BE_EMPTY else ("ERROR", "it ran no case")
+    why = unlike(name, n, seeds, expected() if known is None else known)
+    if why:
+        return "FAIL", "not compared or left out: " + why
+    return "PARTIAL" if n["incomplete"] else "KNOWN" if n["skipped"] else "PASS", ""
+
+
 def one(check, limit):
     name, what, cmd = check
     t = time.monotonic()
     code, text = run(cmd, limit)
     text, n = text.strip(), cases(text, cargo=name.startswith("rust-"))
-    state = "PASS" if code == 0 and not (n and n["failed"]) else "FAIL"
-    if code == 0 and state == "FAIL":
-        text += "\nit counts failures, and its exit code is 0"
-    if state == "PASS" and (n is None or not n["run"]):
-        state = "EMPTY" if n and name in MAY_BE_EMPTY else "FAIL"
-        text += "\nit does not say how many cases it ran" if n is None else "" if state == "EMPTY" else "\nit ran no case"
-    return {"name": name, "what": what, "seeds": cmd[cmd.index("--seeds") + 1] if name.endswith("-new") else None, "state": state, "code": code, "cases": n,
+    seeds = cmd[cmd.index("--seeds") + 1] if name.endswith("-new") else None
+    state, why = judge(name, code, n, seeds)
+    text += "\n" + why if why else ""
+    return {"name": name, "what": what, "seeds": seeds, "state": state, "why": why, "code": code, "cases": n,
             "built": not re.search(r":\d+: (fatal )?error: |ld returned", text),     # (a compiler's error: what it ran did not come to be)
             "seconds": round(time.monotonic() - t, 1),
             "command": " ".join(["python" if x == PY else os.path.basename(x) if k == 0 else x for k, x in enumerate(cmd)]), "text": text}
@@ -145,7 +197,7 @@ def show(r):
         ["%d run" % n["run"]] + ["%d %s" % (n[k], k) for k in ("failed", "skipped", "incomplete") if n[k]])
     last = [x for x in r["text"].splitlines() if not x.startswith("cases: ")][-1:] or [""]
     print("== %s\n   %s  %.0f s  %s  %s" % (r["what"], r["state"], r["seconds"], count, last[0][:150]), flush=True)
-    if r["state"] == "FAIL":
+    if r["state"] in BAD:
         print("\n".join("   | " + ln for ln in r["text"].splitlines()[-40:]))
         print("   again: python tests/check.py --only %s%s" % (r["name"], " --seeds " + r["seeds"] if r["seeds"] else ""), flush=True)
 
@@ -178,6 +230,11 @@ def main(argv=None):
     if unknown:
         ap.error("no such check: %s (--list)" % ", ".join(unknown))
     todo = [c for c in every if c[0] in only] if only else checks(a.full, out, seeds)
+    if not os.environ.get("NDS_CORE_DIR") and os.path.exists(os.path.join(ROOT, "core", "bin", "nds-core")):
+        old = ci.old_core()                             # (it would be green or red for what is not there any more)
+        if old:
+            print(old)
+            return 1
     if seeds:
         print("new seeds: %s" % seeds, flush=True)
     results = []
@@ -189,10 +246,12 @@ def main(argv=None):
     if a.json:
         with open(a.json, "w", encoding="utf-8", newline="\n") as f:
             json.dump([{k: v for k, v in r.items() if k != "text"} for r in results], f, indent=1)
-    bad, empty = ([r["what"] for r in results if r["state"] == s] for s in ("FAIL", "EMPTY"))
-    print("\n%d of %d checks pass%s%s" % (len(results) - len(bad) - len(empty), len(results),
-                                          "; nothing to run: " + ", ".join(empty) if empty else "",
-                                          "; failed: " + ", ".join(bad) if bad else ""))
+    by = {s: [r["what"] for r in results if r["state"] == s] for s in STATES}
+    bad = [w for s in BAD for w in by[s]]
+    print("\n%d checks, %d of them without a failure: %s" % (len(results), len(results) - len(bad), ", ".join("%d %s" % (len(by[s]), s) for s in reversed(STATES) if by[s])))
+    for s in STATES[:-1]:
+        if by[s]:
+            print("  %-8s %s" % (s, ", ".join(by[s])))
     return 1 if bad else 0
 
 

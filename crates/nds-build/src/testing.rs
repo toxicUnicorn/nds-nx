@@ -39,13 +39,6 @@ pub fn tree(d: &Path) -> Vec<(String, String)> {
     out
 }
 
-/// A difference that is known and not mended: `right` says what should be, and answers Err today. The test that
-/// asks for it is ignored (counted as skipped, with its reason); this one, beside it, fails on the day the
-/// difference is gone, so that it is not forgotten.
-pub fn still_wrong(right: fn() -> Result<(), String>) {
-    assert!(right().is_err(), "a KNOWN difference is gone: its test is to be run again, without #[ignore]");
-}
-
 pub const BANNER: usize = 0x5000;
 
 /// A cartridge of our own: both programs (a function with a constant and one nothing calls), one overlay, its

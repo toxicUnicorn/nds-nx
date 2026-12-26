@@ -43,8 +43,8 @@ MODULES = {
     "rom": ("nds-core", "core/src/rom.rs", "part|blz|copied|Rom::segments"),
     "memory": ("nds-core", "core/src/memory.rs", "index|inside|crosses|slice"),
     "recompile": ("nds-core", "core/src/recompile.rs", "ranges|crc32|::files|emit"),
-    "discover": ("nds-core", "core/src/discover.rs", "arm_switch|half_table|offset_table|continues|tail"),
-    "build": ("nds-build", "crates/nds-build/src/build.rs", "needed|deps|link_inputs|free_for|only_work|prune_work"),
+    "discover": ("nds-core", "core/src/discover.rs", "arm_switch|half_table|offset_table|continues|tail|boundary|look_after_bl|forget"),
+    "build": ("nds-build", "crates/nds-build/src/build.rs", "needed|deps|state|finished|written|link_inputs|free_for|only_work|prune_work"),
     "nro": ("nds-build", "crates/nds-build/src/nro.rs", "program"),
     "toolchain": ("nds-build", "crates/nds-build/src/toolchain.rs", "inside|owned|lexical|forget_run"),
 }
@@ -55,7 +55,8 @@ BY_HAND = [
      "Act::Store { .. } => false,\n            Act::StorePair { .. } | Act::Swap { .. } | Act::StoreBlock { .. } => true,"),
     ("ir", "READS: HI does not read C", "V, V, C | Z, C | Z,", "V, V, Z, C | Z,"),
     ("recompile", "crc32: another polynomial", "0xEDB8_8320", "0x82F6_3B78"),
-    ("build", "needed: the command line not looked at", "with_extension(\"o.cmd\")).map_or(true, |c| c != line) {", "with_extension(\"o.cmd\")).is_err() {"),
+    ("build", "needed: the command line not looked at", "Ok(was) if was.lines().next() == Some(line) => state(j, line, sums)",
+     "Ok(was) => state(j, was.lines().next().unwrap_or_default(), sums)"),
     ("ir", "nothing: a comment", "/// The flags each condition reads.", "/// The flags each condition reads"),
 ]
 ARM_H, INTERP, CORE, SYSTEM, MACHINE, GPU2D = ("ndskit/runtime/" + x for x in ("arm.h", "interp.cpp", "core.cpp", "system.cpp", "machine.cpp", "gpu2d.cpp"))
@@ -413,7 +414,7 @@ def change(tree, edits):
 
 def verdict(rs, built):
     """What check.py's results say of a mutant. A check that ran out of time has not seen it."""
-    bad = [r for r in rs if r["state"] == "FAIL"]
+    bad = [r for r in rs if r["state"] in ("FAIL", "ERROR")]
     return "missed" if not bad else "unviable" if not built else "timeout" if all(r["code"] == 124 for r in bad) else "killed"
 
 
@@ -439,7 +440,7 @@ def runtime(jail, jobs):
             rs = json.load(f)
         shutil.rmtree(tree)
         shutil.rmtree(tree + "-out", ignore_errors=True)
-        bad = [r["name"] for r in rs if r["state"] == "FAIL"]
+        bad = [r["name"] for r in rs if r["state"] in ("FAIL", "ERROR")]
         said = [ln.strip(" |") for ln in p.stdout.split("\n") if re.search(r"FAIL [0-9A-F]{8} |BAD|error: |(recompiled|interpreted|checked): (FAIL|not|exit|hangs)|can't open|no call was compared", ln)]
         return {"name": name, "file": ", ".join(e[0] for e in edits), "expected": want, "state": verdict(rs, all(r["built"] for r in rs)), "by": ", ".join(bad), "first": said[0][:200] if said else ""}
     with concurrent.futures.ThreadPoolExecutor(max(1, jobs // 5)) as ex:

@@ -1,0 +1,15 @@
+{
+ "roms": [{"incomplete": 37, "skipped": 6, "why": "37 cartridges touch hardware in every call, so the checked run compares none; 6 differences from the DS (KAN-367, KAN-368)"}],
+ "instructions": [{"incomplete": 0, "skipped": 19, "why": "what the architecture leaves unpredictable or to the implementation"}],
+ "code": [{"incomplete": 0, "skipped": 2, "why": "a plain b between overlays (KAN-373)"}],
+ "functions": [{"incomplete": 0, "skipped": 2, "why": "data that reads as a whole function: nothing in the program tells the two apart (KAN-366, a limit of the method)"}],
+ "fuzz": [{"incomplete": 4, "skipped": 0, "why": "functions with no call to compare"}],
+ "display": [{"incomplete": 0, "skipped": 4, "why": "polygons drawn with the test \"equal\" near the edge of its room"}],
+ "scenes": [{"incomplete": 0, "skipped": 3, "why": "with melonDS: its rounding of the brightness (KAN-372)"}, {"incomplete": 65, "skipped": 1, "why": "without melonDS, as on GitHub: 65 pictures and jobs are not held to it"}],
+ "workloads": [{"incomplete": 2, "skipped": 1, "why": "two workloads touch hardware in every call; NDS_PERF misses entries (KAN-374)"}],
+ "rust-core": [{"incomplete": 0, "skipped": 1, "why": "a property that is false on purpose, which tests/props.py runs"}],
+ "fuzz-more": [{"incomplete": 51, "skipped": 0, "why": "functions with no call to compare"}],
+ "fuzz-off": [{"incomplete": 4, "skipped": 0, "why": "functions with no call to compare"}],
+ "fuzz-matrix": [{"incomplete": 4, "skipped": 0, "why": "functions with no call to compare"}],
+ "fuzz-new": {"incomplete, at most a seed on average": 3, "why": "each seed makes 240 functions; 1.8 a seed were seen in 5-32"}
+}

@@ -74,6 +74,7 @@ struct Walk {
 }
 
 /// What a Thumb `bl` goes to (after_bl): where its caller goes on, a function, or neither to be told.
+#[derive(Clone, Copy)]
 enum After {
     Goes,
     Function,
@@ -112,6 +113,13 @@ struct Regs {
 impl Regs {
     fn get(&self, r: Option<u8>) -> Option<u32> {
         self.value[r? as usize]
+    }
+    /// The registers of these bits: nothing is known of them now.
+    fn forget(&mut self, gone: u32) {
+        for r in (0..16).filter(|r| gone >> r & 1 != 0) {
+            (self.value[r], self.word[r], self.offset[r]) = (None, None, None);
+        }
+        self.several.retain(|(r, _)| gone >> r & 1 == 0);
     }
     fn several(&self, r: Option<u8>) -> Option<&Vec<u32>> {
         self.several.iter().find(|(q, _)| Some(*q) == r).map(|(_, v)| v)
@@ -205,6 +213,8 @@ pub struct Program<'a> {
     /// Other overlays' areas, not loaded in this run.
     pub areas: Vec<(u32, u32)>,
     far_bl: Set<u32>,
+    /// after_bl()'s answers, and whether each asked for something outside the memory.
+    bl_to: Map<u32, (After, bool)>,
     accepted: Set<u32>,
     bounded: Set<u32>,
     refused: Set<u32>,
@@ -237,6 +247,7 @@ impl<'a> Program<'a> {
             foreign: Set::default(),
             areas: Vec::new(),
             far_bl: Set::default(),
+            bl_to: Map::default(),
             accepted: Set::default(),
             bounded: Set::default(),
             refused: Set::default(),
@@ -355,13 +366,7 @@ impl<'a> Program<'a> {
             }
             several = Some(v);
         }
-        let gone = clobbers(i);
-        for r in 0..16 {
-            if gone >> r & 1 != 0 {
-                (regs.value[r], regs.word[r], regs.offset[r]) = (None, None, None);
-            }
-        }
-        regs.several.retain(|(r, _)| gone >> r & 1 == 0);
+        regs.forget(clobbers(i));
         let Some(rd) = i.rd else { return };
         if let Some(v) = several {
             regs.several.retain(|(r, _)| *r != rd);
@@ -663,7 +668,11 @@ impl<'a> Program<'a> {
                         goes.extend(v.iter().map(|&a| (a & !1, i.op == Op::Bx && a & 1 != 0))); // each an entry
                     }
                     if let Some(lr) = lr {
-                        if lr & !1 != next {
+                        if lr & !1 == next {
+                            // it comes back here as from a bl: what the callee may destroy is not known any more, lr
+                            // before all (kept, it would make the function's own return, `bx r8`, a call to here)
+                            regs.forget(0x500F);
+                        } else {
                             todo.push((lr & !1, Regs::default()));
                             targets.insert(lr & !1);
                             if !go_on {
@@ -832,9 +841,10 @@ impl<'a> Program<'a> {
             Op::Mov | Op::Bx => regs.offset[rm as usize]?,
             _ => return None,
         };
-        let mut targets = some(self.offset_table(table))?;
+        let (targets, words) = self.offset_table(table);
+        let mut targets = some(targets)?;
         if commit {
-            let n = 4 * targets.len() as u32;
+            let n = 4 * words;
             t.data.push((table, n));
             self.mark(table, n);
         }
@@ -921,8 +931,8 @@ impl<'a> Program<'a> {
     /// Words that are offsets from the table to ARM code, read while each one lands on an instruction outside the
     /// table and before the first target that follows it. An offset of 0 is a hole (a code with no case),
     /// skipped while a target follows: four in a row end the table.
-    fn offset_table(&self, table: u32) -> Vec<u32> {
-        let (mut targets, mut limit, mut holes) = (Vec::new(), u32::MAX, 0);
+    fn offset_table(&self, table: u32) -> (Vec<u32>, u32) {
+        let (mut targets, mut limit, mut holes, mut words) = (Vec::new(), u32::MAX, 0, 0);
         for k in 0..1024 {
             let at = table.wrapping_add(4 * k);
             if at >= limit {
@@ -945,11 +955,12 @@ impl<'a> Program<'a> {
                 break;
             }
             targets.push(to);
+            words = k + 1;
             if to > table {
                 limit = limit.min(to);
             }
         }
-        targets
+        (targets, words)
     }
 
     /// The ARM instructions from `first` to the first that does not run on, that one included.
@@ -1007,8 +1018,29 @@ impl<'a> Program<'a> {
     /// `bl` reaches as a branch (a function longer than `b`'s 2 KB: Star Fox Command, Okamiden): it returns for
     /// that caller. Else, code that takes stack or returns to lr is a function. A path ends where it takes stack or
     /// leaves; a call on it comes back.
-    fn after_bl(&self, a: u32) -> After {
-        const MOST: usize = 2048; // instructions looked at: past them, not known to be one
+    ///
+    /// Asked once of each place: the answer is the memory's alone (and whether something outside it was asked for).
+    fn after_bl(&mut self, a: u32) -> After {
+        if let Some(&(answer, missed)) = self.bl_to.get(&a) {
+            if missed {
+                self.mem.set_missed(true);
+            }
+            return answer;
+        }
+        let before = self.mem.missed();
+        self.mem.set_missed(false);
+        let answer = self.look_after_bl(a);
+        self.bl_to.insert(a, (answer, self.mem.missed()));
+        if before {
+            self.mem.set_missed(true);
+        }
+        answer
+    }
+
+    fn look_after_bl(&self, a: u32) -> After {
+        // instructions looked at, 128 KB of them: far more than any function has, and an end to a walk through what is no
+        // code. (It was 2048: a longer tail was taken for a function.)
+        const MOST: usize = 1 << 16;
         let sp = |r: Option<u8>| r == Some(13);
         let (mut todo, mut seen, mut gives) = (vec![a], Set::<u32>::default(), Vec::new());
         let mut function = false;
@@ -1322,8 +1354,22 @@ impl<'a> Program<'a> {
     /// end of an unreached function (tiny virtual methods sit in a row).
     fn boundary(&self, a: u32, thumb: bool) -> bool {
         let prev = a.wrapping_sub(if thumb { 2 } else { 4 });
-        // a Thumb function's padding to a word (0000 or a nop) before it
-        if thumb && a & 3 == 0 && self.size_at(prev) == 0 && !self.is_data(prev, BYTE) && matches!(self.mem.u16(prev), Some(0x0000 | 0x46C0)) {
+        // code already found right before it says itself whether it ends, in its own state: a Thumb function may lie
+        // before an ARM one, and may be padded to a word (0000 or a nop)
+        let ended = |at: u32, thumb: bool| self.mem.insn(at, thumb).is_some_and(|i| ends(&i));
+        let padding = |at: u32| self.size_at(at) == 0 && !self.is_data(at, BYTE) && matches!(self.mem.u16(at), Some(0x0000 | 0x46C0));
+        let (two, four) = (a.wrapping_sub(2), a.wrapping_sub(4));
+        if !thumb && self.size_at(two) == 2 {
+            return ended(two, true);
+        }
+        if !thumb && padding(two) && self.size_at(four) == 2 {
+            return ended(four, true);
+        }
+        if thumb && self.size_at(two) == 0 && self.size_at(four) == 4 && ended(four, false) {
+            return true;
+        }
+        // a Thumb function's padding before a Thumb one
+        if thumb && a & 3 == 0 && padding(prev) {
             return self.boundary(prev, thumb);
         }
         if self.is_data(prev, BYTE) {
@@ -1726,19 +1772,39 @@ mod tests {
     }
 
     #[test]
-    fn a_tail_is_looked_at_for_2048_instructions() {
-        // the same tail past n times adds r0, #1. The limit is this analysis's own, nothing of the DS: past it the
-        // bl is taken for a call, and the tail for a function (tests/functions.py runs both)
+    fn a_long_tail_is_looked_at_to_its_end() {
+        // the same tail past n times adds r0, #1. The limit, 65536, is this analysis's own, nothing of the DS: past it
+        // the bl is taken for a call, and the tail for a function
         let tail = |n: usize| before(&[vec![0x3001; n], vec![0xB002, 0xBD10]].concat());
-        for n in [2040, 2047] {
+        for n in [2047, 2048, 2060, 65535] {
             let p = tail(n);
             same(&p, &[(0, &[(0, 8)]), (9, &[(8, 0x10), (0x14, 0x18 + 2 * n as u32)])]);
             assert_eq!(site(&p, 9, 0xC).map(|s| s.kind), Some(Kind::Jump), "{n}");
         }
-        for n in [2048, 2060] {
+        for n in [65536] {
             let p = tail(n);
             same(&p, &[(0, &[(0, 8)]), (9, &[(8, 0x14)]), (0x15, &[(0x14, 0x18 + 2 * n as u32)])]);
             assert_eq!(site(&p, 9, 0xC), None, "{n}");
+        }
+    }
+
+    /// 0: ldr r3, [the pool]; mov lr, pc; bx r3; bl to the last function; bx lr, the pool; a Thumb function;
+    /// then the ARM function add r0, r0, #7; bx lr, that only a table leads to, beside one that is called.
+    #[test]
+    fn a_small_arm_function_is_found_after_a_thumb_one() {
+        for (thumb, ends) in [(&[0x2001u16, 0x4770][..], true), (&[0x4770], true), (&[0x2001, 0x2002, 0x4770], true), (&[0x2001, 0x3001], false)] {
+            // the Thumb code at 0x18, padded to a word with a nop
+            let mut h = thumb.to_vec();
+            if h.len() % 2 == 1 {
+                h.push(0x46C0);
+            }
+            let small = 0x18 + 2 * h.len() as u32;
+            let mut w = vec![0xE59F_300C, 0xE1A0_E00F, 0xE12F_FF13, go(0xEB00_0000, 0xC, small + 8), 0xE12F_FF1E, AT + 0x19];
+            w.extend(h.chunks(2).map(|h| h[0] as u32 | (h[1] as u32) << 16));
+            w.extend([0xE280_0007, 0xE12F_FF1E, 0xE12F_FF1E, 0, AT + small + 8, AT + small]);
+            let p = run(&w);
+            let found = p.functions().iter().any(|f| f.key() == AT + small);
+            assert_eq!(found, ends, "{thumb:X?}");
         }
     }
 
@@ -2036,22 +2102,14 @@ mod tests {
         assert_eq!(targets(&run(&w), 8), Some(vec![cases[0]]));
     }
 
-    /// The whole of a table with holes is data (arm_switch marks 4 bytes for each target, the holes not counted).
-    fn holes_are_marked() -> bool {
-        let (w, cases) = offsets(&[true, false, false, false, true]);
-        let p = run(&w);
-        (0xC..cases[0]).all(|a| p.is_data(AT + a, BYTE))
-    }
-
     #[test]
-    #[ignore = "KNOWN: arm_switch marks a table with holes only as far as it has targets"]
-    fn a_table_with_holes_is_data_to_its_end() {
-        assert!(holes_are_marked());
-    }
-
-    #[test]
-    fn known_a_table_with_holes_is_marked_short() {
-        assert!(!holes_are_marked(), "it is put right: take the #[ignore] off the test above, and this one away");
+    fn a_table_with_holes_is_data_to_its_last_offset() {
+        for (slots, n) in [(&[true, false, false, false, true][..], 5), (&[true, false, true, true], 4), (&[true, false, false], 1)] {
+            let (w, cases) = offsets(slots);
+            let p = run(&w);
+            let marked: Vec<bool> = (0xC..cases[0]).step_by(4).map(|a| p.is_data(AT + a, WORD)).collect();
+            assert_eq!(marked, (0..slots.len()).map(|k| k < n).collect::<Vec<_>>(), "{slots:?}");
+        }
     }
 
     #[test]

@@ -11,5 +11,7 @@
  "core/src/rom.rs: replace > with >= in blz": {"while src > stop && dst «>» stop": "with nothing left to write the loop only reads flags on to its end, and writes nothing"},
  "core/src/recompile.rs: replace < with <= in Module::ranges": "one segment further than the instruction's end, and the end is cut to the instruction's again",
  "crates/nds-build/src/nro.rs: replace < with <= in program": "an ELF of 0x40 bytes has no room for three segments, an error either way; a program is whole pages, never 0x80 bytes",
- "crates/nds-build/src/build.rs: delete field jobs from struct Options expression in build": "how many threads work, not what they make (tests/repeat.py)"
+ "crates/nds-build/src/build.rs: delete field jobs from struct Options expression in build": "how many threads work, not what they make (tests/repeat.py)",
+ "crates/nds-build/src/build.rs: replace match guard was.lines().next() == Some(line) with true in needed": "the line is a part of what state() makes and is compared again: the guard only spares reading the files of an object whose command changed",
+ "crates/nds-build/src/build.rs: replace > with >= in finished": {"if !list.iter().any(|p| mtime(p).is_none_or(|m| m «>» sums.1)) {": "a file of the very nanosecond the sums were begun: the object is compiled once more, and is the same"}
 }

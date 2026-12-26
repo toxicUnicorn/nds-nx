@@ -36,11 +36,7 @@ HI, PL, LS, GE, GT, EQ, NE = 8, 5, 9, 10, 12, 0, 1
 KNOWN = {
     "data that is a whole function": "push {r4, lr}; pop {r4, pc} as two numbers after a function's end: taken for a function "
                                      "nobody calls (nothing in the program tells the two apart; it is never run)",
-    "a table's small function after Thumb code": "add r0, r0, #7; bx lr, that only a table of pointers leads to, right after a Thumb "
-                                                 "function: boundary (discover.rs) reads the code before it as ARM too, sees no end there and "
-                                                 "leaves the function out (it is interpreted when it is called)",
 }
-FAR = "a tail 2060 instructions long: after_bl (discover.rs) looks at 2048, takes the bl for a call and the tail for a function, and the return for the caller goes astray"
 
 
 class Map(st.Asm):
@@ -686,11 +682,11 @@ def one(cpu, seed, runner, d, count):
                                                       "; %d calls of %d more left to the interpreter" % (all_ran - ran, len(inter)) if way == "recompiled" else ""))
 
 
-def known(cpu, runner, d, count):
-    """The programs of KNOWN and FAR, each alone: still wrong, or put right and not told."""
+def alone(cpu, runner, d, count):
+    """Programs of one thing each: KNOWN's, still wrong or put right and not told, and two that were wrong once."""
     os.makedirs(d, exist_ok=True)
 
-    def alone(fill, what):
+    def made(fill, what):
         a = Map(BASE, cpu, 1)
         a.func("start", None)
         fill(a)
@@ -706,7 +702,7 @@ def known(cpu, runner, d, count):
         a.word(0xE92D4010)
         a.word(0xE8BD8010)
     what = "data that is a whole function"
-    _, funcs, _, folder = alone(two_words, "data")
+    _, funcs, _, folder = made(two_words, "data")
     count.known("ARM%d, %s" % (cpu, what), compare(*noted(funcs, BASE), found(folder, BASE)) == [("one too many", 4, "4 (4-C)"), ("data taken for code", 4, "4-C of (data), in 4")], KNOWN[what])
 
     def small(a):
@@ -735,12 +731,11 @@ def known(cpu, runner, d, count):
         a.word(lambda L, pc: L["known"])
         a.word(lambda L, pc: L["small"])
     what = "a table's small function after Thumb code"
-    _, funcs, _, folder = alone(small, "small")
-    wrong = [w[0] for w in compare(*noted(funcs, BASE), found(folder, BASE))]
-    count.known("ARM%d, %s" % (cpu, what), wrong == ["missing"], KNOWN[what])
+    _, funcs, _, folder = made(small, "small")
+    count("ARM%d, %s" % (cpu, what), ["%s: %s" % w[::2] for w in compare(*noted(funcs, BASE), found(folder, BASE))])
 
-    # the tail of long_bl, within what after_bl looks at and past it
-    for length in (2000, 2060):
+    # the tail of long_bl: a `bl` as a long branch, whatever the length of the code it goes to
+    for length in (2000, 2060, 20000):
         def fill(a):
             a.push([4, 14])
             a.ldr_lit(3, "P")
@@ -749,7 +744,7 @@ def known(cpu, runner, d, count):
             a.pop([4, 15])
             a.pool(("P", lambda L, pc: L["goes on by bl"] | 1))
             long_bl(a, length)
-        code, funcs, path, folder = alone(fill, "tail %d" % length)
+        code, funcs, path, folder = made(fill, "tail %d" % length)
         for f in ("calls by bl", "as long as the tail"):  # (nobody calls them here)
             del funcs[f]
         wrong = compare(*noted(funcs, BASE), found(folder, BASE))
@@ -759,16 +754,8 @@ def known(cpu, runner, d, count):
         os.makedirs(sub, exist_ok=True)
         exe = link(runner, sub, folder)
         said = [subprocess.run([exe, *way, txt], capture_output=True, text=True) for way in ([], ["--interp"])]
-        ran = ["1 functions, %d vectors, 0 failures" % calls in r.stdout for r in said]
-        if length == 2000:
-            count("ARM%d, a tail of %d instructions" % (cpu, length), ["%s: %s" % w[::2] for w in wrong] + bad + ([] if all(ran) else [x.stdout + x.stderr for x in said]))
-        else:
-            count("ARM%d, a tail of %d instructions, interpreted" % (cpu, length), bad + ([] if ran[1] else [said[1].stdout + said[1].stderr]))
-            cut, end, last = (0x105D, 0x2A, 0x207A) if cpu == 9 else (0x1069, 0x2E, 0x208A)
-            as_known = wrong == [("cut in two", cut, "goes on by bl at %X" % cut), ("other code", 0x19, "goes on by bl at 19: 18-%X, and not 18-%X %X-%X" % (end, end, cut - 1, last))] \
-                and said[0].returncode == 1 and re.fullmatch(r"ndskit: returned to FFFFFFF0, expected 02000025\s+during [^\n]*: goes on by bl, vector 2", (said[0].stdout + said[0].stderr).strip()) is not None
-            count.known("ARM%d, a long tail" % cpu, as_known, FAR)
-            print("    " + " ".join((said[0].stdout + said[0].stderr).split("\n")[:2]))
+        ran = [r.returncode == 0 and "1 functions, %d vectors, 0 failures" % calls in r.stdout for r in said]
+        count("ARM%d, a tail of %d instructions" % (cpu, length), ["%s: %s" % w[::2] for w in wrong] + bad + ([] if all(ran) else [x.stdout + x.stderr for x in said]))
 
 
 def main():
@@ -780,7 +767,7 @@ def main():
     runner, count = fuzz.Runner(out), Count()
     for cpu in (9, 7):
         one(cpu, a.seed, runner, os.path.join(out, "arm%d" % cpu), count)
-        known(cpu, runner, os.path.join(out, "known%d" % cpu), count)
+        alone(cpu, runner, os.path.join(out, "alone%d" % cpu), count)
     print("cases: %d run, %d failed, %d skipped (functions, calls, whole maps; known differences)" % (count.run, count.failed, count.skipped))
     print("the functions found are %sthose the program has" % ("not " if count.failed else ""))
     sys.exit(count.failed != 0)

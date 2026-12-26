@@ -12,6 +12,7 @@ mkdir -p bin "$keep"
 # (on Linux, the commands alone: the window is Windows's)
 cargo build --release -p nds-core -p nds-nx --no-default-features
 install -m 755 "$CARGO_TARGET_DIR/release/nds-core" "$CARGO_TARGET_DIR/release/nds-nx" bin/
+python3 ../tests/ci.py mark     # (tests/check.py does not try a recompiler of other sources)
 
 version=$(rustc --version | cut -d' ' -f2) target=x86_64-pc-windows-gnu
 name="rust-mingw-$version-$target"

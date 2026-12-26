@@ -2,8 +2,8 @@
 //! compiler. Orders are made by prop.rs, done with the compiler of fake_gxx.sh, and foretold by a model that knows
 //! nothing of times, sums or files: of each object it keeps what it was last made of.
 //!
-//! Each change here has a time of its own, later than all before it. (One at the very time of its object is another
-//! matter: a KNOWN difference, build_path_tests.rs.)
+//! A change has a time of its own, later than all before it, or (9) one older than every object: the times are to say
+//! nothing.
 use super::path_tests::install;
 use super::*;
 use crate::prop::{Input, Property, Rng, Tried};
@@ -169,6 +169,13 @@ impl World {
             5 => { let _ = std::fs::remove_file(self.object(k)); self.objects[k].made = None; }
             6 => { let _ = std::fs::remove_file(self.object(k).with_extension("o.cmd")); self.objects[k].cmd = false; }
             7 => { std::fs::write(self.object(k).with_extension("o.d"), "").unwrap(); self.objects[k].d = false; }
+            9 => {
+                self.now.headers[a % HEADERS].1 += 1;
+                self.header(a % HEADERS);
+                let f = std::fs::File::options().write(true).open(self.d.join(format!("h{}.h", a % HEADERS))).unwrap();
+                f.set_modified(UNIX_EPOCH + Duration::from_secs(999_999_999)).unwrap();
+            }
+            10 => { std::fs::write(self.object(k), "spoilt").unwrap(); self.objects[k].made = None; }
             _ => { std::fs::write(self.d.join(format!("fail-s{k}.cpp")), "").unwrap(); if !failing.contains(&k) { failing.push(k) } }
         }
         Ok(())
@@ -179,15 +186,15 @@ impl World {
 fn any_order_of_changes_compiles_what_the_model_says() {
     let d = scratch("order");
     // rows: [what, of which one]: 0 compile, 1 a source changes, 2 a header, 3 the flag, 4 another compiler, 5 no .o,
-    // 6 no .o.cmd, 7 an empty .o.d, 8 a source that will not compile the next time
+    // 6 no .o.cmd, 7 an empty .o.d, 8 a source that will not compile the next time, 9 a header of an old time, 10 a spoilt .o
     let make = |rng: &mut Rng| {
         let mut i: Input = vec![vec![0, 0]];
-        i.extend((0..2 + rng.below(12)).map(|_| vec![rng.pick(&[0, 0, 0, 0, 0, 1, 1, 2, 2, 3, 4, 5, 6, 7, 8]), rng.below(12)]));
+        i.extend((0..2 + rng.below(12)).map(|_| vec![rng.pick(&[0, 0, 0, 0, 0, 1, 1, 2, 2, 3, 4, 5, 6, 7, 8, 9, 10]), rng.below(12)]));
         i.push(vec![0, 0]);
         i
     };
     let holds = |i: &Input| {
-        if !i.iter().any(|r| r.first() == Some(&0)) || i.iter().any(|r| r.len() != 2 || r[0] > 8 || r[1] > 1000) {
+        if !i.iter().any(|r| r.first() == Some(&0)) || i.iter().any(|r| r.len() != 2 || r[0] > 10 || r[1] > 1000) {
             return Ok(Tried::Dropped);
         }
         let mut w = World::new(&d);

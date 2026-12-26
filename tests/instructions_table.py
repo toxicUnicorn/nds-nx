@@ -1,11 +1,15 @@
 """The edge cases of ARM and Thumb, by hand: what tests/instructions.py runs and holds every model to.
 
-The expected values were worked out from the documents each case names, not read off a run: ndskit's armemu, the
-recompiled code and the interpreter must all give them. The documents:
+No expected value was read off a run: ndskit's armemu, the recompiled code and the interpreter must all give them. They
+were first written from memory; on 26 December 2026 each was checked against the documents by one of two evaluators written
+from the manual's pseudo-code alone, which stay as tests/arm_arm.py: no change of this table escapes them. The documents:
 
-    ARM ARM     the ARM Architecture Reference Manual, DDI 0100: A2 the programmer's model, A3.2 the conditions,
-                A4.1 the ARM instructions by name, A5.1 the shifter, A5.2-A5.4 the addresses, A7.1 the Thumb ones
-    GBATEK      "ARM CPU Reference", for what the ARM ARM leaves unpredictable and the DS's CPUs do all the same
+    ARM ARM     the ARM Architecture Reference Manual, DDI 0100, issue I (2005): A2 the programmer's model, A3.2 the
+                conditions, A4.1 the ARM instructions by name, A5.1 the shifter, A5.2-A5.4 the addresses, A7.1 the Thumb
+                ones. The ARM7TDMI is its ARMv4T, the ARM946E-S its ARMv5TE. Issue E is named where the two differ
+    GBATEK      "ARM CPU Reference", for what the ARM ARM leaves UNPREDICTABLE and the DS's CPUs do all the same. A case
+                that rests on it says so: its value is GBATEK's word, not the architecture's, and only a DS can settle it
+    the CPUs    ARM7TDMI DDI 0029G and ARM7DI DDI 0027D; ARM9E-S DDI 0240B; ARM946E-S DDI 0201D
 
 A case runs twice, from all flags clear and from all set, so a flag that is not written shows as well as one written
 wrong. Its flags are five letters, N Z C V Q: 0, 1, or `.` for a flag it must leave as it was (the ARM7 has no Q).
@@ -54,11 +58,12 @@ def skip(name, cpus, why):
 
 
 def v5(name, source, code, regs, out, flags=".....", **kw):
-    """An instruction only the ARM9 has: on the ARM7 its encoding must be undefined."""
+    """An instruction only the ARM9 has: the ARM7 must not decode it. For most the ARMv4T calls the encoding undefined; for
+    pld, blx to a constant and Thumb's blx to a register it says UNPREDICTABLE, and not decoding them is a rule of ours."""
     case(name, source, ARM9, code, regs, out, flags, v5=True, **kw)
 
 
-# ---- the conditions (ARM ARM A3.2.1): a row for each, a column for each NZCV from 0000 to 1111 ------------------------
+# ---- the conditions (ARM ARM table A3-1, p. A3-4): a row for each, a column for each NZCV from 0000 to 1111 ------------------------
 CONDITIONS = {
     "eq": "0000111100001111",    # Z
     "ne": "1111000011110000",
@@ -89,7 +94,7 @@ def thumb_branch(a, cc):
     a.t_b("met", cond=cc)
     a.t_bx(14)
     a.label("met")
-    a.t_mov_hi(0, 1)                                              # (a mov that leaves the flags)
+    a.t_mov_hi(0, 8)                                              # (a mov that leaves the flags; of two low registers it is unpredictable)
     a.t_bx(14)
 
 
@@ -99,7 +104,7 @@ for cc, (cond, row) in enumerate(CONDITIONS.items()):
         for form, code, thumb in (("mov", lambda a, cc=cc: a.dp("mov", 0, 0, rm=1, cond=cc), False),
                                   ("b", lambda a, cc=cc: arm_branch(a, cc), False),
                                   ("thumb-b", lambda a, cc=cc: thumb_branch(a, cc), True)):
-            case("cond/%s-%s/%s" % (form, cond, nzcv), "ARM ARM A3.2.1", BOTH, code, {0: 0x55, 1: 0xAA},
+            case("cond/%s-%s/%s" % (form, cond, nzcv), "ARM ARM table A3-1, " + ("A7.1 B (1)" if thumb else "A4.1 B" if form == "b" else "A4.1 MOV"), BOTH, code, {0: 0x55, 1: 0xAA, 8: 0xAA},
                  {0: 0xAA if met == "1" else 0x55}, thumb=thumb, starts=[nzcv + "0"])
 
 
@@ -163,15 +168,15 @@ for op, rows, turned in (("add", ADD, False), ("adc", ADC, False), ("sub", SUB, 
         src, regs = "ARM ARM A7.1 " + op.upper(), {0: x, 1: y}
         full = "thumb-" + full
         if op in ("adc", "sbc", "cmp", "cmn"):
-            case(full, src, BOTH, lambda a, op=op: a.t_alu(op, 0, 1), regs, out, nzcv + ".", carry=carry, thumb=True)
+            case(full, src + (" (2)" if op == "cmp" else ""), BOTH, lambda a, op=op: a.t_alu(op, 0, 1), regs, out, nzcv + ".", carry=carry, thumb=True)
         if op in ("add", "sub"):
             minus = op == "sub"
-            case(full, src, BOTH, lambda a, minus=minus: a.t_add3(2, 0, rm=1, sub=minus), regs, {2: result}, nzcv + ".", thumb=True)
+            case(full, src + " (3)", BOTH, lambda a, minus=minus: a.t_add3(2, 0, rm=1, sub=minus), regs, {2: result}, nzcv + ".", thumb=True)
             if y < 8:
-                case(full + "/imm3", src, BOTH, lambda a, minus=minus, y=y: a.t_add3(2, 0, imm=y, sub=minus), regs, {2: result},
+                case(full + "/imm3", src + " (1)", BOTH, lambda a, minus=minus, y=y: a.t_add3(2, 0, imm=y, sub=minus), regs, {2: result},
                      nzcv + ".", thumb=True)
             if y < 256:
-                case(full + "/imm8", src, BOTH, lambda a, minus=minus, y=y: (a.t_subi if minus else a.t_addi)(0, y), regs, out,
+                case(full + "/imm8", src + " (2)", BOTH, lambda a, minus=minus, y=y: (a.t_subi if minus else a.t_addi)(0, y), regs, out,
                      nzcv + ".", thumb=True)
         if op == "add":
             case("thumb-add-high/" + name, "ARM ARM A7.1 ADD (4)", BOTH, lambda a: a.t_add_hi(8, 9), {8: x, 9: y}, {8: result}, thumb=True)
@@ -185,11 +190,12 @@ for name, x, result, nzcv in (("one", 1, 0xFFFFFFFF, "1000"), ("zero", 0, 0, "01
     case("thumb-negs/" + name, "ARM ARM A7.1 NEG", BOTH, lambda a: a.t_alu("neg", 0, 1), {0: 0x55, 1: x}, {0: result}, nzcv + ".", thumb=True)
 case("adds/shifter-carry-not-used", "ARM ARM A4.1 ADD", BOTH, lambda a: a.dp("add", 0, 1, rm=2, s=True, shift="lsl", amount=1),
      {1: 0, 2: 0x80000001}, {0: 2}, "0000.")
-case("adcs/rrx-and-carry", "ARM ARM A4.1 ADC, A5.1", BOTH, lambda a: a.dp("adc", 0, 1, rm=2, s=True, shift="ror", amount=0),
+case("adcs/rrx-and-carry", "ARM ARM A4.1 ADC, A5.1.13", BOTH, lambda a: a.dp("adc", 0, 1, rm=2, s=True, shift="ror", amount=0),
      {1: 0, 2: 0x80000001}, {0: 0xC0000001}, "1000.", carry=1)     # both the operand and the sum take the carry
 
-# ---- shifts of 0x80000001 (ARM ARM A5.1): the amount, the result, N Z and the shifter's carry (`.`: C stays) -----------
+# ---- shifts of 0x80000001 (ARM ARM A5.1.5 to A5.1.13): the amount, the result, N Z and the shifter's carry (`.`: C stays) -----------
 V = 0x80000001
+SHIFT = {(kind, by): "ARM ARM A5.1.%d" % (5 + 2 * k + by) for k, kind in enumerate(("lsl", "lsr", "asr", "ror")) for by in (0, 1)}  # by a constant, a register
 BY_REGISTER = (                 # only the lowest byte of the register counts
     ("lsl", 0, V, "10."), ("lsl", 1, 2, "001"), ("lsl", 31, 0x80000000, "100"), ("lsl", 32, 0, "011"), ("lsl", 33, 0, "010"),
     ("lsl", 255, 0, "010"), ("lsl", 0x100, V, "10."), ("lsl", 0x101, 2, "001"),
@@ -202,13 +208,13 @@ BY_REGISTER = (                 # only the lowest byte of the register counts
 )
 for kind, n, result, nzc in BY_REGISTER:
     name = "%s-by-register/%s" % (kind, n if n < 256 else hex(n))
-    case(name, "ARM ARM A5.1", BOTH, lambda a, kind=kind: a.dp("mov", 0, 0, rm=1, shift=kind, rs=2, s=True), {0: 0x55, 1: V, 2: n},
+    case(name, SHIFT[kind, 1], BOTH, lambda a, kind=kind: a.dp("mov", 0, 0, rm=1, shift=kind, rs=2, s=True), {0: 0x55, 1: V, 2: n},
          {0: result}, nzc + "..")
-    case(name + "/no-s", "ARM ARM A5.1", BOTH, lambda a, kind=kind: a.dp("mov", 0, 0, rm=1, shift=kind, rs=2), {0: 0x55, 1: V, 2: n},
+    case(name + "/no-s", SHIFT[kind, 1], BOTH, lambda a, kind=kind: a.dp("mov", 0, 0, rm=1, shift=kind, rs=2), {0: 0x55, 1: V, 2: n},
          {0: result})
-    case("thumb-" + name, "ARM ARM A7.1 " + kind.upper(), BOTH, lambda a, kind=kind: a.t_alu(kind, 0, 1), {0: V, 1: n}, {0: result},
+    case("thumb-" + name, "ARM ARM A7.1 " + kind.upper() + (" (2)" if kind != "ror" else ""), BOTH, lambda a, kind=kind: a.t_alu(kind, 0, 1), {0: V, 1: n}, {0: result},
          nzc + "..", thumb=True)
-case("asr-by-register/32-positive", "ARM ARM A5.1", BOTH, lambda a: a.dp("mov", 0, 0, rm=1, shift="asr", rs=2, s=True),
+case("asr-by-register/32-positive", SHIFT["asr", 1], BOTH, lambda a: a.dp("mov", 0, 0, rm=1, shift="asr", rs=2, s=True),
      {1: 0x7FFFFFFF, 2: 32}, {0: 0}, "010..")
 
 BY_CONSTANT = (                 # the amount as written: 32 (lsr, asr) is encoded as 0, and so is ror's rrx
@@ -219,18 +225,18 @@ BY_CONSTANT = (                 # the amount as written: 32 (lsr, asr) is encode
 )
 for kind, n, result, nzc in BY_CONSTANT:
     name = "%s-by-constant/%d" % (kind, n)
-    case(name, "ARM ARM A5.1", BOTH, lambda a, kind=kind, n=n: a.dp("mov", 0, 0, rm=1, shift=kind, amount=n, s=True), {0: 0x55, 1: V},
+    case(name, SHIFT[kind, 0], BOTH, lambda a, kind=kind, n=n: a.dp("mov", 0, 0, rm=1, shift=kind, amount=n, s=True), {0: 0x55, 1: V},
          {0: result}, nzc + "..")
-    case(name + "/no-s", "ARM ARM A5.1", BOTH, lambda a, kind=kind, n=n: a.dp("mov", 0, 0, rm=1, shift=kind, amount=n), {0: 0x55, 1: V},
+    case(name + "/no-s", SHIFT[kind, 0], BOTH, lambda a, kind=kind, n=n: a.dp("mov", 0, 0, rm=1, shift=kind, amount=n), {0: 0x55, 1: V},
          {0: result})
     if kind != "ror":
-        case("thumb-" + name, "ARM ARM A7.1 " + kind.upper(), BOTH, lambda a, kind=kind, n=n: a.t_shift(kind, 0, 1, n), {0: 0x55, 1: V},
+        case("thumb-" + name, "ARM ARM A7.1 " + kind.upper() + " (1)", BOTH, lambda a, kind=kind, n=n: a.t_shift(kind, 0, 1, n), {0: 0x55, 1: V},
              {0: result}, nzc + "..", thumb=True)
 for name, v, carry, result, nzc in (("carry-clear", V, 0, 0x40000000, "001"), ("carry-set", V, 1, 0xC0000000, "101"),
                                     ("even", 2, 1, 0x80000001, "100"), ("one-to-zero", 1, 0, 0, "011")):
-    case("rrx/" + name, "ARM ARM A5.1", BOTH, lambda a: a.dp("mov", 0, 0, rm=1, shift="ror", amount=0, s=True), {0: 0x55, 1: v},
+    case("rrx/" + name, "ARM ARM A5.1.13", BOTH, lambda a: a.dp("mov", 0, 0, rm=1, shift="ror", amount=0, s=True), {0: 0x55, 1: v},
          {0: result}, nzc + "..", carry=carry)
-    case("rrx/%s/no-s" % name, "ARM ARM A5.1", BOTH, lambda a: a.dp("mov", 0, 0, rm=1, shift="ror", amount=0), {0: 0x55, 1: v},
+    case("rrx/%s/no-s" % name, "ARM ARM A5.1.13", BOTH, lambda a: a.dp("mov", 0, 0, rm=1, shift="ror", amount=0), {0: 0x55, 1: v},
          {0: result}, carry=carry)
 
 # ---- logic: V stays, C is the shifter's ------------------------------------------------------------------------------
@@ -253,7 +259,7 @@ for op, name, x, y, result, nz in (
     if op not in ("teq", "mov"):
         case("thumb-" + full, "ARM ARM A7.1 " + op.upper(), BOTH, lambda a, op=op: a.t_alu(op, 0, 1), {0: x, 1: y},
              {} if compare else {0: result}, nz + "...", thumb=True)
-CONSTANT = "ARM ARM A5.1, a constant's carry"                     # bit 31 when the constant is rotated, else C stays
+CONSTANT = "ARM ARM A5.1.3, a constant's carry"                   # bit 31 when the constant is rotated, else C stays
 case("movs-constant/zero", CONSTANT, BOTH, lambda a: a.dp("mov", 0, 0, imm=0, s=True), {0: 0x55}, {0: 0}, "01...")
 case("movs-constant/top-bit", CONSTANT, BOTH, lambda a: a.dp("mov", 0, 0, imm=0x80000000, s=True), {0: 0x55}, {0: 0x80000000}, "101..")
 case("movs-constant/rotated-low", CONSTANT, BOTH, lambda a: a.dp("mov", 0, 0, imm=0x100, s=True), {0: 0x55}, {0: 0x100}, "000..")
@@ -263,7 +269,7 @@ case("ands-constant/rotated", CONSTANT, BOTH, lambda a: a.dp("and", 0, 1, imm=0x
      "001..")
 case("tst-constant/top-bit", CONSTANT, BOTH, lambda a: a.dp("tst", 0, 1, imm=0x80000000), {1: 1}, {}, "011..")
 case("mvns-constant/rotated", CONSTANT, BOTH, lambda a: a.dp("mvn", 0, 0, imm=0xFF000000, s=True), {0: 0x55}, {0: 0x00FFFFFF}, "001..")
-case("ands/shifted-operand", "ARM ARM A4.1 AND, A5.1", BOTH, lambda a: a.dp("and", 0, 1, rm=2, s=True, shift="lsl", amount=1),
+case("ands/shifted-operand", "ARM ARM A4.1 AND, A5.1.5", BOTH, lambda a: a.dp("and", 0, 1, rm=2, s=True, shift="lsl", amount=1),
      {1: 0xFFFFFFFF, 2: 0x80000000}, {0: 0}, "011..")
 case("thumb-movs/zero", "ARM ARM A7.1 MOV (1)", BOTH, lambda a: a.t_movi(0, 0), {0: 0x55}, {0: 0}, "01...", thumb=True)
 case("thumb-movs/255", "ARM ARM A7.1 MOV (1)", BOTH, lambda a: a.t_movi(0, 255), {0: 0x55}, {0: 255}, "00...", thumb=True)
@@ -273,24 +279,24 @@ case("thumb-mov-high/no-flags", "ARM ARM A7.1 MOV (3)", BOTH, lambda a: a.t_mov_
 
 
 # ---- multiplies --------------------------------------------------------------------------------------------------------
-def arm7_carry(a):
-    """C and V, which the ARMv4T leaves undefined after a multiply that sets the flags, made 0 through r12: so nothing
-    here says what they were. r12 is 0 after."""
+def arm7_carry(a, v=True):
+    """C, and after a long multiply V (`v`): the ARMv4T leaves them undefined after a multiply that sets the flags. Made 0
+    through r12, so nothing here says what they were. r12 is 0 after. (V after mul and mla stays: A4.1 MUL, MLA.)"""
     a.mrs(12)
-    a.dp("bic", 12, 12, imm=0x30000000)
+    a.dp("bic", 12, 12, imm=0x30000000 if v else 0x20000000)
     a.msr(8, rm=12)
     a.dp("mov", 12, 0, imm=0)
 
 
 def multiply(name, op, regs, out, nz, **fields):
-    """`op`s: N and Z on both CPUs; C and V stay on the ARM9 alone. And the form without s."""
-    src = "ARM ARM A4.1 " + op.upper()
+    """`op`s: N and Z on both CPUs; C stays on the ARM9 alone, and so does V of a long one. And the form without s."""
+    src, long = "ARM ARM A4.1 " + op.upper(), op not in ("mul", "mla")
 
     def on_arm7(a):
         a.mul(op, s=True, **fields)
-        arm7_carry(a)
+        arm7_carry(a, long)
     case("%ss/%s" % (op, name), src, ARM9, lambda a: a.mul(op, s=True, **fields), regs, out, nz + "...")
-    case("%ss/%s" % (op, name), src, ARM7, on_arm7, regs, {**out, 12: 0}, nz + "00.")
+    case("%ss/%s" % (op, name), src, ARM7, on_arm7, regs, {**out, 12: 0}, nz + ("00." if long else "0.."))
     case("%s/%s/no-s" % (op, name), src, BOTH, lambda a: a.mul(op, **fields), regs, out)
 
 
@@ -318,16 +324,16 @@ def thumb_mul_arm7(a):
     a.align(4, 0x46C0)
     a.t_bx(15)                                                    # on in ARM, where the flags can be written
     a.half(0x46C0)
-    arm7_carry(a)
+    arm7_carry(a, False)
     a.bx(14)
 
 
 for name, x, y, result, nz in (("zero", 0x10000, 0x10000, 0, "01"), ("negative", 0xFFFFFFFF, 1, 0xFFFFFFFF, "10")):
     case("thumb-muls/" + name, "ARM ARM A7.1 MUL", ARM9, lambda a: a.t_alu("mul", 0, 1), {0: x, 1: y}, {0: result}, nz + "...", thumb=True)
-    case("thumb-muls/" + name, "ARM ARM A7.1 MUL", ARM7, thumb_mul_arm7, {0: x, 1: y}, {0: result, 12: 0}, nz + "00.", thumb=True)
+    case("thumb-muls/" + name, "ARM ARM A7.1 MUL", ARM7, thumb_mul_arm7, {0: x, 1: y}, {0: result, 12: 0}, nz + "0..", thumb=True)
 skip("muls/carry", ARM7, "C after a multiply that sets the flags is unpredictable on the ARMv4T (ARM ARM A4.1 MUL)")
 skip("umulls/carry-and-overflow", ARM7, "C and V after a long multiply that sets the flags are unpredictable on the ARMv4T (A4.1 UMULL)")
-skip("mul/rd-is-rm", BOTH, "unpredictable (ARM ARM A4.1 MUL)")
+skip("mul/rd-is-rm", BOTH, "unpredictable in issue E of the ARM ARM (A4.1.33); issue I (p. A4-81) says that it was described so, and is not known to matter")
 skip("umull/one-register-for-both-words", BOTH, "unpredictable (ARM ARM A4.1 UMULL)")
 
 # ---- the ARMv5TE's saturating and 16-bit arithmetic: the ARM9 alone --------------------------------------------------
@@ -348,8 +354,8 @@ def q_stays(a):
     a.qarith("qadd", 3, 2, 2)                                     # does not
 
 
-v5("qadd/q-stays-set", "ARM ARM A2.5", q_stays, {1: 0x7FFFFFFF, 2: 1}, {0: 0x7FFFFFFF, 3: 2}, "....1")
-case("msr/clears-q", "ARM ARM A2.5", ARM9, lambda a: a.msr(8, imm=0), {}, {}, "00000")
+v5("qadd/q-stays-set", "ARM ARM A4.1 QADD (it only ever sets Q); issue E, A10.4: \"The Q flag is sticky\"", q_stays, {1: 0x7FFFFFFF, 2: 1}, {0: 0x7FFFFFFF, 3: 2}, "....1")
+case("msr/clears-q", "ARM ARM A4.1 MSR", ARM9, lambda a: a.msr(8, imm=0), {}, {}, "00000")
 HALVES = {1: 0x00020003, 2: 0x00050007}
 for xy, result in (("bb", 21), ("bt", 15), ("tb", 14), ("tt", 10)):
     v5("smul%s/which-halves" % xy, "ARM ARM A4.1 SMUL<x><y>", lambda a, op="smul" + xy: a.dsp(op, 0, 1, 2), HALVES, {0: result})
@@ -374,19 +380,22 @@ for v, n in ((0, 32), (1, 31), (0xFFFF, 16), (0x7FFFFFFF, 1), (0x80000000, 0)):
 # ---- loads: alignment and signs ------------------------------------------------------------------------------------------
 WORD = {0: b"\x11\x22\x33\x44\x55\x66\x77\x88"}                   # the word 0x44332211
 A41, A71 = "ARM ARM A4.1 ", "ARM ARM A7.1 "
+ROTATED = "GBATEK, Mis-aligned LDR,SWP (rotated read)"           # Thumb's is unpredictable in the ARM ARM (A7.1 LDR); ARM's is defined
 for off, value in enumerate((0x44332211, 0x11443322, 0x22114433, 0x33221144)):
     case("ldr/unaligned-%d" % off, A41 + "LDR", BOTH, lambda a: a.mem(True, 0, 1), {1: At(off)}, {0: value}, mem=WORD)
-    case("thumb-ldr/unaligned-%d" % off, A71 + "LDR (1)", BOTH, lambda a: a.t_memi("ldr", 0, 1, 0), {1: At(off)}, {0: value}, mem=WORD, thumb=True)
-    case("thumb-ldr-register/unaligned-%d" % off, A71 + "LDR (2)", BOTH, lambda a: a.t_mem("ldr", 0, 1, 2), {1: At(0), 2: off}, {0: value}, mem=WORD,
+    case("thumb-ldr/unaligned-%d" % off, ROTATED if off else A71 + "LDR (1)", BOTH, lambda a: a.t_memi("ldr", 0, 1, 0), {1: At(off)}, {0: value}, mem=WORD, thumb=True)
+    case("thumb-ldr-register/unaligned-%d" % off, ROTATED if off else A71 + "LDR (2)", BOTH, lambda a: a.t_mem("ldr", 0, 1, 2), {1: At(0), 2: off}, {0: value}, mem=WORD,
          thumb=True)
     case("ldrb/byte-%d" % off, A41 + "LDRB", BOTH, lambda a: a.mem(True, 0, 1, byte=True), {1: At(off)}, {0: 0x11 * (off + 1)}, mem=WORD)
     case("swp/unaligned-%d" % off, A41 + "SWP", BOTH, lambda a: a.swp(0, 2, 1), {1: At(off), 2: 0xCAFEF00D}, {0: value}, mem=WORD,
          mem_out={0: b"\x0D\xF0\xFE\xCA"})
     case("swpb/byte-%d" % off, A41 + "SWPB", BOTH, lambda a: a.swp(0, 2, 1, byte=True), {1: At(off), 2: 0xCAFEF0AB}, {0: 0x11 * (off + 1)},
          mem=WORD, mem_out={off: b"\xAB"})
-UNALIGNED = "GBATEK, Mis-aligned LDRH and LDRSH"                  # unpredictable in the ARM ARM
+# Unpredictable in the ARM ARM (A4.1 and A7.1 LDRH, LDRSH). The ARM9's value is in DDI 0240B, table 3-10, as well; the ARM7's is
+# GBATEK's alone, and DDI 0029G, table 3-7, shows no rotation: to be tried on a DS.
+UNALIGNED = "GBATEK, Mis-aligned LDRH and LDRSH"
 for form, code, thumb in (("ldrh", lambda a: a.half_mem("ldrh", 0, 1), False), ("thumb-ldrh", lambda a: a.t_memi("ldrh", 0, 1, 0), True)):
-    case(form + "/aligned", A41 + "LDRH", BOTH, code, {1: At(0)}, {0: 0x2211}, mem=WORD, thumb=thumb)
+    case(form + "/aligned", A71 + "LDRH (1)" if thumb else A41 + "LDRH", BOTH, code, {1: At(0)}, {0: 0x2211}, mem=WORD, thumb=thumb)
     case(form + "/unaligned-1", UNALIGNED, ARM9, code, {1: At(1)}, {0: 0x2211}, mem=WORD, thumb=thumb)
     case(form + "/unaligned-1", UNALIGNED, ARM7, code, {1: At(1)}, {0: 0x11000022}, mem=WORD, thumb=thumb)
 SIGNED = {0: b"\x34\x92"}
@@ -402,9 +411,9 @@ case("ldrb/80-has-no-sign", A41 + "LDRB", BOTH, lambda a: a.mem(True, 0, 1, byte
 
 # ---- stores: the bytes around stay ---------------------------------------------------------------------------------------
 STORED = {0: 0xA1B2C3D4}
-FORCED = "GBATEK, Mis-aligned STR and STRH (forced align)"
+FORCED = "GBATEK, Mis-aligned STR and STRH (forced align)"         # STRH's is unpredictable in the ARM ARM; STR's is defined
 for off in range(4):
-    case("str/unaligned-%d" % off, A41 + "STR" if off == 0 else FORCED, BOTH, lambda a: a.mem(False, 0, 1), {**STORED, 1: At(off)}, {},
+    case("str/unaligned-%d" % off, A41 + "STR", BOTH, lambda a: a.mem(False, 0, 1), {**STORED, 1: At(off)}, {},
          mem_out={0: b"\xD4\xC3\xB2\xA1"})
     case("strb/byte-%d" % off, A41 + "STRB", BOTH, lambda a: a.mem(False, 0, 1, byte=True), {**STORED, 1: At(off)}, {}, mem_out={off: b"\xD4"})
     case("strh/offset-%d" % off, A41 + "STRH" if off % 2 == 0 else FORCED, BOTH, lambda a: a.half_mem("strh", 0, 1), {**STORED, 1: At(off)}, {},
@@ -463,10 +472,10 @@ for name, how, index, where, after in (
     v5("ldrd/" + name, A41 + "LDRD, A5.3", lambda a, how=how: a.half_mem("ldrd", 8, 1, **how), regs, {8: word(where), 9: word(where + 4), **base}, mem=AROUND)
     v5("strd/" + name, A41 + "STRD, A5.3", lambda a, how=how: a.half_mem("strd", 8, 1, **how), {**regs, 8: 0xA1B2C3D4, 9: 0x01020304}, base, mem=AROUND,
        mem_out={where: b"\xD4\xC3\xB2\xA1\x04\x03\x02\x01"})
-skip("ldr/writeback-into-its-base", BOTH, "rd is the base that is written back: unpredictable (ARM ARM A5.2)")
+skip("ldr/writeback-into-its-base", BOTH, "rd is the base that is written back: unpredictable (ARM ARM A4.1 LDR, operand restrictions)")
 skip("ldrd/address-not-a-multiple-of-8", ARM9, "unpredictable on the ARMv5TE (ARM ARM A4.1 LDRD)")
 v5("pld/changes-nothing", A41 + "PLD", lambda a: a.word(0xF5D1F004), {1: At(0)}, {}, mem=WORD)      # pld [r1, #4]
-skip("ldrd/odd-register", ARM9, "undefined (ARM ARM A4.1 LDRD)")
+skip("ldrd/odd-register", ARM9, "undefined in the text of ARM ARM A4.1 LDRD, unpredictable in its pseudo-code")
 
 # ---- blocks (ARM ARM A5.4): the lowest register at the lowest address, whatever the direction ------------------------------
 FIRST = {                       # the offset of the first word, by how many registers there are
@@ -491,7 +500,8 @@ for mode, first in FIRST.items():
                  mem=AROUND)
             case("stm/" + name, "ARM ARM A5.4", BOTH, lambda a, m=mode, regs=regs, wb=wb: a.ldm(False, 0, regs, m, wb), {0: At(0), **VALUES}, base,
                  mem=AROUND, mem_out=stored)
-BLOCK = "GBATEK, Writeback with Rb included in Rlist"             # unpredictable in the ARM ARM
+# Unpredictable in the ARM ARM (A4.1 LDM (1), STM (1)). The ARM7's is in DDI 0027D, 4.8.6, as well; the ARM9's is GBATEK's alone.
+BLOCK = "GBATEK, Writeback with Rb included in Rlist"
 case("ldm/base-in-list-no-wb", A41 + "LDM (1)", BOTH, lambda a: a.ldm(True, 1, (0, 1, 2)), {1: At(0)}, {0: word(0), 1: word(4), 2: word(8)}, mem=AROUND)
 for name, regs, loaded, after in (("only", (1,), {}, 4), ("first", (1, 2), {2: word(4)}, 8), ("middle", (0, 1, 2), {0: word(0), 2: word(8)}, 12)):
     full, code = "ldm/base-%s-in-list-wb" % name, lambda a, regs=regs: a.ldm(True, 1, regs, "ia", True)
@@ -505,8 +515,8 @@ for form, code, thumb in (("stm", lambda a, regs: a.ldm(False, 1, regs, "ia", Tr
              mem_out={0: le(0x11223344), 4: base, 8: le(0x55667788)}, thumb=thumb)
     case(form + "/base-lowest-wb", A41 + "STM (1), A7.1 STMIA", BOTH, lambda a, code=code: code(a, (1, 2)), regs, {1: At(8)},
          mem_out={0: At(0), 4: le(0x55667788)}, thumb=thumb)
-case("ldm/unaligned-base", "ARM ARM A5.4", BOTH, lambda a: a.ldm(True, 0, (1, 2), "ia", True), {0: At(2)}, {0: At(10), 1: word(0), 2: word(4)}, mem=AROUND)
-case("stm/unaligned-base", "ARM ARM A5.4", BOTH, lambda a: a.ldm(False, 0, (1, 2), "db", True), {0: At(3), 1: 0x11223344, 2: 0x55667788}, {0: At(-5)},
+case("ldm/unaligned-base", A41 + "LDM (1)", BOTH, lambda a: a.ldm(True, 0, (1, 2), "ia", True), {0: At(2)}, {0: At(10), 1: word(0), 2: word(4)}, mem=AROUND)
+case("stm/unaligned-base", A41 + "STM (1)", BOTH, lambda a: a.ldm(False, 0, (1, 2), "db", True), {0: At(3), 1: 0x11223344, 2: 0x55667788}, {0: At(-5)},
      mem=AROUND, mem_out={-8: le(0x11223344) + le(0x55667788)})
 case("thumb-ldm/two", A71 + "LDMIA", BOTH, lambda a: a.t_block(True, 0, (1, 2)), {0: At(0)}, {0: At(8), 1: word(0), 2: word(4)}, mem=AROUND, thumb=True)
 case("thumb-ldm/base-in-list", A71 + "LDMIA", BOTH, lambda a: a.t_block(True, 1, (0, 1, 2)), {1: At(0)}, {0: word(0), 1: word(4), 2: word(8)},
@@ -600,10 +610,7 @@ switch("bl-arm", A41 + "B, BL", BOTH, arm_bl, {}, 0x23, {14: Code("next")}, "...
 switch("bl-not-taken-keeps-lr", A41 + "B, BL", BOTH, lambda a: arm_bl(a, 0), {}, 3, {}, ".....", starts=["00000", "10111"])
 
 
-LR_KEPT = "core/src/discover.rs takes lr for a return address set for this transfer although a call has returned since: " \
-          "`bx r8` is made a call that comes back to `next`, not the function's return"
-
-KNOWN_SAYS = {LR_KEPT: r"ndskit: call to a non-entry FFFFFFF0 \(ARM[79], lr [0-9A-F]{8}, sp BDBDBDBD\)\n +during [^\n]*: switch/mov-lr-pc-bx, vector 1"}     # {why: all that the run says}
+KNOWN_SAYS = {}                                                   # {why, as in Case.known: all that the run says, a pattern}
 
 
 def mov_lr_pc(a):
@@ -618,8 +625,7 @@ def mov_lr_pc(a):
     a.t_bx(14)
 
 
-switch("mov-lr-pc-bx", "ARM ARM A2.4.3", BOTH, mov_lr_pc, {0: Code("thumb", 1)}, 0x23, {14: Code("next")}, entries=(("thumb", 1),),
-       known={"recompiled": LR_KEPT})
+switch("mov-lr-pc-bx", "ARM ARM A2.4.3", BOTH, mov_lr_pc, {0: Code("thumb", 1)}, 0x23, {14: Code("next")}, entries=(("thumb", 1),))
 
 
 def mov_lr_pc_stack(a):
@@ -736,6 +742,11 @@ def arm_pops(a):
     a.pop([5, 15])
 
 
+def arm_pops_odd(a):
+    a.dp("add", 14, 14, imm=1)                                    # the address of `next`, bit 0 set
+    arm_pops(a)
+
+
 OUT = {14: Code("next")}, {14: Code("next", 1)}
 switch("thumb-pop-pc-bit-0-clear", A71 + "POP", ARM9, lambda a: returns(a, thumb_pops, False), {13: At(0)}, 0x23, OUT[0],
        mem_out={-4: Code("next")})                                # the ARMv5: back to ARM
@@ -746,7 +757,9 @@ switch("thumb-pop-pc-bit-0-set", A71 + "POP", BOTH, lambda a: returns(a, thumb_p
 switch("ldm-pc-to-arm", A41 + "LDM (1)", BOTH, lambda a: returns(a, arm_pops, False), {5: 0x12345678, 13: At(0)}, 0x23, OUT[0], ".....",
        mem_out={-8: le(0x12345678), -4: Code("next")})
 switch("ldm-pc-to-thumb", A41 + "LDM (1)", ARM9, lambda a: returns(a, arm_pops), {5: 0x12345678, 13: At(0)}, 0x23, OUT[1], thumb=True,
-       mem_out={-8: le(0x12345678), -4: Code("next", 1)})
+       mem_out={-8: le(0x12345678), -4: Code("next", 1)})        # (with bit 15 of CP15's control register clear: DDI 0201D, 2.3)
+switch("ldm-pc-bit-0-stays-arm", A41 + "LDM (1)", ARM7, lambda a: returns(a, arm_pops_odd, False), {5: 0x12345678, 13: At(0)}, 0x23, OUT[1], ".....",
+       mem_out={-8: le(0x12345678), -4: Code("next", 1)})        # the ARMv4T: bits 1-0 say nothing, still ARM
 
 
 def arm_to_pc(a, how, to_thumb):
@@ -766,8 +779,8 @@ switch("ldr-pc-to-arm", A41 + "LDR", BOTH, lambda a: arm_to_pc(a, lambda a: a.me
        mem={0: Code("there")}, entries=(("there", 0),))
 switch("ldr-pc-to-thumb", A41 + "LDR", ARM9, lambda a: arm_to_pc(a, lambda a: a.mem(True, 15, 13), True), {13: At(0)}, 0x13, {},
        mem={0: Code("there", 1)}, entries=(("there", 1),))
-for name, src in (("ldr", "LDR"), ("ldm", "LDM (1)")):
-    skip("switch/%s-pc-to-thumb" % name, ARM7, "an address with bit 0 set loaded into pc is unpredictable on the ARMv4T (ARM ARM A4.1 %s)" % src)
+switch("ldr-pc-bit-0-stays-arm", A41 + "LDR", ARM7, lambda a: arm_to_pc(a, lambda a: a.mem(True, 15, 13), False), {13: At(0)}, 0x12, {}, ".....",
+       mem={0: Code("there", 1)}, entries=(("there", 0),))
 switch("mov-pc-stays-arm", A41 + "MOV", BOTH, lambda a: arm_to_pc(a, lambda a: a.dp("mov", 15, 0, rm=0), False), {0: Code("there")}, 0x12, {}, ".....",
        entries=(("there", 0),))
 skip("switch/bx-to-2-mod-4", BOTH, "bx to an address with bits 1-0 = 10 is unpredictable (ARM ARM A4.1 BX)")

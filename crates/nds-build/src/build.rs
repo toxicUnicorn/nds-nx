@@ -7,7 +7,7 @@ use crate::{buildid, icon, nro, rominfo};
 use nds_core::recompile::{self, Options};
 use nds_core::rom::Rom;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -354,6 +354,49 @@ fn mtime(p: &Path) -> Option<std::time::SystemTime> {
     std::fs::metadata(p).and_then(|m| m.modified()).ok()
 }
 
+/// The sums of the files' contents, each file read once in a build. The cache goes by what is in a file and not by its
+/// time: a copy may keep an old time, a disk may tell times apart by whole seconds, and a spoilt file has a new one.
+struct Sums(Mutex<HashMap<PathBuf, Option<String>>>, std::time::SystemTime);
+
+impl Sums {
+    fn new() -> Sums {
+        Sums(Mutex::default(), std::time::SystemTime::now())
+    }
+    /// None: it cannot be read.
+    fn of(&self, p: &Path) -> Option<String> {
+        if let Some(x) = self.0.lock().unwrap().get(p) {
+            return x.clone();
+        }
+        let x = file_sum(p);
+        // (two threads may have read it at once: the first word stays)
+        self.0.lock().unwrap().entry(p.into()).or_insert(x).clone()
+    }
+}
+
+fn file_sum(p: &Path) -> Option<String> {
+    std::fs::read(p).ok().map(|b| hex(&Sha256::digest(b)))
+}
+
+/// Whether a file in `recomp` is one the recompiler writes and the compiler reads. (Anything else there is no part of the
+/// game: it is neither compiled nor taken away.)
+fn is_generated(p: &Path) -> bool {
+    let n = p.file_name().unwrap_or_default().to_string_lossy();
+    n == "modules.cpp" || n.starts_with("p_") && (n.ends_with(".cpp") || n.ends_with(".h"))
+}
+
+/// Every such file by name and content: .done has it, so that one that is gone, changed or more is noticed.
+fn written(recomp: &Path) -> std::io::Result<String> {
+    let mut l = vec![];
+    for e in std::fs::read_dir(recomp)? {
+        let e = e?;
+        if is_generated(&e.path()) {
+            l.push(format!("{} {}", e.file_name().to_string_lossy(), hex(&Sha256::digest(std::fs::read(e.path())?))));
+        }
+    }
+    l.sort();
+    Ok(stamp(&l))
+}
+
 /// What a step was made by: its command line, hashed.
 fn stamp(words: &[String]) -> String {
     let mut h = Sha256::new();
@@ -364,20 +407,46 @@ fn stamp(words: &[String]) -> String {
     hex(&h.finalize())
 }
 
-fn needed(j: &Job, line: &str) -> bool {
-    let Some(t) = mtime(&j.obj) else { return true };
-    if std::fs::read_to_string(j.obj.with_extension("o.cmd")).map_or(true, |c| c != line) {
-        return true;
-    }
-    let Ok(d) = std::fs::read_to_string(j.obj.with_extension("o.d")) else { return true };
+/// What the object's .o.cmd has to say for it to be used again: `line` (what it is compiled by), its own sum, and that
+/// of the source and all else its .d names. None: something of it is not there.
+fn state(j: &Job, line: &str, sums: &Sums) -> Option<String> {
+    let list = deps(&std::fs::read_to_string(j.obj.with_extension("o.d")).ok()?);
     // (a .d that names nothing is cut short: it tells nothing of what the object was made of)
-    let list = deps(&d);
-    list.is_empty() || mtime(&j.src).is_none_or(|m| m > t) || list.iter().any(|p| mtime(p).is_none_or(|m| m > t))
+    if list.is_empty() {
+        return None;
+    }
+    let mut of = vec![sums.of(&j.src)?];
+    for p in &list {
+        of.push(s(p));
+        of.push(sums.of(p)?);
+    }
+    Some(format!("{line}\n{}\n{}\n", file_sum(&j.obj)?, stamp(&of)))
+}
+
+fn needed(j: &Job, line: &str, sums: &Sums) -> bool {
+    match std::fs::read_to_string(j.obj.with_extension("o.cmd")) {
+        // (the command first: the rest is read only when it is the same)
+        Ok(was) if was.lines().next() == Some(line) => state(j, line, sums).is_none_or(|now| now != was),
+        _ => true,
+    }
+}
+
+/// The .o.cmd of an object just compiled. Not written when something it was made of changed since the sums were
+/// begun: what the compiler read may not be what was summed, and the object is compiled again the next time. (What is
+/// not seen: a file first read here, which someone replaced while the compiler ran by another of an old time.)
+fn finished(j: &Job, line: &str, sums: &Sums) {
+    let list = std::fs::read_to_string(j.obj.with_extension("o.d")).map(|d| deps(&d)).unwrap_or_default();
+    if let Some(now) = state(j, line, sums) {
+        if !list.iter().any(|p| mtime(p).is_none_or(|m| m > sums.1)) {
+            let _ = std::fs::write(j.obj.with_extension("o.cmd"), now);
+        }
+    }
 }
 
 /// Compiles what changed on `jobs` cores; false (its message said) when one does not.
 fn compile_all(cc: &Compiler, launcher: &Option<PathBuf>, list: &[Job], jobs: usize, devkitpro_env: &Option<PathBuf>,
                say: &(dyn Fn(&str) + Sync)) -> bool {
+    let sums = Sums::new();
     let command = |j: &Job| {
         let mut words: Vec<String> = vec![];
         words.extend(j.flags.iter().cloned());
@@ -385,10 +454,23 @@ fn compile_all(cc: &Compiler, launcher: &Option<PathBuf>, list: &[Job], jobs: us
         words
     };
     let id = compiler_id(cc, launcher);
-    let todo: Vec<(&Job, Vec<String>, String)> = list.iter()
+    let mut todo: Vec<(&Job, Vec<String>, String)> = list.iter()
         .map(|j| { let w = command(j); let mut v = w.clone(); v.push(id.clone()); let line = stamp(&v); (j, w, line) })
-        .filter(|(j, _, line)| needed(j, line))
         .collect();
+    // (every object is read: on all the cores)
+    let old: Vec<AtomicBool> = todo.iter().map(|_| AtomicBool::new(false)).collect();
+    let next = AtomicUsize::new(0);
+    std::thread::scope(|sc| {
+        for _ in 0..jobs.max(1).min(todo.len()) {
+            sc.spawn(|| loop {
+                let k = next.fetch_add(1, Ordering::Relaxed);
+                let Some((j, _, line)) = todo.get(k) else { return };
+                old[k].store(needed(j, line, &sums), Ordering::Relaxed);
+            });
+        }
+    });
+    let mut k = old.iter();
+    todo.retain(|_| k.next().unwrap().load(Ordering::Relaxed));
     let (next, done, failed) = (AtomicUsize::new(0), AtomicUsize::new(0), AtomicBool::new(false));
     let out = Mutex::new(());
     std::thread::scope(|sc| {
@@ -410,10 +492,12 @@ fn compile_all(cc: &Compiler, launcher: &Option<PathBuf>, list: &[Job], jobs: us
                 }
                 hide(&mut c);
                 let r = c.output();
+                if r.as_ref().is_ok_and(|o| o.status.success()) {
+                    finished(j, line, &sums);
+                }
                 let _held = out.lock().unwrap();
                 match r {
                     Ok(o) if o.status.success() => {
-                        let _ = std::fs::write(j.obj.with_extension("o.cmd"), line);
                         let n = done.fetch_add(1, Ordering::Relaxed) + 1;
                         say(&format!("[{n}/{}] {}", todo.len(), j.src.file_name().unwrap_or_default().to_string_lossy()));
                         let warn = String::from_utf8_lossy(&o.stderr);
@@ -527,7 +611,8 @@ pub fn build(a: &Request, say: &(dyn Fn(&str) + Sync)) -> Result<PathBuf, String
         sum.push_str(" literals read");
     }
     let done = recomp.join(".done");
-    if std::fs::read_to_string(&done).is_ok_and(|t| t == sum) {
+    let as_it_was = |t: String| t.strip_prefix(&sum).is_some_and(|r| r.strip_prefix('\n').is_some_and(|r| written(&recomp).is_ok_and(|w| w == r)));
+    if std::fs::read_to_string(&done).is_ok_and(as_it_was) {
         say(&format!("== {title}: already recompiled"));
     } else {
         say(&format!("== recompiling {title}"));
@@ -557,7 +642,7 @@ pub fn build(a: &Request, say: &(dyn Fn(&str) + Sync)) -> Result<PathBuf, String
         let rom = Rom::new(data).map_err(|e| e.to_string())?;
         let mut log = |s: String| say(&s);
         recompile::cartridge(&rom, &recomp, &opt, &mut log).map_err(|e| e.to_string())?;
-        std::fs::write(&done, &sum).map_err(io)?;
+        std::fs::write(&done, format!("{sum}\n{}", written(&recomp).map_err(io)?)).map_err(io)?;
     }
 
     let mut pic = a.icon.clone();
@@ -623,7 +708,7 @@ pub fn build(a: &Request, say: &(dyn Fn(&str) + Sync)) -> Result<PathBuf, String
     }
     list.push(Job { src: bi, obj: nx.join("build_info.o"), flags: own.clone() });
     let mut srcs: Vec<PathBuf> = std::fs::read_dir(&recomp).map_err(io)?.flatten().map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "cpp")).collect();
+        .filter(|p| is_generated(p) && p.extension().is_some_and(|x| x == "cpp")).collect();
     srcs.sort();
     for p in srcs {
         let n = p.file_stem().unwrap().to_string_lossy().to_string();
@@ -647,10 +732,14 @@ pub fn build(a: &Request, say: &(dyn Fn(&str) + Sync)) -> Result<PathBuf, String
     words.extend(cc.before.iter().cloned());
     words.push(format!("@{}", s(&rsp)));
     words.extend(cc.libs.iter().cloned());
-    let line = stamp(&words) + &stamp(&[objs.clone(), link_inputs(&words), compiler_id(&cc, &None)]);
-    let stale = mtime(&elf).is_none_or(|t| list.iter().any(|j| mtime(&j.obj).is_none_or(|m| m > t)))
-        || !build.join("game.map").exists()                 // (kept with the ELF: made by the same link)
-        || std::fs::read_to_string(build.join("game.elf.cmd")).map_or(true, |c| c != line);
+    let mut of = vec![objs.clone(), link_inputs(&words), compiler_id(&cc, &None)];
+    for j in &list {
+        of.push(file_sum(&j.obj).ok_or_else(|| format!("{} is gone", s(&j.obj)))?);
+    }
+    let line = stamp(&words) + &stamp(&of);
+    let made = |sum: String| format!("{line}\n{sum}\n");
+    let stale = !build.join("game.map").exists()             // (kept with the ELF: made by the same link)
+        || std::fs::read_to_string(build.join("game.elf.cmd")).map_or(true, |c| file_sum(&elf).map(made) != Some(c));
     if stale {
         say("linking");
         std::fs::write(&rsp, &objs).map_err(io)?;
@@ -666,7 +755,8 @@ pub fn build(a: &Request, say: &(dyn Fn(&str) + Sync)) -> Result<PathBuf, String
             say(String::from_utf8_lossy(&o.stderr).trim_end());
             return Err("the program does not link (the lines above say why)".into());
         }
-        std::fs::write(build.join("game.elf.cmd"), &line).map_err(io)?;
+        let sum = file_sum(&elf).ok_or("the linker said it was done, and there is no program")?;
+        std::fs::write(build.join("game.elf.cmd"), made(sum)).map_err(io)?;
     }
 
     if !a.no_rom {
@@ -1001,6 +1091,30 @@ printf '%s: %s %s\n' "$(e "$obj")" "$(e "$src")" "$(e "$(dirname "$src")/h.h")" 
 
     #[cfg(unix)]
     #[test]
+    fn an_object_whose_header_changed_meanwhile_is_not_finished() {
+        let d = scratch("meanwhile");
+        let (src, h, obj) = (d.join("a.cpp"), d.join("h.h"), d.join("a.o"));
+        for p in [&src, &h, &obj] {
+            std::fs::write(p, "").unwrap();
+        }
+        std::fs::write(d.join("a.o.d"), format!("a.o: {} {}", s(&src), s(&h))).unwrap();
+        ago(&src, 50);
+        ago(&h, 50);
+        let j = Job { src, obj, flags: vec![] };
+        let sums = Sums::new();
+        assert!(needed(&j, "line", &sums), "it has no .o.cmd");
+        std::fs::write(&h, "another").unwrap(); // (its sum is taken already; the compiler reads this)
+        std::fs::File::options().write(true).open(&h).unwrap().set_modified(SystemTime::now() + Duration::from_secs(5)).unwrap();
+        finished(&j, "line", &sums);
+        assert!(!d.join("a.o.cmd").exists());
+        ago(&h, 50);
+        let sums = Sums::new();
+        finished(&j, "line", &sums);
+        assert!(d.join("a.o.cmd").exists() && !needed(&j, "line", &sums) && needed(&j, "another line", &sums));
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn only_what_changed_is_compiled_again() {
         let d = scratch("compile");
         let (src, h) = (d.join("a.cpp"), d.join("h.h"));
@@ -1014,9 +1128,11 @@ printf '%s: %s %s\n' "$(e "$obj")" "$(e "$src")" "$(e "$(dirname "$src")/h.h")" 
         assert_eq!(runs(), 1, "the first build compiles");
         assert!(compile_all(&cc, &None, &job(&["-O1"]), 2, &None, &quiet));
         assert_eq!(runs(), 1, "a build with nothing changed compiles nothing");
-        ago(&src, 150); // (the header alone made after the object)
-        ago(&d.join("a.o"), 100);
-        ago(&h, 50);
+        ago(&h, 50); // (a new time alone)
+        assert!(compile_all(&cc, &None, &job(&["-O1"]), 2, &None, &quiet));
+        assert_eq!(runs(), 1, "a header touched");
+        std::fs::write(&h, "int h;").unwrap();
+        ago(&h, 500);
         assert!(compile_all(&cc, &None, &job(&["-O1"]), 2, &None, &quiet));
         assert_eq!(runs(), 2, "a header it was made of changed");
         assert!(compile_all(&cc, &None, &job(&["-O2"]), 2, &None, &quiet));

@@ -1,5 +1,6 @@
 # Every push: the short set. Every pull request: the set for every change. The checks and what they mean are
-# tests/check.py's; the same command runs them on any Linux. Nothing here is written to the repository.
+# tests/check.py's; the same command runs them on any Linux. Nothing here is written to the repository. No cache:
+# cargo builds from a spoilt one without a word (KAN-324), and what it would keep is made again in under a minute.
 name: checks
 on:
   push:
@@ -25,12 +26,6 @@ jobs:
         run: |
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
           sudo apt-get update -q && sudo apt-get install -qy g++ cmake ninja-build
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cache/nds-nx/ws-test
-          key: rust-${{ runner.os }}-${{ runner.arch }}-1.100.1-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}
       - name: the core
         run: python3 tests/ci.py core
       - name: checks

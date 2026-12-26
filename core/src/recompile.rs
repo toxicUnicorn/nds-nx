@@ -243,7 +243,7 @@ fn number(cpu: Cpu) -> u32 {
 impl Module {
     /// Of a finished run, the functions in `within` (all, when None).
     fn new(name: String, cpu: Cpu, segs: Vec<Arc<Loaded>>, run: Program, within: Option<Arc<Loaded>>) -> Module {
-        let inside = |a: u32| within.as_ref().is_none_or(|s| s.seg.base <= a && a < s.end());
+        let inside = |a: u32| within.as_ref().is_none_or(|s| s.holds(a));
         let mut funcs: Vec<Arc<Function>> = run.functions().iter().filter(|f| inside(f.entry)).cloned().collect();
         funcs.sort_by_key(|f| f.key());
         Module {
@@ -368,11 +368,11 @@ impl Module {
             let Some(s) = self.mem.seg(lo) else { continue };
             // on into the next segment where an instruction runs into it (a Thumb BL's second half), as it was read
             let mut end = s.end();
-            while end < hi {
-                let Some(n) = self.mem.seg(end) else { break };
+            while end < hi as u64 {
+                let Some(n) = self.mem.seg(end as u32) else { break };
                 end = n.end();
             }
-            let hi = hi.min(end);
+            let hi = end.min(hi as u64) as u32;
             match out.last_mut() {
                 Some(last) if lo <= last.1 => last.1 = last.1.max(hi),
                 _ => out.push((lo, hi)),
@@ -496,10 +496,10 @@ impl Whole<'_> {
     fn overlay_run(&self, o: &Overlay, seg: &Arc<Loaded>, foreign: &Reached, base: &Program) -> Run {
         let mut segs = self.segs.clone();
         segs.push(seg.clone());
-        let hides = self.segs.iter().any(|s| seg.seg.base < s.end() && s.seg.base < seg.end());
+        let hides = self.segs.iter().any(|s| (seg.seg.base as u64) < s.end() && (s.seg.base as u64) < seg.end());
         let mut seeds = self.seeds.clone();
         if o.id >= FIRST_COPY {
-            seeds.extend(self.proven.iter().filter(|&&k| seg.seg.base <= k && k < seg.end()));
+            seeds.extend(self.proven.iter().filter(|&&k| seg.holds(k)));
         }
         let mem = Memory::new(&segs, arch(self.cpu));
         // its static initialisers
@@ -512,7 +512,7 @@ impl Whole<'_> {
         let areas = self.rom.overlays(self.cpu).iter().map(|p| (p.ram, p.ram.wrapping_add(p.ram_size)));
         p.areas = areas.filter(|&(a, b)| b <= lo || a >= hi).collect();
         let p = p.run();
-        let inside = |a: u32| seg.seg.base <= a && a < seg.end();
+        let inside = |a: u32| seg.holds(a);
         let mut outside: BTreeSet<(u32, bool)> = BTreeSet::new();
         let mut program = Vec::new();
         let mut code: Set<u32> = Set::default();
@@ -525,7 +525,7 @@ impl Whole<'_> {
             }
         }
         // pointers in its data and literal pools (a vtable of a class whose methods another overlay holds)
-        for (a, v) in (seg.seg.base..seg.end().saturating_sub(3)).step_by(4).filter_map(|a| Some((a, p.mem.u32(a)?))) {
+        for (a, v) in (seg.seg.base as u64..seg.end().saturating_sub(3)).step_by(4).filter_map(|a| Some((a as u32, p.mem.u32(a as u32)?))) {
             if !code.contains(&a) && v != 0 && (v & 1 != 0 || v & 3 == 0) && !p.mem.inside(v & !1, 1) {
                 outside.insert((v & !1, v & 1 != 0));
             }
@@ -558,7 +558,7 @@ impl Whole<'_> {
             for (i, _) in &list {
                 for &(to, thumb) in &runs[i].outside {
                     for (k, (_, seg)) in self.overlays.iter().enumerate() {
-                        if k != *i && seg.seg.base <= to && to < seg.end() && reached[k].insert((to, thumb)) && !todo.contains(&k) {
+                        if k != *i && seg.holds(to) && reached[k].insert((to, thumb)) && !todo.contains(&k) {
                             todo.push(k);
                         }
                     }
@@ -631,9 +631,9 @@ fn programs(rom: &Rom, opt: &Options, log: &mut dyn FnMut(String)) -> Result<Vec
                 whole.proven.push(key);
             }
             // an overlay's place is only tried: another overlay may have been there
-            if whole.overlays.iter().any(|(_, s)| s.seg.base <= key && key < s.end()) {
+            if whole.overlays.iter().any(|(_, s)| s.holds(key)) {
                 whole.known.push((key & !1, key & 1 != 0));
-            } else if whole.segs.iter().any(|s| s.seg.base <= key && key < s.end()) {
+            } else if whole.segs.iter().any(|s| s.holds(key)) {
                 whole.seeds.push(key);
             }
         }

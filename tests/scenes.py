@@ -18,7 +18,7 @@ Three things that are not one another: that the runtime asked for the right pict
 of the 2D alone is none.
 
 melonDS's part needs mdsrun and ref3d (tools/mdsrun/CMakeLists.txt) in $NDS_MDSRUN, or ~/nds-work/mdsrun. Where they
-are not, it is counted as skipped. blend and pace are held to melonDS too, by the same cartridge.
+are not, it is counted as incomplete. blend and pace are held to melonDS too, by the same cartridge.
 
 The colours wanted are worked out by hand from GBATEK (blending: (a * EVA + b * EVB) / 16, 3D alpha n as n + 1 of 32)
 with the rounding of melonDS's source, never taken from what was seen."""
@@ -49,7 +49,7 @@ RED, GREEN, BLUE, WHITE = 0x001F, 0x03E0, 0x7C00, 0x7FFF
 
 
 class Count:
-    run = failed = skipped = 0
+    run = failed = skipped = incomplete = 0
 
     def check(self, what, got, want):
         self.run += 1
@@ -64,6 +64,11 @@ class Count:
             self.skip(1, "KNOWN difference: %s: melonDS %s, we %s" % (what, theirs, want))
         else:
             self.check("%s: no longer the known difference (melonDS %s, we %s), melonDS now" % (what, theirs, want), got, theirs)
+
+    def missing(self, n, why):
+        """Not compared, for want of a tool."""
+        self.incomplete += n
+        print("incomplete: %d, %s" % (n, why), flush=True)
 
     def skip(self, n, why):
         self.skipped += n
@@ -407,7 +412,7 @@ def blend(m, n):
     n.check("the pictures differ from each other (window and sprite)", sums["a window"] != sums["a window over the side"], True)
     print("blend: %d scenes; 2D of \"8/8\" %s, of \"a window\" %s" % (len(names), sums["8/8"], sums["a window"]))
     if not m.has_melonds:
-        n.skip(len(names), "blend in melonDS: no mdsrun")
+        n.missing(len(names), "blend in melonDS: no mdsrun")
     for off, code in ((0, 0), (1, 1)):                  # (the compositor; and wanted a step too red: every row must fail)
         p = subprocess.run([m.compose, str(off)], capture_output=True, text=True, timeout=60, env=runenv.clean())
         ran, bad = (int(x) for x in re.search(r"composed: (\d+) run, (\d+) failed", p.stdout).groups())
@@ -600,7 +605,7 @@ def differing(a, b):
 def raster(m, n):
     ref3d = os.path.join(MDSRUN, "ref3d")
     if not os.path.isfile(ref3d):
-        n.skip(len(m.files), "raster: no ref3d; the jobs were not drawn")
+        n.missing(len(m.files), "raster: no ref3d; the jobs were not drawn")
         return
 
     def drawn(path):
@@ -740,7 +745,7 @@ def pace(m, n):
     a, b = lists["every other VBlank"], lists["1 and 3 in turn"]
     n.check("two schedules of one average, two lists", (sum(a) / len(a) == sum(b) / len(b), a != b), (True, True))
     if not m.has_melonds:
-        n.skip(len(names), "pace in melonDS: no mdsrun")
+        n.missing(len(names), "pace in melonDS: no mdsrun")
         return
     # melonDS counts from another VBlank: one shift for all the scenes, found where one update is left out (no other
     # shift fits there), and then the same VBlanks bring a new picture in both
@@ -782,7 +787,7 @@ def main():
     finally:
         if not a.out:
             shutil.rmtree(out, ignore_errors=True)
-    print("cases: %d run, %d failed, %d skipped" % (n.run, n.failed, n.skipped))
+    print("cases: %d run, %d failed, %d skipped, %d incomplete" % (n.run, n.failed, n.skipped, n.incomplete))
     print("scenes: %s" % ("FAILED" if n.failed else "all as expected%s" % ("" if m.has_melonds else ", nothing held to melonDS")))
     return n.failed != 0
 
