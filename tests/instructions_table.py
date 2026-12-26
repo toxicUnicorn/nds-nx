@@ -603,6 +603,8 @@ switch("bl-not-taken-keeps-lr", A41 + "B, BL", BOTH, lambda a: arm_bl(a, 0), {},
 LR_KEPT = "core/src/discover.rs takes lr for a return address set for this transfer although a call has returned since: " \
           "`bx r8` is made a call that comes back to `next`, not the function's return"
 
+KNOWN_SAYS = {LR_KEPT: r"ndskit: call to a non-entry FFFFFFF0 \(ARM[79], lr [0-9A-F]{8}, sp BDBDBDBD\)\n +during [^\n]*: switch/mov-lr-pc-bx, vector 1"}     # {why: all that the run says}
+
 
 def mov_lr_pc(a):
     a.dp("mov", 8, 0, rm=14)

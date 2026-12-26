@@ -130,11 +130,17 @@ class Jail:
             'mount --bind "$J" /srv/w', 'mount --bind "$RUSTUP" /srv/rustup', "mount -o remount,ro,bind /srv/rustup",
             'mount --bind "$BIN" /srv/bin', "mount -o remount,ro,bind /srv/bin", 'mount --bind "$MUTANTS" /srv/mutants',
             "mount -o remount,ro,bind /srv/mutants", "for x in /home /mnt /media /tmp /var/tmp; do mount -t tmpfs none $x; done",
+            # what else is mounted: the system to be read, another volume (/data, /run ...) hidden; the root last: /srv/w is bound by now
+            r"""awk '{print $5, $6}' /proc/self/mountinfo | while read -r at how; do at=$(printf '%b' "$at"); case "$at" in
+                /|/srv|/srv/*|/proc|/proc/*|/sys|/sys/*|/dev|/dev/pts|/home|/mnt|/media|/tmp|/var/tmp) ;;
+                /usr|/usr/*|/etc|/etc/*|/lib*|/bin|/init) [ ! -e "$at" ] || mount -o "remount,bind,$(echo "$how" | sed 's/^rw/ro/')" "$at";;
+                *) [ ! -d "$at" ] || mount -t tmpfs none "$at";; esac; done""",
+            "mount -o remount,ro,bind /", "mount -t proc none /proc",      # (a /proc of its own: no process of the user's in it)
             "ip link set lo up 2>/dev/null || true", 'cd "$1"; shift', 'exec "$@"'])
         e = {"J": self.d, "RUSTUP": os.path.expanduser("~/.rustup"), "BIN": os.path.expanduser("~/.cargo/bin"), "MUTANTS": self.tool,
              "HOME": "/srv/w/home", "LOCALAPPDATA": "/srv/w/home", "TMPDIR": "/srv/w/tmp", "CARGO_HOME": "/srv/w/cargo", "RUSTUP_HOME": "/srv/rustup",
              "RUSTUP_TOOLCHAIN": RUST, "CARGO_NET_OFFLINE": "true", "PATH": "/srv/mutants:/srv/bin:/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1", "LANG": "C.UTF-8"}
-        return subprocess.run(["unshare", "-rmn", "--pid", "--fork", "--kill-child", "bash", "-c", inside, "jail", cwd, *cmd], env={**e, **(env or {})},
+        return subprocess.run(["unshare", "-rmn", "--pid", "--fork", "--kill-child", "bash", "-o", "pipefail", "-c", inside, "jail", cwd, *cmd], env={**e, **(env or {})},
                               capture_output=True, text=True, errors="replace", timeout=timeout, **more)
 
 
@@ -167,8 +173,12 @@ def outcomes(d):
         if o["scenario"] == "Baseline":
             continue
         m = o["scenario"]["Mutant"]
+        with open(os.path.join(d, "mutants.out", o["log_path"]), encoding="utf-8", errors="replace") as f:
+            built = re.search(r"^ +Compiling %s v" % re.escape(m["package"]), f.read().split("\n*** result", 1)[0], re.M)     # (its first step is the build)
         out.append({"name": m["name"], "file": m["file"], "line": m["span"]["start"]["line"], "state": STATES.get(o["summary"], o["summary"]),
                     "diff": os.path.join(d, "mutants.out", o["diff_path"]) if o.get("diff_path") else None, "stage": 1})
+        if not built:                                   # (cargo goes by the files' times, and a clock set back, as WSL's is, hides a change)
+            out[-1].update(state="not run", why="cargo did not build it: what ran was the mutant before it")
     whole = bool(base) and base[0]["summary"] == "Success" and len(out) == r.get("total_mutants", -1)
     return sorted(out, key=lambda m: (m["file"], m["line"], m["name"])), whole
 
@@ -218,14 +228,34 @@ def trial(work, jobs):
     check("the run is whole", whole)
     check("a function with an exact test: each mutant killed (%s)" % of("exact"), of("exact") == {"killed"})
     check("one called and not looked at: some missed (%s)" % of("called"), "missed" in of("called"))
+    stale = [m["name"] for m in found if m["state"] == "not run"]
+    check("each was built (not: %s; did the clock go back?)" % stale, not stale)
     check("a loop that no longer ends: a timeout, not a kill (%s)" % of("turns"), "timeout" in of("turns"))
+    logs = os.path.join(work, "toy-out", "mutants.out", "log")
+    first = sorted(x for x in os.listdir(logs) if x != "baseline.log")[0]
+    with open(os.path.join(logs, first), encoding="utf-8") as f:
+        text = f.read()
+    with open(os.path.join(logs, first), "w", encoding="utf-8") as f:
+        f.write(text.replace("   Compiling toy v", "       Fresh toy v"))
+    check("one that cargo did not build is no result", sum(m["state"] == "not run" for m in outcomes(os.path.join(work, "toy-out"))[0]) == len(stale) + 1)
     red, whole, _ = mutate(jail, toy("red", ("(4), 7)", "(4), 8)")), "red-out", [], jobs, "5")
     check("tests red before any mutant: no result", not whole and not red)
     none, whole, p = mutate(jail, "toy", "none-out", ["--re", "no_such_function"], jobs, "5")
     check("no mutant found is not a run", not none and not whole)
+    said = [verdict([{"state": s, "code": c} for s, c in rs], built) for rs, built in
+            (([("PASS", 0)], True), ([("PASS", 0), ("FAIL", 1)], True), ([("FAIL", 124)], True), ([("FAIL", 124), ("FAIL", 1)], True), ([("FAIL", 1)], False))]
+    told = surprises([{"name": n, "expected": e, "state": s} for n, e, s in (("clean", "none", "missed"), ("comment", "none: the same program", "missed"), ("a", "roms", "killed"),
+                      ("b", "roms", "missed"), ("c", "roms", "timeout"), ("d", "roms", "unviable"), ("e", "none: the same program", "killed"))])
+    check("a fault not noticed is told (%s)" % ", ".join(told), told == ["b", "c", "d", "e"])
+    check("a check out of time is no kill (%s)" % ", ".join(said), said == ["missed", "killed", "timeout", "killed", "unviable"])
     p = jail.run("bash", "-c", 'ls -A /home /mnt /tmp | grep -v : ; echo x > "%s" && echo written; getent hosts github.com || echo no network' % mark)
     check("no home, no drives, no network in there (%r)" % p.stdout, p.stdout.strip() == "no network")
     check("the mark outside is as it was", sha(mark) == before)
+    p = jail.run("bash", "-c", "ls /proc | grep -c '^[0-9]'; ps -p %d >/dev/null && echo seen" % os.getpid())
+    check("no process of the user's is seen (%r)" % p.stdout, p.stdout.split()[1:] == [] and int(p.stdout) < 10)
+    p = jail.run("bash", "-c", r"""awk '$5 !~ "^/(srv/w|proc|sys|dev)(/|$)" {print $5}' /proc/self/mountinfo | sort -u | while read -r at; do
+        [ ! -w "$at" ] || [ "$(stat -f -c %T "$at")" = tmpfs ] || echo "$at"; done; echo x > /usr/x || echo x > /x || echo closed""")
+    check("nothing that is kept can be written but the work folder (%r)" % p.stdout, p.stdout.strip() == "closed")
     print("%d mutants of the toy; %s" % (len(found), "the tool tells them apart" if not bad else "NOT to be trusted"))
     return bool(bad)
 
@@ -319,7 +349,7 @@ def second(jail, mutant, k, clean):
 def rust(jail, names, jobs, known, again=False):
     out = {}
     for n, package, path, functions in selection(names):
-        t = time.time()
+        t = time.monotonic()
         found, whole, p = (*outcomes(os.path.join(jail.d, "out-" + n)), None) if again else mutate(jail, "tree", "out-" + n, ["-p", package, "--file", path, "--re", functions,
                                                             *(["--no-default-features"] if package != "nds-core" else [])], jobs)
         if not found and not whole:
@@ -327,7 +357,13 @@ def rust(jail, names, jobs, known, again=False):
         found += by_hand(jail, n, max(1, jobs // 4))
         for m in found:
             m["said"] = known.get(re.sub(r":\d+:\d+", "", m["name"]))
-        out[n] = {"whole": whole, "mutants": found, "seconds": round(time.time() - t)}
+            if isinstance(m["said"], dict):             # {a part of the line it is in, the operator between the marks: why}
+                with open(os.path.join(jail.d, "tree", m["file"]), encoding="utf-8") as f:
+                    text = f.read().split("\n")[m["line"] - 1]
+                at = int(m["name"].split(":")[2]) - 1
+                m["said"] = next((why for (a, op, b), why in ((re.split("[«»]", k), w) for k, w in m["said"].items())
+                                  if text[:at].endswith(a) and text[at:].startswith(op + b)), None)
+        out[n] = {"whole": whole, "mutants": found, "seconds": round(time.monotonic() - t)}
         print("%s: %s" % (n, share(found)), flush=True)
     left = [m for n in out for m in out[n]["mutants"] if m["state"] == "missed" and MODULES[n][0] == "nds-core"]
     if left:
@@ -375,6 +411,17 @@ def change(tree, edits):
             f.write(text.replace(old, new))
 
 
+def verdict(rs, built):
+    """What check.py's results say of a mutant. A check that ran out of time has not seen it."""
+    bad = [r for r in rs if r["state"] == "FAIL"]
+    return "missed" if not bad else "unviable" if not built else "timeout" if all(r["code"] == 124 for r in bad) else "killed"
+
+
+def surprises(out):
+    """Of runtime()'s results, those that are not as expected: a fault nobody noticed or nobody could try, or a kill of none."""
+    return [r["name"] for r in out if r["state"] != ("missed" if r["expected"].startswith("none") else "killed")]
+
+
 def runtime(jail, jobs):
     todo = [("clean", [], RUNTIME_GROUPS, "none")]
     todo += [(i, [(p, a, b)], RUNTIME_GROUPS, want) for i, p, a, b, want in RUNTIME]
@@ -394,15 +441,14 @@ def runtime(jail, jobs):
         shutil.rmtree(tree + "-out", ignore_errors=True)
         bad = [r["name"] for r in rs if r["state"] == "FAIL"]
         said = [ln.strip(" |") for ln in p.stdout.split("\n") if re.search(r"FAIL [0-9A-F]{8} |BAD|error: |(recompiled|interpreted|checked): (FAIL|not|exit|hangs)|can't open|no call was compared", ln)]
-        built = not re.search(r"error: |ld returned", p.stdout)
-        return {"name": name, "file": ", ".join(e[0] for e in edits), "expected": want, "state": ("killed" if built else "unviable") if bad else "missed", "by": ", ".join(bad), "first": said[0][:200] if said else ""}
+        return {"name": name, "file": ", ".join(e[0] for e in edits), "expected": want, "state": verdict(rs, all(r["built"] for r in rs)), "by": ", ".join(bad), "first": said[0][:200] if said else ""}
     with concurrent.futures.ThreadPoolExecutor(max(1, jobs // 5)) as ex:
         out = []
         for r in ex.map(one, todo):
             print("%-9s %-18s by %-28s expected: %s\n          %s" % (r["state"], r["name"], r["by"] or "-", r["expected"], r["first"]), flush=True)
             out.append(r)
     if out[0]["state"] != "missed":
-        sys.exit("the unchanged copy fails: no result")
+        print("the unchanged copy fails: none of these is a result")
     return out
 
 
@@ -420,9 +466,13 @@ def main():
     work = os.path.join(out, "work-" + a.what)
     if a.second and (a.what != "rust" or not os.path.isdir(work)):
         ap.error("--second goes on with a rust run that was stopped: there is none in %s" % out)
+    mark = os.path.join(work, "made-by-mutants.py")
+    if os.path.lexists(work) and not os.path.exists(mark):
+        ap.error("%s is there and is not marked as made by this program: it is not emptied" % work)
     if not a.second:
-        shutil.rmtree(work, ignore_errors=True)         # (ours: only this name in the folder)
+        shutil.rmtree(work, ignore_errors=True)
         os.makedirs(work)
+        open(mark, "w").close()
     if a.what == "trial":
         return trial(work, a.jobs)
     real = os.path.join(ROOT, "core", "bin", "nds-core")
@@ -438,7 +488,7 @@ def main():
         if n != 1:
             sys.exit("%s: %r is there %d times, not once: no run" % (path, old[:60], n))
     known = {}
-    p = os.path.join(ROOT, "tests", "cover", "equivalent.json")      # {file and change, no line: why it changes nothing}
+    p = os.path.join(ROOT, "tests", "cover", "equivalent.json")      # {file and change, no line number: why it changes nothing}
     if os.path.exists(p):
         with open(p, encoding="utf-8") as f:
             known = json.load(f)
@@ -461,6 +511,9 @@ def main():
     if a.what == "rust":
         for n, r in result.items():
             print("%-10s %4d s%s  %s" % (n, r["seconds"], "" if r["whole"] else "  INCOMPLETE", share(r["mutants"])))
+    if a.what == "runtime" and surprises(result):
+        print("not as expected: " + ", ".join(surprises(result)))
+        return 1
     if any(m["state"] == "not run" for r in (result.values() if a.what == "rust" else ()) for m in r["mutants"]):
         print("some could not be run: %s is kept" % work)
         return 1

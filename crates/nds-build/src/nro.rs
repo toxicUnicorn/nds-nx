@@ -392,8 +392,8 @@ mod tests {
         // the build-id: of a note (7) of GNU's with 16 bytes at least and the type 3, whichever section it is
         let id = |b: &[u8]| program(b).unwrap()[0x40..0x54].to_vec();
         let note = u64_at(&good, shoff + 24) as usize;
-        let mut second = with(&[(0x3C, &2u16.to_le_bytes()), (0x28, &(good.len() as u64).to_le_bytes())]);
-        second.extend([0; 64]);
+        let mut second = with(&[(0x3C, &2u16.to_le_bytes()), (0x28, &(good.len() as u64 + 64).to_le_bytes())]);
+        second.extend([0; 128]); // (the first of the two, and as much before it: no section is found going back)
         second.extend(&good[shoff..shoff + 64]);
         assert_eq!(id(&second), [0xAB; 20]);
         for (what, b) in [

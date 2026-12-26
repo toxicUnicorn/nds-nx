@@ -1,6 +1,14 @@
 {
+ "core/src/discover.rs: replace || with && in Program<'a>::arm_switch": {"if thumb || i.rs.is_some() «||» i.imm.is_some()": "a shift by a register is no form below (it is not Shift::None, its shift_imm is 0), and rm and an immediate do not come together"},
+ "core/src/discover.rs: replace < with <= in Program<'a>::half_table": {"r.is_some_and(|r| r «<» 13)": "no Thumb ldrh loads r13: the next instruction looked at says no"},
+ "core/src/discover.rs: replace || with && in Program<'a>::half_table": {"if last.op != Op::Add «||» last.rd != r": "of Thumb's instructions with a high register only an add writes rd and reads it too: mov has no rn, cmp and bx no rd, so one of the conditions after it still holds",
+  "if last.op != Op::Add || last.rd != r «||» last.rn != r": "what gets here is an add, and Thumb's add of a high register has one field for rd and rn: both are r or neither"},
+ "core/src/discover.rs: replace > with >= in Program<'a>::offset_table": {"if to «>» table {": "the table's own address was refused above"},
+ "core/src/discover.rs: replace & with ^ in Program<'a>::half_table": {"if to «&» 1 == 0 {": "an even one, let through, is odd after to -= 1, and the next line refuses it"},
+ "core/src/discover.rs: replace & with | in Program<'a>::half_table": {"if to «&» 1 == 0 {": "an even one, let through, is odd after to -= 1, and the next line refuses it"},
  "core/src/ir.rs: replace | with ^ in flags_of": "N, Z and C are different bits: together or in turn, the same",
  "core/src/rom.rs: replace | with ^ in blz": "the first byte is moved up by 8: it has no bit of the second",
+ "core/src/rom.rs: replace > with >= in blz": {"while src > stop && dst «>» stop": "with nothing left to write the loop only reads flags on to its end, and writes nothing"},
  "core/src/recompile.rs: replace < with <= in Module::ranges": "one segment further than the instruction's end, and the end is cut to the instruction's again",
  "crates/nds-build/src/nro.rs: replace < with <= in program": "an ELF of 0x40 bytes has no room for three segments, an error either way; a program is whole pages, never 0x80 bytes",
  "crates/nds-build/src/build.rs: delete field jobs from struct Options expression in build": "how many threads work, not what they make (tests/repeat.py)"

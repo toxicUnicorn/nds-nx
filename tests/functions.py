@@ -615,7 +615,7 @@ class Count:
         if still:
             print("  known, not counted as right: %s: %s" % (what, why))
         else:
-            self(what, ["it is right now: take it out of the known ones (%s)" % why])
+            self(what, ["it is right now, or wrong in another way than the known one (%s)" % why])
 
 
 def link(runner, d, folder):
@@ -707,7 +707,7 @@ def known(cpu, runner, d, count):
         a.word(0xE8BD8010)
     what = "data that is a whole function"
     _, funcs, _, folder = alone(two_words, "data")
-    count.known("ARM%d, %s" % (cpu, what), ("data taken for code", 4, "4-C of (data), in 4") in compare(*noted(funcs, BASE), found(folder, BASE)), KNOWN[what])
+    count.known("ARM%d, %s" % (cpu, what), compare(*noted(funcs, BASE), found(folder, BASE)) == [("one too many", 4, "4 (4-C)"), ("data taken for code", 4, "4-C of (data), in 4")], KNOWN[what])
 
     def small(a):
         a.push([14])
@@ -764,7 +764,10 @@ def known(cpu, runner, d, count):
             count("ARM%d, a tail of %d instructions" % (cpu, length), ["%s: %s" % w[::2] for w in wrong] + bad + ([] if all(ran) else [x.stdout + x.stderr for x in said]))
         else:
             count("ARM%d, a tail of %d instructions, interpreted" % (cpu, length), bad + ([] if ran[1] else [said[1].stdout + said[1].stderr]))
-            count.known("ARM%d, a long tail" % cpu, "cut in two" in [w[0] for w in wrong] and not ran[0], FAR)
+            cut, end, last = (0x105D, 0x2A, 0x207A) if cpu == 9 else (0x1069, 0x2E, 0x208A)
+            as_known = wrong == [("cut in two", cut, "goes on by bl at %X" % cut), ("other code", 0x19, "goes on by bl at 19: 18-%X, and not 18-%X %X-%X" % (end, end, cut - 1, last))] \
+                and said[0].returncode == 1 and re.fullmatch(r"ndskit: returned to FFFFFFF0, expected 02000025\s+during [^\n]*: goes on by bl, vector 2", (said[0].stdout + said[0].stderr).strip()) is not None
+            count.known("ARM%d, a long tail" % cpu, as_known, FAR)
             print("    " + " ".join((said[0].stdout + said[0].stderr).split("\n")[:2]))
 
 

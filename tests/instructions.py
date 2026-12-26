@@ -379,11 +379,14 @@ def main():
             if r.returncode and not failed:
                 trouble.append("%s: exit code %d" % (name, r.returncode))
         for name, why, r in known:
-            red = r.result().returncode != 0
+            r = r.result()
+            red = r.returncode != 0
             n["skipped" if why else "run"] += 1
             print("%s: %s" % (name, "a known difference: " + why if red and why else "failed" if red else "passes"))
             if red != bool(why):
-                trouble.append("%s: %s" % (name, "it passes now: no longer a known difference" if why else (r.result().stdout + r.result().stderr)[-600:]))
+                trouble.append("%s: %s" % (name, "it passes now: no longer a known difference" if why else (r.stdout + r.stderr)[-600:]))
+            elif why and not (r.returncode == 1 and re.fullmatch(table.KNOWN_SAYS[why], (r.stdout + r.stderr).strip())):
+                trouble.append("%s: wrong in another way than the known one: exit code %d, %s" % (name, r.returncode, (r.stdout + r.stderr)[-600:]))
         # wrong on purpose: that case fails, and no other
         for name, case, model, r in controls:
             n["run"] += 1

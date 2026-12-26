@@ -25,7 +25,7 @@ def timer_rules(wrong=None):
     overflowed 8 times; "prescaler": 1/256 where 1/64 is expected."""
     both = [timers(cpu, wrong if cpu == 9 else None) for cpu in (9, 7)]
     fails = {"cascade": (9, "timer 1 as the 8th is taken"), "prescaler": (9, "1/64 counts 4 times 1/256 or more")}
-    return cartridge_of(*both, 27, 27, **({"fails": fails[wrong]} if wrong else {}))
+    return cartridge_of(*both, 29, 29, **({"fails": fails[wrong]} if wrong else {}))
 
 
 def timers(cpu, wrong):
@@ -84,6 +84,26 @@ def timers(cpu, wrong):
     p.until(TIMER + 4, 8, 8, "timer 1 at 8 with timer 0's interrupt off")
     p.taken(0, "no interrupt that is off")
     stop()
+    # ... and many between two reads are all counted: timer 0 overflows every 64 counts, timer 2 counts at 1/64. Timer 2 is
+    # started last and read first
+    start()
+    reload(1, 0)
+    control(1, 0x84)
+    reload(2, 0)
+    reload(0, 0xFFC0)
+    control(0, 0x80)
+    control(2, 0x81)
+    p.spin(3000)
+    now(4, 2)
+    now(5, 1)
+    p.dp("cmp", 0, 4, imm=32)
+    p.flag(6, HS)
+    p.check(6, 1, "1/64 at 32 or more after a while")
+    p.dp("cmp", 0, 5, rm=4)
+    p.flag(6, HS)
+    p.check(6, 1, "as many overflows of 64 counts, or more")
+    stop()
+    reload(0, 0xC000)
     # three in a row, the middle one from FFFE: the third goes on once for two overflows of the first
     start()
     reload(2, 0)

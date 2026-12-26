@@ -821,7 +821,11 @@ mod tests {
 
     /// What `images` writes for THREE with these options: the names, and the text of each.
     fn written(out: &Path, opt: &Options) -> BTreeMap<String, String> {
-        let data = THREE.iter().flat_map(|w| w.to_le_bytes()).collect();
+        written_of(&THREE, out, opt)
+    }
+
+    fn written_of(words: &[u32], out: &Path, opt: &Options) -> BTreeMap<String, String> {
+        let data = words.iter().flat_map(|w| w.to_le_bytes()).collect();
         let image = Image { name: "ARM9".into(), cpu: Cpu::Arm9, base: 0x0200_0000, data, seeds: vec![0x0200_0000] };
         images(vec![image], out, opt, &mut |_| {}).unwrap();
         let read = |e: std::fs::DirEntry| (e.file_name().into_string().unwrap(), std::fs::read_to_string(e.path()).unwrap());
@@ -859,10 +863,53 @@ mod tests {
         assert_eq!(landing(Cpu::Arm7, 0x0200_0008), plain);
         assert_eq!(landing(Cpu::Arm9, 0x0200_0004), plain, "after the push: no call's");
         assert_eq!(landing(Cpu::Arm9, 0x0200_000A), plain, "within an instruction");
+        // that address itself is written, and once, however often the profile says it
+        let one = landing(Cpu::Arm9, 0x0200_0008);
+        assert!(one["p_arm9_table.cpp"].contains("landings[] = {0x02000008u};"), "{}", one["p_arm9_table.cpp"]);
+        assert_eq!(with(&|o| o.profile.landings.extend([(Cpu::Arm9, 0x0200_0008); 3])), one);
         // a function built with none of the optimisations
         assert_ne!(with(&|o| o.plain.push(0x0200_0000)), plain);
         assert_eq!(with(&|o| o.plain.push(0x0200_0100)), plain);
         std::fs::remove_dir_all(&out).unwrap();
+    }
+
+    #[test]
+    fn a_call_made_direct_is_of_the_profiles_own_cpu() {
+        // push {lr}; bl 10; blx r1; pop {pc}; 10: mov r0, #1; bx lr
+        let words = [0xE52D_E004, 0xEB00_0001, 0xE12F_FF31, 0xE49D_F004, 0xE3A0_0001, 0xE12F_FF1E];
+        let out = std::env::temp_dir().join(format!("nds-core-direct-{}", std::process::id()));
+        std::fs::create_dir_all(&out).unwrap();
+        let with = |cpu: Option<u32>| {
+            let mut opt = Options::default();
+            opt.profile.promote.extend(cpu.map(|c| ((c, 0x0200_000C), 0x0200_0010)));
+            written_of(&words, &out, &opt)
+        };
+        assert_eq!(with(Some(7)), with(None));
+        assert_ne!(with(Some(9)), with(None));
+        std::fs::remove_dir_all(&out).unwrap();
+    }
+
+    #[test]
+    fn a_program_and_its_overlay_know_of_each_other() {
+        // 0: add r0, r0, #1; bx lr. The program's start, 8: push {lr}; bl the overlay; ldr r1, =; blx r1: to the ITCM;
+        // pop {pc}. The overlay: push {lr}; bl 0; pop {pc}. In the ITCM: mov r0, #1; bx lr
+        let bl = |at: u32, to: u32| 0xEB00_0000 | to.wrapping_sub(at + 8) >> 2 & 0xFF_FFFF;
+        let (base, over, itcm) = (0x0200_0000, 0x0210_0000, 0x01FF_8000);
+        let mut d = crate::rom::tests::with_overlay();
+        let mut put = |at: usize, words: &[u32]| words.iter().enumerate().for_each(|(k, w)| d[at + 4 * k..at + 4 * k + 4].copy_from_slice(&w.to_le_bytes()));
+        put(0x24, &[base + 8]);
+        put(0x4000, &[0xE280_0001, 0xE12F_FF1E, 0xE52D_E004, bl(base + 0xC, over), 0xE59F_1004, 0xE12F_FF31, 0xE49D_F004, itcm]);
+        put(0x4044, &[0xE3A0_0001, 0xE12F_FF1E]);
+        put(0x4108, &[12]);
+        put(0x4144, &[0x418C]);
+        put(0x4180, &[0xE52D_E004, bl(over + 4, base), 0xE49D_F004]);
+        let modules = programs(&Rom::new(d).unwrap(), &Options::default(), &mut |_| {}).unwrap();
+        let text = |ns: &str| modules.iter().find(|m| m.ns() == ns).map(|m| m.source(&m.funcs).0).unwrap();
+        // the start's call to a block it has only just copied there goes by what lies there, though the overlay made a
+        // function below the start known
+        assert_eq!(text("p_arm9").matches("arm_interpret(c, ").count(), 1, "{}", text("p_arm9"));
+        // the overlay calls the program's function by its name
+        assert!(text("p_arm9_ov5").contains(&format!("p_arm9::{}(", function_name(base))), "{}", text("p_arm9_ov5"));
     }
 
     #[test]

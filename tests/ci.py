@@ -23,6 +23,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RUST = "1.100.1"
 INNO = ("https://github.com/jrsoftware/issrc/releases/download/is-6_5_4/innosetup-6.5.4.exe", "fa73bf47a4da250d185d07561c2bfda387e5e20db77e4570004cf6a133cc10b1")
 KINDS = {"checks": ["checks.json", "fuzz*/failures.txt"],                                  # under check.py's --out
+         "mutants": ["runtime.json"],                                                      # under mutants.py's --out
+         "speed": ["speed.json"],                                                          # benchmark.py's --json
          "windows": ["core/bin/nds-nx.exe", "core/bin/nds-core.exe"],                      # under the repository
          "release": ["dist/nds-nx-*-setup.exe"]}
 GAME = (".nds", ".nro", ".sav", ".srl", ".elf", ".nacp", ".bin", ".3d")

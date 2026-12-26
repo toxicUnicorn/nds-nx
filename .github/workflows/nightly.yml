@@ -1,5 +1,7 @@
 # Every night, or by hand: the full set, each optimisation of the core off by itself, and seeds no run has tried.
-# The seeds come of the run's number, so that a run started again tries the same ones. It blocks nothing.
+# The seeds come of the run's number, so that a run started again tries the same ones. Beside it, small faults put into
+# a copy of the runtime, which the checks must notice, and this commit's speed beside the one before: a trend, on a
+# machine shared with others, no gate. It blocks nothing.
 name: nightly
 on:
   schedule:
@@ -41,3 +43,54 @@ jobs:
           path: ${{ runner.temp }}/upload
           if-no-files-found: error
           retention-days: 30
+  mutants:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: tools
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          sudo apt-get update -q && sudo apt-get install -qy g++ cmake ninja-build
+      - name: namespaces for a user, which the mutants are kept in
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: the tool itself
+        run: python3 tests/mutants.py trial --out "$RUNNER_TEMP/mutants"
+      - name: the runtime's and the checks'
+        run: python3 tests/mutants.py runtime --out "$RUNNER_TEMP/mutants"
+      - name: what may be uploaded
+        id: pack
+        if: always()
+        run: python3 tests/ci.py artifact mutants "$RUNNER_TEMP/upload" "$RUNNER_TEMP/mutants"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && steps.pack.outcome == 'success'
+        with:
+          name: mutants
+          path: ${{ runner.temp }}/upload
+          retention-days: 30
+  speed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      RUSTUP_TOOLCHAIN: "1.100.1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: tools
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          sudo apt-get update -q && sudo apt-get install -qy g++ cmake ninja-build
+      - name: this commit and the one before, in turn
+        run: python3 tools/benchmark.py --commits HEAD^ HEAD --pairs 3 --machine github --json "$RUNNER_TEMP/speed.json"
+        continue-on-error: true                         # (slower, or another picture: told, not red. No measurement at all is)
+      - name: what may be uploaded
+        run: python3 tests/ci.py artifact speed "$RUNNER_TEMP/upload" "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: speed
+          path: ${{ runner.temp }}/upload
+          retention-days: 90

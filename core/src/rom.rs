@@ -303,7 +303,7 @@ impl Rom {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::prop::{Input, Property, Rng, Tried};
 
@@ -378,7 +378,7 @@ mod tests {
     }
 
     /// cartridge() with one overlay for the ARM9: its table at 0x4100, the FAT at 0x4140, its file at 0x4180.
-    fn with_overlay() -> Vec<u8> {
+    pub(crate) fn with_overlay() -> Vec<u8> {
         let mut d = cartridge();
         d[0x48..0x58].copy_from_slice(&le(&[0x4140, 8, 0x4100, 32]));
         d[0x34..0x40].copy_from_slice(&le(&[0x0380_0000, 0x0380_0000, 0]));

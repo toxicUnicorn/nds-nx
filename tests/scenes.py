@@ -321,6 +321,8 @@ def blends():
     add(0xFC00, "0/16", on, 0, 16)
     add(0x801F, "31/0, held to 16/0", on, 31, 0)
     add(0x800F, "31/0 of a darker red, held to 16/0", on, 31, 0, top=15)       # (full red would stop at 31 anyway)
+    add(0xFFFF, "16/8, white over blue, held to 31", on, 16, 8, top=WHITE)       # the blue: 63 + 31 of 63
+    add(0x8004, "a dark red, darker by 1", FIRST | DARKER, evy=1, top=5)        # 5 - 5 / 16 = 4.7
     add(0x8004, "2/0, a half added", on, 2, 0)          # 62 * 2 / 16 = 7.75 of 63: 8, the 5-bit 4
     add(0x8000, "0/0", on, 0, 0)
     add(0xBDEF, "black, brighter by 8", FIRST | BRIGHTER, evy=8, top=0)

@@ -53,3 +53,54 @@ Low: diagnostics and developers' tools. `tools/profile.py`, `diagnose.py`, `vsme
 
 `tests/regressions` did not exist: its check said EMPTY and was not counted as a pass. Since UT4 it holds four cases of faults
 put in on purpose; no real one has been found.
+
+## After the tests of this epic
+
+Measured on 26 December 2026 on the commit that adds this section, with the same command, seeds and tools. 22 groups of
+checks where there were 12.
+
+| Part | Lines, before | Lines, after | Branches, before | Branches, after |
+|---|---:|---:|---:|---:|
+| Rust: `core/src` | 86.4% | 95.9% (3542 of 3695) | - | not measured |
+| Rust: `crates/nds-build/src` | 20.6% | 70.4% (1746 of 2480) | - | not measured |
+| Rust: `crates/nds-nx/src/main.rs` | 0% | 0% (0 of 115) | - | not measured |
+| C++: `ndskit/runtime` | 52.9% | 69.8% (3051 of 4374) | 35.0% | 52.2% |
+| C++: `platform/headless` | 58.3% | 72.4% (89 of 123) | 37.5% | 58.8% |
+| C++: `platform/switch`, the headers with no GPU in them | 100% | 100% (79 of 79) | 85.7% | 93.2% |
+| Python: `ndskit`, `ndskit/recomp` | 62.6% | 36.2% (1846 of 5099) | 58.8% | 31.6% |
+| Python: `tools` | 23.9% | 41.2% (953 of 2315) | 21.5% | 36.7% |
+
+The lines of Rust hold the tests that stand in the same files. Python's `ndskit` went down, and no check was lost:
+`tests/instructions.py` used to call ndskit's own recompiler for the programs it writes beside its C++, and threw that C++
+away. The programs come from `ndskit/recomp/selftest.py` directly now, and that old recompiler (`__main__.py`, `emit.py`, most of
+`discover.py`), which builds nothing here, is run by no check.
+
+## Do the checks notice a fault?
+
+`tests/mutants.py`, cargo-mutants 27.1.0, on 26 December 2026. A mutant of the core that `cargo test` misses is built and
+given to the checks that run what it writes. "The same" is a mutant that changes nothing, each with its reason in
+`equivalent.json`. The share is of those that are not the same and that compile; a timeout is not counted as a kill.
+
+| Module, the functions chosen | Mutants | Killed | Missed | Timeout | Do not compile | The same | Killed, share |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `core/src/ir.rs` | 115 | 105 | 0 | 4 | 3 | 3 | 96% |
+| `core/src/rom.rs` | 81 | 74 | 0 | 3 | 2 | 2 | 96% |
+| `core/src/memory.rs` | 22 | 20 | 0 | 2 | 0 | 0 | 91% |
+| `core/src/recompile.rs` | 83 | 77 | 0 | 0 | 5 | 1 | 100% |
+| `core/src/discover.rs` | 250 | 241 | 2 | 0 | 0 | 7 | 99% |
+| `nds-build`: `build.rs` | 90 | 88 | 0 | 1 | 0 | 1 | 99% |
+| `nds-build`: `nro.rs` | 101 | 98 | 0 | 0 | 1 | 2 | 100% |
+| `nds-build`: `toolchain.rs` | 19 | 19 | 0 | 0 | 0 | 0 | 100% |
+
+(`ir.rs` has one more, a changed comment, which must live and does.) The two missed are in one line of `half_table`, the length of
+a table marked as data the first time: each function is gone through again with the length its first descent kept, so
+nothing was seen to change. It is not proven for every program, so they are not called the same.
+
+The runtime: 15 faults by hand in `arm.h`, `interp.cpp`, `core.cpp`, `system.cpp`, `machine.cpp` and `gpu2d.cpp`, each
+noticed; 3 in the checks themselves, each noticed; a changed comment, not noticed, as it should be. Three of the 15 (the
+overflows a cascaded timer counts, the limit of a blended colour, the rounding of a darkened one) were noticed by nothing at
+first: they have cases of their own since. One fault put alike into the runtime and into `armemu`, its model, is noticed by the
+table of `tests/instructions_table.py` alone, whose expectations are written by hand.
+
+The rest of these files, and the files not named, have not been tried. Nothing of this says anything of the GPU's code or
+of the Switch.

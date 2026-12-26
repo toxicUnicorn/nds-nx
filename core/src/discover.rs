@@ -2056,7 +2056,7 @@ mod tests {
 
     #[test]
     fn a_table_of_offsets_that_is_not_one_gives_nothing() {
-        for (what, off) in [("past the end", 0x1000), ("inside the table", 0), ("not at a word", 0x12)] {
+        for (what, off) in [("past the end", 0x1000), ("inside the table", 0), ("not at a word", 0x12), ("a byte into a case", 0x11)] {
             let (mut w, _) = offsets(&[true; 4]);
             w[3] = off;
             let p = run(&w);
@@ -2098,5 +2098,196 @@ mod tests {
         assert_eq!(blocks_from(0xE250_0008), Some(vec![0x10, 0x20]));
         // taken off by a sub that sets no flags, or not a multiple of 4: not known
         assert_eq!([0xE240_0008, 0xE250_0006].map(blocks_from), [None, None]);
+    }
+
+    #[test]
+    fn each_instruction_of_a_halfword_switch_has_to_be_the_one_it_is() {
+        // one instruction at a time becomes another that is nearly it: (its place, what it is then)
+        let common: [(usize, u16, &str); 13] = [
+            (2, 0x1840, "adds r0, r0, r1"),
+            (2, 0x1848, "adds r0, r1, r1"),
+            (2, 0x1801, "adds r1, r0, r0"),
+            (2, 0x1A00, "subs r0, r0, r0"),
+            (2, 0x3008, "adds r0, #8"),
+            (2, 0x0080, "lsls r0, r0, #2"),
+            (2, 0x0840, "lsrs r0, r0, #1"),
+            (2, 0x1040, "asrs r0, r0, #1"),
+            (3, 0x4408, "add r0, r1"),
+            (3, 0x4479, "add r1, pc"),
+            (3, 0x4678, "mov r0, pc"),
+            (4, 0x8888, "ldrh r0, [r1, #4]"),
+            (4, 0x5A40, "ldrh r0, [r0, r1]"),
+        ];
+        let signed: [(usize, u16, &str); 10] = [
+            (4, 0x88C1, "ldrh r1, [r0, #6]"),
+            (4, 0x7980, "ldrb r0, [r0, #6]"),
+            (5, 0x03C0, "lsls r0, r0, #15"),
+            (5, 0x0401, "lsls r1, r0, #16"),
+            (5, 0x0408, "lsls r0, r1, #16"),
+            (6, 0x13C0, "asrs r0, r0, #15"),
+            (6, 0x1401, "asrs r1, r0, #16"),
+            (6, 0x1408, "asrs r0, r1, #16"),
+            (6, 0x0C00, "lsrs r0, r0, #16"),
+            (7, 0x448F, "add pc, r1"),
+        ];
+        let odd: [(usize, u16, &str); 6] = [
+            (4, 0x8881, "ldrh r1, [r0, #4]"),
+            (4, 0x7900, "ldrb r0, [r0, #4]"),
+            (5, 0x4408, "add r0, r1"),
+            (5, 0x4479, "add r1, pc"),
+            (5, 0x4678, "mov r0, pc"),
+            (6, 0x4708, "bx r1"),
+        ];
+        for (two, own) in [(false, &signed[..]), (true, &odd[..])] {
+            let (good, table) = half_switch(0, 3, two);
+            let at = 8 + 2 * table as u32 - 2;
+            for &(k, v, what) in common.iter().chain(own) {
+                let mut h = good.clone();
+                h[k] = v;
+                assert_eq!(targets(&run(&thumb(&h)), at), None, "{two}: {what}");
+            }
+            // the index doubled by a shift is the same switch
+            let mut h = good.clone();
+            h[2] = 0x0040; // lsls r0, r0, #1
+            assert_eq!(targets(&run(&thumb(&h)), at), Some(half_want(&good, table, 3).1), "{two}: lsls r0, r0, #1");
+            // a case at any halfword of the table
+            for k in 0..4 {
+                let mut h = good.clone();
+                let from = if two { table } else { table + 1 };
+                h[table + 1] = (2 * (table as i32 + k - from as i32)) as u16 | two as u16;
+                assert_eq!(targets(&run(&thumb(&h)), at), None, "{two}: a case at the table's halfword {k}");
+            }
+        }
+    }
+
+    #[test]
+    fn each_instruction_of_an_arm_halfword_switch_has_to_be_the_one_it_is() {
+        let (good, cases) = arm_halves(3);
+        for (k, v, what) in [
+            (2, 0xE082_1080, "add r1, r2, r0, lsl #1"),
+            (2, 0xE28F_1004, "add r1, pc, #4"),
+            (2, 0xE08F_10A0, "add r1, pc, r0, lsr #1"),
+            (2, 0xE08F_1100, "add r1, pc, r0, lsl #2"),
+            (2, 0x108F_1080, "addne r1, pc, r0, lsl #1"),
+            (2, 0xE04F_1080, "sub r1, pc, r0, lsl #1"),
+            (2, 0xE08F_2080, "add r2, pc, r0, lsl #1"),
+            (3, 0xE0D1_10B4, "ldrh r1, [r1], #4"),
+            (3, 0xE151_10B4, "ldrh r1, [r1, #-4]"),
+            (3, 0xE1F1_10B4, "ldrh r1, [r1, #4]!"),
+            (3, 0x11D1_10B4, "ldrhne r1, [r1, #4]"),
+            (3, 0xE1D1_20B4, "ldrh r2, [r1, #4]"),
+            (3, 0xE1D1_10F4, "ldrsh r1, [r1, #4]"),
+            (4, 0xE082_F001, "add pc, r2, r1"),
+            (4, 0xE08F_F081, "add pc, pc, r1, lsl #1"),
+            (4, 0x108F_F001, "addne pc, pc, r1"),
+            (4, 0xE04F_F001, "sub pc, pc, r1"), // (one of another kind, into unrolled code)
+        ] {
+            let mut w = good.clone();
+            w[k] = v;
+            assert_ne!(targets(&run(&w), 0x10).as_ref(), Some(&cases), "{what}");
+            if v != 0xE04F_F001 {
+                assert_eq!(targets(&run(&w), 0x10), None, "{what}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_offset_may_be_added_before_the_jump() {
+        // add r3, pc, #8; ldr r2, [r3, r0, lsl #2]; add r2, r2, r3; mov pc, r2 (bx r2); the table; two cases
+        for jump in [0xE1A0_F002, 0xE12F_FF12] {
+            let w = [0xE28F_3008, 0xE793_2100, 0xE082_2003, jump, 8, 16, mov(0, 0), BX_LR, mov(0, 1), BX_LR];
+            assert_eq!(targets(&run(&w), 0xC), Some(vec![0x18, 0x20]), "{jump:X}");
+        }
+    }
+
+    #[test]
+    fn a_table_of_words_in_thumb_code_is_none_of_these() {
+        // 8: add r3, pc, #4; ldr r2, [r3, r0]; add r2, r3; mov pc, r2; 10: two offsets, to what would read as ARM code
+        let mut w = thumb(&[0xA301, 0x581A, 0x441A, 0x4697]);
+        w.extend([8, 16, mov(0, 0), BX_LR, mov(0, 1), BX_LR]);
+        let p = run(&w);
+        assert_eq!((targets(&p, 0xE), site(&p, 9, 0xE)), (None, Some(Site { kind: Kind::Jump, target: None, back: None })));
+    }
+
+    #[test]
+    fn a_table_of_offsets_ends_at_its_first_case_whatever_that_reads_as() {
+        // the first case begins with andeq r0, r0, r12, a word that would be an offset too (to the second)
+        let w = [0xE28F_3004, 0xE793_2100, 0xE082_F003, 8, 16, 12, BX_LR, mov(0, 1), BX_LR];
+        assert_eq!(targets(&run(&w), 8), Some(vec![0x14, 0x1C]));
+        // a case before the table ends nothing: 0: b c; 4: mov r0, #7; bx lr; c: the switch
+        let w = [go(B, 0, 0xC), mov(0, 7), BX_LR, 0xE28F_3004, 0xE793_2100, 0xE082_F003, 0u32.wrapping_sub(0x14), 8, mov(0, 1), BX_LR];
+        assert_eq!(targets(&run(&w), 0x14), Some(vec![4, 0x20]));
+    }
+
+    #[test]
+    fn unrolled_code_whose_address_was_kept_is_all_of_it() {
+        // 0: mov ip, pc; b 18; 8: four instructions; 18: rsb r3, r0, #4; add pc, ip, r3, lsl #2
+        let good = [0xE1A0_C00F, go(B, 4, 0x18), 0xE280_1001, 0xE280_1002, 0xE280_1003, 0xE280_1004, 0xE260_3004, 0xE08C_F103];
+        let with = |k: usize, v: u32| {
+            let mut w = good;
+            w[k] = v;
+            targets(&run(&w), 0x1C)
+        };
+        assert_eq!(with(0, good[0]), Some((2..8).map(|k| 4 * k).collect()));
+        // 70 instructions, the most it looks back over less one
+        let mut long = vec![good[0], go(B, 4, 0x118)];
+        long.extend([0xE280_1001; 68]);
+        long.extend(&good[6..]);
+        assert_eq!(targets(&run(&long), 0x11C), Some((2..72).map(|k| 4 * k).collect()));
+        for (k, v, what) in [
+            (0, 0xE1A0_200F, "mov r2, pc"),
+            (0, 0xE1A0_C001, "mov ip, r1"),
+            (0, 0xE1E0_C00F, "mvn ip, pc"),
+            (0, 0xE1A0_C08F, "mov ip, pc, lsl #1"),
+            (3, BX_LR, "the code ends before the jump"),
+            (7, 0xE08C_F183, "add pc, ip, r3, lsl #3"),
+            (7, 0xE08C_F123, "add pc, ip, r3, lsr #2"),
+            (7, 0x108C_F103, "addne pc, ip, r3, lsl #2"),
+        ] {
+            assert_eq!(with(k, v), None, "{what}");
+        }
+    }
+
+    #[test]
+    fn a_jump_by_other_steps_is_none_of_these() {
+        // subs r0, r0, #8, the jump, a word never run, then code
+        let code = [NOP, 0xE280_1001, 0xE280_1002, 0xE280_1003, 0xE280_1004, BX_LR];
+        for (op, what) in [
+            (0xE08F_F080, "add pc, pc, r0, lsl #1"),
+            (0xE08F_F1A0, "add pc, pc, r0, lsr #3"),
+            (0xE082_F180, "add pc, r2, r0, lsl #3"),
+            (0xE04F_F080, "sub pc, pc, r0, lsl #1"),
+            (0xE042_F100, "sub pc, r2, r0, lsl #2"),
+            (0x104F_F100, "subne pc, pc, r0, lsl #2"),
+            (0xE042_F000, "sub pc, r2, r0"),
+        ] {
+            assert_eq!(targets(&run(&[&[0xE250_0008, op], &code[..]].concat()), 4), None, "{what}");
+        }
+        // with no compare before it, by single instructions: any of them
+        let p = run(&[&[0xE250_0008, 0xE08F_F100], &code[..]].concat());
+        assert_eq!(targets(&p, 4), Some((0..5).map(|k| 0xC + 4 * k).collect()));
+    }
+
+    #[test]
+    fn blocks_left_over_are_as_many_as_the_step_up_to_256_bytes() {
+        let jump = |step: u32| {
+            let mut w = vec![0xE250_0000 | step, 0xE04F_F100];
+            w.extend([0xE280_1001; 260]);
+            w.push(BX_LR);
+            targets(&run(&w), 4)
+        };
+        assert_eq!(jump(0xC01), Some((0..64).map(|k| 0xC + 16 * k).collect()), "#256");
+        assert_eq!(jump(0xF41), None, "#260");
+    }
+
+    #[test]
+    fn the_compare_says_where_a_table_of_branches_ends_not_the_branches() {
+        // cmp r0, #1; addls pc, pc, r0, lsl #2; b default; two entries; the first case is itself a branch
+        let w = [0xE350_0001, ADDLS, go(B, 8, 0x18), go(B, 0xC, 0x14), go(B, 0x10, 0x18), go(B, 0x14, 0x1C), BX_LR, BX_LR];
+        assert_eq!(targets(&run(&w), 4), Some(vec![8, 0xC, 0x10]));
+        // a bound no table has: the branches that lie there
+        let mut w = w;
+        w[0] = 0xE350_0801; // cmp r0, #0x10000
+        assert_eq!(targets(&run(&w), 4), Some(vec![8, 0xC, 0x10, 0x14]));
     }
 }

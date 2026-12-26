@@ -151,7 +151,7 @@ class Cycle:
         f = folders()
         self.links = [os.path.join(f["Programs"], "nds-nx.lnk"), os.path.join(f["Desktop"], "nds-nx.lnk")]
         self.own = [os.path.join(f["Local AppData"], "nds-nx"), os.path.join(f["Personal"], "nds-nx")]
-        self.logs = 0
+        self.logs, self.made = 0, []
 
     def compile(self, name, script=None, app=None, v=OLD):
         """An installer of its own (another version, folder or script), in a temporary folder."""
@@ -162,6 +162,12 @@ class Cycle:
 
     def user(self):
         """What a user has beside the program, made here: tools fetched, settings, a game."""
+        found = traces()                                # (looked at again: the package and an installer took minutes)
+        if found:
+            sys.exit("nds-nx has come to this machine since the test began: " + ", ".join(found))
+        for d in self.own:
+            os.makedirs(d)                              # (an error if it is there: only what is made here is removed)
+            self.made.append(d)
         put(os.path.join(self.own[0], "settings.json"), '{"made by": "tests/installer.py"}\n')
         put(os.path.join(self.own[0], "toolchain", "gcc", "a tool.txt"), "a tool\n")
         put(os.path.join(self.own[1], "game", "game.nro"), "a game\n")
@@ -268,8 +274,8 @@ class Cycle:
         self.removed("the control, removed", to, [m for m in mine if m != "tools/mine.txt"])
 
     def clean(self):
-        """What user() made, after a failure too (the machine had no nds-nx when this began)."""
-        for d in self.own:
+        """What user() made, after a failure too, and nothing else."""
+        for d in self.made:
             shutil.rmtree(d, ignore_errors=True)
 
 
@@ -347,6 +353,9 @@ def main():
         why = refusal(platform.system(), sys.getwindowsversion().build if windows else 0, traces() if windows else [], os.environ, a.disposable, iscc)
         if why:
             print("BLOCKED: %s\ncases: 0 run, 0 failed, 1 incomplete" % why)
+            return 2
+        if not a.packaged and os.path.lexists(os.path.join(ROOT, "dist", "nds-nx")):
+            print("BLOCKED: dist/nds-nx is there, and packaging would replace it: remove it, or test it with --packaged\ncases: 0 run, 0 failed, 1 incomplete")
             return 2
         if not a.packaged:
             subprocess.run([sys.executable, os.path.join(ROOT, "tools", "package.py"), "--iscc", iscc], check=True)

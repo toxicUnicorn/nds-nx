@@ -124,7 +124,7 @@ def run(cmd, limit):
 
 def one(check, limit):
     name, what, cmd = check
-    t = time.time()
+    t = time.monotonic()
     code, text = run(cmd, limit)
     text, n = text.strip(), cases(text, cargo=name.startswith("rust-"))
     state = "PASS" if code == 0 and not (n and n["failed"]) else "FAIL"
@@ -133,7 +133,9 @@ def one(check, limit):
     if state == "PASS" and (n is None or not n["run"]):
         state = "EMPTY" if n and name in MAY_BE_EMPTY else "FAIL"
         text += "\nit does not say how many cases it ran" if n is None else "" if state == "EMPTY" else "\nit ran no case"
-    return {"name": name, "what": what, "seeds": cmd[cmd.index("--seeds") + 1] if name.endswith("-new") else None, "state": state, "code": code, "cases": n, "seconds": round(time.time() - t, 1),
+    return {"name": name, "what": what, "seeds": cmd[cmd.index("--seeds") + 1] if name.endswith("-new") else None, "state": state, "code": code, "cases": n,
+            "built": not re.search(r":\d+: (fatal )?error: |ld returned", text),     # (a compiler's error: what it ran did not come to be)
+            "seconds": round(time.monotonic() - t, 1),
             "command": " ".join(["python" if x == PY else os.path.basename(x) if k == 0 else x for k, x in enumerate(cmd)]), "text": text}
 
 
