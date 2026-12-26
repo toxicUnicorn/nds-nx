@@ -513,6 +513,12 @@ impl<'a> Program<'a> {
                     tails.insert((pc, thumb)); // into an overlay: an entry there only if it walks clean
                     break;
                 }
+                if !thumb && runs_on.is_none() && self.elsewhere(pc) {
+                    // a branch into another overlay, not loaded here: looked for there (Thumb's b goes 2 KB at most:
+                    // one that leaves the overlay is something else read as Thumb)
+                    tails.insert((pc, thumb));
+                    break;
+                }
                 let Some(i) = self.mem.insn(pc, thumb) else {
                     f.conflict = true;
                     break;
@@ -1782,6 +1788,27 @@ mod tests {
         let p = run(&[PUSH, go(BL, 4, 0xC), POP, 0xE350_0000, 0x012F_FF1E, mov(0, 5), BX_LR]);
         same(&p, &[(0, &[(0, 0xC)]), (0xC, &[(0xC, 0x1C)])]);
         assert_eq!([0x10, 0x18].map(|a| site(&p, 0xC, a).map(|s| s.kind)), [Some(Kind::Return); 2]);
+    }
+
+    #[test]
+    fn a_branch_into_another_overlay_ends_the_function_there() {
+        let at = |words: &[u32], thumb: bool| {
+            let data = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+            let mut p = Program::new(&[Loaded::new(Segment { base: AT, data, overlay: Some(0) })], Arch::V5TE, &[AT | thumb as u32], None);
+            p.areas = vec![(AT + 0x100, AT + 0x200)];
+            let p = p.run();
+            (p.functions()[0].tails.clone(), p.functions()[0].conflict)
+        };
+        assert_eq!(at(&[mov(0, 1), go(B, 4, 0x100)], false), (vec![(AT + 0x100, false)], false));
+        assert_eq!(at(&[mov(0, 1), go(0x0A00_0000, 4, 0x1FC), BX_LR], false), (vec![(AT + 0x1FC, false)], false), "beq");
+        for to in [0xFC, 0x200] {
+            assert_eq!(at(&[mov(0, 1), go(B, 4, to)], false), (vec![], true), "no overlay is at {to:X}");
+        }
+        assert_eq!(at(&[0xE07D_2001], true), (vec![], true), "Thumb's b to 100");
+        // no branch: the code runs on to the end of its overlay, and the next begins there
+        let mut p = Program::new(&[Loaded::new(Segment { base: AT, data: vec![0; 8], overlay: Some(0) })], Arch::V5TE, &[AT], None);
+        p.areas = vec![(AT + 8, AT + 0x100)];
+        assert!(p.run().functions()[0].conflict);
     }
 
     #[test]

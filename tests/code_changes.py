@@ -605,9 +605,9 @@ def steps(way, made):
             ways(name, 100 + 3 - n if name == "swap" else 130 + 3 - n)
 
     # ---- chain
-    # --rounds 1 finds neither the bl's C nor its D (what a pointer names is looked for from the first round on); a
-    # plain b to another overlay is followed by no search at all (KNOWN): the interpreter runs what it leads to
-    late = {s: "interp" if (way, s) == ("rounds", "bl") or s == "jump" else "native" for s in STYLES}
+    # --rounds 1 finds neither the C nor the D of the bl and of the plain b (what a pointer names is looked for from
+    # the first round on)
+    late = {s: "interp" if way == "rounds" and s in ("bl", "jump") else "native" for s in STYLES}
     none = {s: words(0xE12FFF1E) if s in ("jump", "bx") else words(0xE3A00000, 0xE12FFF1E) for s in STYLES}
     for b, c, d in itertools.product(("B", "B2"), ("C", "C2"), ("D", None)):
         case("chain-A-%s-%s-%s" % (b, c, d or "nothing"))
@@ -854,23 +854,13 @@ def main_():
     print("-- the orders gone through: every one of two of an address's three overlays (1 1 2 1 3 2 2 3 3 1), every one of three of A, B, C")
     print("-- what was recompiled, what was left to the interpreter")
     found = {name: functions(folder) for name, (_, folder) in converted.items()}
-    skipped = 0
     for name, late in (("recompiled2", ""), ("rounds2", "CD")):
         for s, o in STYLES.items():
             got = "".join(x for x in "ABCD" if CHAIN[x] + o | (x == "C" and s in ("bl", "pointer")) in
                           found[name].get("ARM9_OV%d" % numbered["chain-" + x], ()))
             left = "".join(x for x in "ABCD" if x not in got)
             print("     %-10s %-7s recompiled: %-4s  interpreted: %s" % (name[:-1], s, got, left or "none"))
-            if s != "jump":
-                fact("the chain by %s, %s: what is found" % (s, name[:-1]), left == (late if s == "bl" else ""))
-            elif left == "BCD":
-                # KNOWN: recompile.rs says that what an overlay's code reaches in another one is looked for there, but
-                # after a plain b out of the memory of its run the descent ends as a conflict (discover.rs,
-                # descend_once), with no tail kept. The result is right, and slower
-                skipped += 1
-                print("KNOWN a plain b from one overlay to another does not make its target known (%s)" % name[:-1])
-            else:
-                fact("KNOWN no more: a plain b to another overlay is followed (%s found): take the exception out" % got, False)
+            fact("the chain by %s, %s: what is found" % (s, name[:-1]), left == (late if s in ("bl", "jump") else ""))
     fact("--rounds 1 says that not all was looked for", "not all looked for" in converted["rounds2"][0])
     fact("... and the full search does not", "not all looked for" not in converted["recompiled2"][0])
 
@@ -886,7 +876,7 @@ def main_():
     for (what, _, _, case), p in zip(CONTROLS, done[len(runs):]):
         fact("%s: %s" % (what, "seen (%s)" % case if p.returncode == 1 else "exit code %d" % p.returncode),
              p.returncode == 1 and re.search(r"^BAD  %s: " % re.escape(case), p.stdout, re.M) is not None)
-    print("cases: %d run, %d failed, %d skipped (calls, stores, facts; skipped: KNOWN above)" % (ran, bad, skipped))
+    print("cases: %d run, %d failed, 0 skipped (calls, stores, facts)" % (ran, bad))
     sys.exit(code != 0 or bad != 0)
 
 

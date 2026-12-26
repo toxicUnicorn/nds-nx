@@ -1,7 +1,6 @@
 {
  "roms": [{"incomplete": 37, "skipped": 6, "why": "37 cartridges touch hardware in every call, so the checked run compares none; 6 differences from the DS (KAN-367, KAN-368)"}],
  "instructions": [{"incomplete": 0, "skipped": 19, "why": "what the architecture leaves unpredictable or to the implementation"}],
- "code": [{"incomplete": 0, "skipped": 2, "why": "a plain b between overlays (KAN-373)"}],
  "functions": [{"incomplete": 0, "skipped": 2, "why": "data that reads as a whole function: nothing in the program tells the two apart (KAN-366, a limit of the method)"}],
  "fuzz": [{"incomplete": 4, "skipped": 0, "why": "functions with no call to compare"}],
  "display": [{"incomplete": 0, "skipped": 4, "why": "polygons drawn with the test \"equal\" near the edge of its room"}],
