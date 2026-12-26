@@ -74,6 +74,22 @@ All three are shared rules of the Switch's renderer. None names a game. The Swit
 
 `tests/display.py` covers the three rules without a GPU and is part of `tests/check.py`. `python3 tests/check.py --full` passed 14 of 14 groups. The packaged Windows program built Phantom Hourglass into an NRO that holds the rebuilt shaders. That NRO was not run, and the installer was built but not installed.
 
+## v1.0.3 · Recompiler accuracy and threads
+
+General rules only, none names a game. The Switch has not been checked with them.
+
+**Functions found (KAN-7, KAN-373).** `tools/decomp.py` compares the core's functions with the lists of two decompilation projects, by address, size and state only ([D09](DECISIONS.md)). New Super Mario Bros. went from 15,261 to 15,601 of 15,666 and Phantom Hourglass from 24,397 to 24,510 of 24,608. Functions only we find went from 466 to 19 and from 287 to 57. All but one lie in the middle of real ones, and they cost only size. No function that anything calls is missing. These figures are kept in `baseline/decomp/baseline.json`, and a worse result fails.
+
+**Contexts that are not the SDK's (KAN-9).** An exception return or an interrupt's return to a place no thread is known for goes on there by the interpreter. It used to stop the game.
+
+**R7 · ITCM below 0x01000000.** The owner's review found that such a place was refused when it lay in the ARM9's ITCM below 0x01000000, though the memory is there. Reproduced with a synthetic ROM (`own_itcm`), which stopped with GUEST_FATAL, and fixed: one rule (`code_at`) in all three places. The ARM7 has no memory there and still stops with a clear message (`own_nowhere`).
+
+**R8 · The cost of looking for abandoned threads.** Measured on the PC with `own_many`: 20 live threads in contexts of the program's own and 600 abandoned ones. Each new thread cost a look over all the memory: 605 looks, 805-845 ms in all, some 1.35 ms each. Now a free thread is taken first, the next look comes after 8 more threads, and the memory is asked 64 halfwords at a time: 76 looks, 27 ms in all, 1.4 ms the longest. The report at a run's end gives these numbers. No live thread was taken for a new one. The test fails when the memory is not looked at, so it would see that.
+
+*Remaining risk.* No game is known that needs this, so none has shown it. The time of a look on the Switch is not measured. Up to 8 abandoned threads more than before hold a stack of 16 MiB each.
+
+**The nightly failure.** On `0a76c3c` the nightly run failed at seed 136. The fault was the check's: its reference took a call that went to FFFFFFF1 for one that had returned to FFFFFFF0. `3e4e245` tells the two apart.
+
 ## OPS-01 · Coordination and the Lua plan
 
 Claude Code reviewed the plan, and Codex checked the proposals against the code at `8ade6bd`. The corrections concern documentation only.

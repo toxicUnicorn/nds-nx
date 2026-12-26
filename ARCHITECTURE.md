@@ -112,7 +112,7 @@ rest as fast as before.
 | `tests/harness.py` | The checks themselves: what they count, what an empty or a hanging one is, what may leave GitHub as an artifact |
 | `tests/cover.py` | Which lines and branches the checks run, in Rust, C++ and Python ([the baseline](tests/cover/BASELINE.md)) |
 | `tests/mutants.py` | Whether the checks notice a small fault put into the code: apart from everything of the user's, by hand and at night |
-| `tools/decomp.py` | The functions found in a game against those a decompilation project lists (address, size, ARM or Thumb): a second opinion, not the truth. The lists stay outside this repository; without them it says "skipped" |
+| `tools/decomp.py` | The functions found in a game against those a decompilation project lists (address, size, ARM or Thumb): a second opinion, not the truth. The lists stay outside this repository; without them it says "skipped". What was found last in two games is kept in `baseline/decomp/baseline.json`, and fewer functions alike or more of any other state is a failure |
 | `tools/diagnose.py` | Which optimisation a game's disagreement with the interpreter comes from |
 | `tools/coverage.py` | Which of everything there is (instruction forms, IR steps, hardware registers, DMA modes, interrupts) the games have met; what none has met needs a synthetic test |
 | `tools/benchmark.py` | Frames a second of builds made different ways, with checksums of the picture and memory (an optimisation must not change them); `--commits A B`: two commits in turn on the synthetic workloads of `tests/workloads.py`; `--trend`: against a kept baseline |

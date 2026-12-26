@@ -4,6 +4,29 @@
 
 What each version changed, newest first. How each game plays: [COMPATIBILITY.md](COMPATIBILITY.md).
 
+## 1.0.3 (26 December 2026)
+
+Stability and recompiler accuracy. Checked on the PC, not yet on the console. **Build your games again to get it**: a
+`.nro` built earlier keeps the old code.
+
+- The recompiler finds a game's functions more exactly. Held to the function lists of two decompilation projects (only
+  addresses, sizes and ARM or Thumb are read), it agrees on 15,601 of 15,666 functions in New Super Mario Bros. (15,261
+  before) and on 24,510 of 24,608 in Phantom Hourglass (24,397 before). Functions that only we found went from 753 to 76
+  in the two games together. This is a measure of the recompiler, not of how well a game plays.
+- Less code is left to the interpreter: a plain ARM branch from one overlay into another is followed, and so are a
+  program's calls that lead into an overlay.
+- Rare mistakes in finding functions are fixed: a return address used after a call through a register, a long Thumb
+  function with its tail elsewhere, a small function right after code of the other kind, a jump table with holes, and
+  bytes read from a place that another part of the program covers.
+- A game with its own thread switching, not the SDK's, goes on instead of stopping with an error. This holds for code it
+  put into the ITCM too. Shown with small test programs; no game is known to need it.
+- The build goes by what is in the files, not by their times: a damaged or changed file in the work folder is made
+  again. Sending over USB no longer takes a certain damaged `.nro` on the console for ours.
+- The console keeps the logs of the last 50 earlier sessions in the game's `logs/` folder, and the log says whether the
+  console was docked and whether the 3D's scale was fixed.
+- Far more automatic checks: instructions against ARM's manual, overlays, memory, timers, DMA, interrupts, 2D and 3D,
+  damaged files and the installer, on GitHub at every push and every night.
+
 ## 1.0.2 (24 December 2026)
 
 Checked on the PC, not yet on the console. A game gets the fixes once it is built again.

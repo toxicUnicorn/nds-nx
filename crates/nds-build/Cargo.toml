@@ -1,6 +1,6 @@
 [package]
 name = "nds-build"
-version = "1.0.2"
+version = "1.0.3"
 edition = "2021"
 description = "A DS cartridge to a Switch homebrew: the recompiler run, the C++ compiled, the .nro written, sent to the console"
 

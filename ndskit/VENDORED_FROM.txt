@@ -85,3 +85,7 @@ Local patches (nds-nx), to offer upstream:
    used again (forget_threads).
 39. recomp/selftest.py: a call that goes to FFFFFFF1 did not return: its return address is FFFFFFF0. Code that
    writes a random FFFFFFF1 over it was counted as ended (nightly fuzzing, seed 136).
+40. runtime/machine.cpp: a context, an interrupt's return and a thread's own function may go to the ARM9's ITCM below
+   0x01000000 too (code_at: any memory of the CPU's); the threads left for good are looked for only when none is free,
+   and again after 8 more; the report says how often and how long.
+41. runtime/input.cpp: the logs of the sessions before the last two stay in logs/, 50 of them (session_begin).

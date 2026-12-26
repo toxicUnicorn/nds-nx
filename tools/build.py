@@ -43,7 +43,7 @@ WINDOWS = os.name == "nt"
 HOME = os.path.join(os.environ.get("LOCALAPPDATA", ""), "nds-nx") if WINDOWS else os.path.expanduser("~/.nds-nx")
 TOOLS = os.path.join(HOME, "toolchain")               # Arm's GCC in gcc/, devkitPro's libraries in libs/
 EXE = ".exe" if WINDOWS else ""
-VERSION = "1.0.2"
+VERSION = "1.0.3"
 SHADERS = {"full_vsh": "vert", "render_vsh": "vert", "render_fsh": "frag", "render_w_fsh": "frag", "fog_fsh": "frag",
            "comp_fsh": "frag", "ovl_fsh": "frag"}
 RUNTIME = "core interp machine bios mmio system video gpu2d gx png cart spi sound input".split()

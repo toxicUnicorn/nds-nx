@@ -1,6 +1,6 @@
 [package]
 name = "nds-nx"
-version = "1.0.2"
+version = "1.0.3"
 edition = "2021"
 description = "nds-nx: your own DS cartridges as Switch homebrew"
 build = "build.rs"

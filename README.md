@@ -22,12 +22,12 @@ The idea and the look of the menus come from [3ds-nx](https://github.com/Olmectr
 >
 > - **On the Switch:** results depend on the game and the build. The [compatibility table](https://github.com/toxicUnicorn/nds-nx/blob/main/COMPATIBILITY.md) shows which
 >   build each game was played with.
+> - **v1.0.3:** stability and recompiler accuracy: a game's functions are found more exactly, and less of its code is left to
+>   the interpreter. Checked on the PC, not yet on the console.
 > - **v1.0.2:** fixes the text in Dragon Quest IX and Link's shadow in Phantom Hourglass, checked on the PC. It has not been
 >   played on the console yet.
 > - **v1.0.1:** 17 games were played on the console on 23 December 2026. Ōkamiden no longer crashes when you draw the sun
 >   in the intro, on the PC and on the Switch.
-> - **On `main`, not released yet:** fixes in how the recompiler finds functions and return addresses, a build cache that
->   goes by what is in the files, and a safer check before a file on the console is replaced. Tested on the PC only.
 >
 > **After updating nds-nx, build your games again to get the fixes.** Your saves on the console are kept.
 
@@ -160,9 +160,11 @@ sdmc:/switch/nds-nx/<code>/settings.ini   the menu's settings
 sdmc:/switch/nds-nx/<code>/log.txt        the log
 sdmc:/switch/nds-nx/<code>/input.txt      what was pressed in the session
 sdmc:/switch/nds-nx/<code>/session.sav    the save as the session began
+sdmc:/switch/nds-nx/<code>/logs/          the logs of earlier sessions, up to 50 (0001.txt, 0002.txt ... as played)
 ```
 
-The last three are kept for the session before too, with `.prev` at the end of the name.
+`log.txt`, `input.txt` and `session.sav` are kept for the session before too, with `.prev` at the end of the name. Older
+logs go to `logs/`.
 
 Saves and settings of earlier versions (`sdmc:/nds-nx/saves/<code>/`, and of the first builds `sdmc:/switch/<game>/`) are
 copied there by themselves on the first start.
@@ -283,7 +285,7 @@ More: [ARCHITECTURE.md](ARCHITECTURE.md).
 | `client/` | The first window (Python, PySide6), kept for reference. The Rust program still takes its cartridge picture and USB script from here |
 | `installer/` | The Windows installer (Inno Setup), built by `tools/package.py` |
 | `tools/` | Also the Switch tools without root (`get_toolchain.py`), the cartridge's name and icon (`rominfo.py`) |
-| `tools/switch_logs.py` | The games' logs from the console: each game's speed and how it ended, two sets compared, imported into `compat/games.json` |
+| `tools/switch_logs.py` | The games' logs from the console: each game's speed and how it ended, two sets compared, one scene measured several times (`runs`), imported into `compat/games.json` |
 | `platform/headless/` | A game with no window: measure speed and compare builds (checksums of the picture and memory) |
 | `tests/`, `core/tests/`, `tools/validate.py` | Checks: instructions, the functions found, small cartridges, fuzzing, pictures, the build; the core against ndskit; whole games. Each of them: [ARCHITECTURE.md](ARCHITECTURE.md) |
 | `tests/check.py` | All the checks in one run: the set for every change, `--full` before a release |
@@ -298,9 +300,9 @@ The architecture: static recompilation (AOT), an interpreter for code that was n
 of the game (PGO). A profile is there for speed, and a game does not need one to run. No JIT is planned
 unless measurements on the console show the interpreter taking a noticeable share of the time.
 
-None of this is in v1.0.2, and version numbers are tentative:
+None of this is in v1.0.3, and version numbers are tentative:
 
-1. Check v1.0.2 on the console: the text in Dragon Quest IX, the shadows in Zelda, and the speed of display captures.
+1. Check v1.0.3 on the console: the world map and a level of New Super Mario Bros. at 1x and 6x, then the text in Dragon Quest IX, the shadows in Zelda, and the speed of display captures.
    Then the pace of Animal Crossing, GoldenEye's speed and FPS at the highest resolution. Play the games not yet tested.
 2. Hardware accuracy and speed, by what those runs show, each fix with a small test of its own.
 3. Analog control and Lua scripts for controls (v1.1), then scripts from the community (v1.2).

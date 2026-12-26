@@ -2,7 +2,7 @@
 
 ## Technical plan behind the Jira issues
 
-**Status.** The latest release is v1.0.2 (`306aa3b`), after v1.0.1 (`f6d2a84`). It has been checked on the PC only, and the Switch is pending. 17 games have been played on the Switch with the code of v1.0.1. The other games are pending. The analysis of the example in 8.1 is finished. The Lua implementation has not been started. Stages 8 and 9 are not part of the v1.0 completion percentage. Versions v1.1 and v1.2 are tentative.
+**Status.** The latest release is v1.0.3, after v1.0.2 (`306aa3b`) and v1.0.1 (`f6d2a84`). Neither v1.0.3 nor v1.0.2 has been checked on the Switch. 17 games have been played on the Switch with the code of v1.0.1. The other games are pending. The analysis of the example in 8.1 is finished. The Lua implementation has not been started. Stages 8 and 9 are not part of the v1.0 completion percentage. Versions v1.1 and v1.2 are tentative.
 
 **Retesting games.** The owner played 17 games on the Switch on 23 December 2026, in builds of `a6f9d53`, whose code is that of v1.0.1. The [compatibility page](COMPATIBILITY.md) has the results. For the games not played yet, use automated tests and input recordings. If needed, reproduce only a specific regression. Keep the earlier reports with the numbers of their builds.
 
@@ -33,6 +33,18 @@ The cards come from the console run of v1.0.1. S1, S2 and S4 are in the release.
 | S6 | FPS at 6x in New Super Mario Bros., Super Mario 64 DS, GTA and Zelda | Open. It can only be measured on the Switch |
 
 The [review](REVIEW.md) gives the evidence for S1, S2 and S4.
+
+## v1.0.3 · Released on 26 December 2026
+
+Stability and recompiler accuracy. The evidence is in the [review](REVIEW.md).
+
+| Issue | Task | Status |
+|---|---|---|
+| KAN-307 | Automatic tests, on the PC and on GitHub, and the defects they found | In the release |
+| KAN-5, KAN-6, KAN-7 | The functions found against two decompilation projects, and what that showed, fixed | In the release, checked on the PC |
+| KAN-9 | What the core and the runtime take for the SDK's; a game's own thread switching goes on | In the release, checked with synthetic ROMs |
+| KAN-373 | A plain ARM branch between overlays | In the release, checked on the PC |
+| KAN-8 | New Super Mario Bros.: the world map against a level at 1x and 6x | Open. The logs of a series of runs are kept by the game now. The runs are the owner's |
 
 ## GNU/Linux · Graphical client and installation
 
