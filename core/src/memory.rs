@@ -192,6 +192,7 @@ impl Marks {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::prop::{Input, Property, Rng, Tried};
 
     fn seg(base: u32, data: &[u8], overlay: Option<u32>) -> Arc<Loaded> {
         Loaded::new(Segment { base, data: data.to_vec(), overlay })
@@ -230,5 +231,212 @@ mod tests {
         assert_eq!([0x102, 0x103, 0x200, 0x201, 0x500, 0x501].map(|a| k.get(&m, a)), [0, 2, 2, 0, 2, 0]);
         k.clear();
         assert_eq!([0x103, 0x500].map(|a| k.get(&m, a)), [0, 0]);
+    }
+
+    // ---- properties (prop.rs) ----
+
+    /// A segment of the model: its base, its bytes.
+    type Plain = (u64, Vec<u8>);
+
+    /// The segments that rows [base, length, first byte] say: each byte another than the one before it. None when they
+    /// are not for these properties: two of one base (which of them hides the other is the order's affair), or one
+    /// that ends at 4 GB or past it (see the KNOWN differences).
+    fn segments(rows: &[Vec<u64>]) -> Option<Vec<Plain>> {
+        let mut out: Vec<Plain> = vec![];
+        for r in rows {
+            let &[base, len, first] = &r[..] else { return None };
+            if len > 0x1000 || base + len >= 1 << 32 || out.iter().any(|s| s.0 == base) {
+                return None;
+            }
+            out.push((base, (0..len).map(|k| (first + k * 7) as u8).collect()));
+        }
+        Some(out)
+    }
+
+    fn memory(segs: &[Plain]) -> Memory {
+        let list: Vec<_> = segs.iter().map(|(b, d)| seg(*b as u32, d, None)).collect();
+        Memory::new(&list, Arch::V4T)
+    }
+
+    /// The segment an address lies in, looked for one by one: that of the highest base not above it, if it reaches so far.
+    fn holder(segs: &[Plain], a: u64) -> Option<&Plain> {
+        segs.iter().filter(|s| s.0 <= a).max_by_key(|s| s.0).filter(|s| a < s.0 + s.1.len() as u64)
+    }
+
+    /// n bytes from a, all of them within the segment that holds the first.
+    fn read(segs: &[Plain], a: u64, n: u64) -> Option<Vec<u8>> {
+        let s = holder(segs, a)?;
+        s.1.get((a - s.0) as usize..(a - s.0 + n) as usize).map(<[u8]>::to_vec)
+    }
+
+    /// A segment begins after `lo` and before `hi`, inside another, of which it hides the rest (see the KNOWN differences).
+    fn hidden(segs: &[Plain], lo: u64, hi: u64) -> bool {
+        segs.iter().any(|t| lo < t.0 && t.0 < hi && segs.iter().any(|s| s.0 < t.0 && t.0 < s.0 + s.1.len() as u64))
+    }
+
+    fn some_segments(rng: &mut Rng) -> Input {
+        let near = rng.pick(&[0, 0x100, 0x0200_0000, 0xFFFF_FE00]);
+        (0..1 + rng.below(5)).map(|_| {
+            let len = rng.pick(&[0, 1, 2, 3, 4, 5, 8, 31, 64]);
+            vec![near + rng.below(0x100), len, rng.below(256)]
+        }).collect()
+    }
+
+    /// An address at some segment's beginning or end, or by it.
+    fn by(rng: &mut Rng, segs: &Input) -> u64 {
+        let s = &segs[rng.below(segs.len() as u64) as usize];
+        (s[0] + rng.pick(&[0, s[1]]) + rng.below(9)).saturating_sub(4).min(0xFFFF_FFFF)
+    }
+
+    #[test]
+    fn memory_reads_as_the_simple_search_does() {
+        // rows: [base, length, first byte] of each segment, then [address, bytes] of each question
+        let make = |rng: &mut Rng| {
+            let mut i = some_segments(rng);
+            let segs = i.clone();
+            i.extend((0..20).map(|_| vec![by(rng, &segs), rng.below(12)]));
+            i
+        };
+        let holds = |i: &Input| {
+            let split = i.iter().position(|r| r.len() != 3).unwrap_or(i.len());
+            let Some(segs) = segments(&i[..split]) else { return Ok(Tried::Dropped) };
+            let (mem, mut asked) = (memory(&segs), 0);
+            for r in &i[split..] {
+                let &[a, n] = &r[..] else { return Ok(Tried::Dropped) };
+                if a + n.max(4) > 0xFFFF_FFFF {
+                    continue;
+                }
+                let at = a as u32;
+                let differs = |what: &str, got: String, want: String| Err(format!("{what} at 0x{a:X}, {n}: {got}, not {want}"));
+                asked += 1;
+                // (which segment, of every address in question, first: a wrong one can keep slice() going for ever)
+                for b in a..=a + n {
+                    let (got, want) = (mem.seg(b as u32).map(|s| s.seg.base as u64), holder(&segs, b).map(|s| s.0));
+                    if got != want {
+                        return differs(&format!("the segment of 0x{b:X}"), format!("{got:X?}"), format!("{want:X?}"));
+                    }
+                }
+                let want = holder(&segs, a).is_some_and(|s| a + n <= s.0 + s.1.len() as u64);
+                if mem.inside(at, n as u32) != want {
+                    return differs("inside", format!("{}", !want), format!("{want}"));
+                }
+                let (got, want) = (mem.u16(at), read(&segs, a, 2).map(|b| u16::from_le_bytes([b[0], b[1]])));
+                if !hidden(&segs, a, a + 2) && got != want {
+                    return differs("u16", format!("{got:X?}"), format!("{want:X?}"));
+                }
+                let (got, want) = (mem.u32(at), read(&segs, a, 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])));
+                if !hidden(&segs, a, a + 4) && got != want {
+                    return differs("u32", format!("{got:X?}"), format!("{want:X?}"));
+                }
+                // slice: byte after byte while there is one
+                let want: Vec<u8> = (a..a + n).map_while(|b| read(&segs, b, 1)).flatten().collect();
+                let mut got = vec![];
+                mem.slice(at, (a + n) as u32, &mut got);
+                if !hidden(&segs, a, a + n) && got != want {
+                    return differs("slice", format!("{got:X?}"), format!("{want:X?}"));
+                }
+            }
+            Ok(if asked > 0 { Tried::Right } else { Tried::Dropped })
+        };
+        Property { name: "memory_reads_as_the_simple_search_does", cases: 1000, tries: 3000, make: &make, holds: &holds }.check();
+    }
+
+    #[test]
+    fn marks_are_a_dictionary() {
+        // rows: [base, length, first byte] of each segment, then [what, address, value, 0]: 0 or-ed in, 1 put, 2 asked, 3 all cleared
+        let make = |rng: &mut Rng| {
+            let segs = some_segments(rng);
+            let mut i = segs.clone();
+            i.extend((0..40).map(|_| {
+                let what = rng.pick(&[0, 0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 2, 3]);
+                vec![what, by(rng, &segs), rng.below(256), 0]
+            }));
+            i
+        };
+        let holds = |i: &Input| {
+            let split = i.iter().position(|r| r.len() != 3).unwrap_or(i.len());
+            let Some(segs) = segments(&i[..split]) else { return Ok(Tried::Dropped) };
+            let mem = memory(&segs);
+            let (mut marks, mut model) = (Marks::new(&mem), std::collections::BTreeMap::<u32, u8>::new());
+            for r in &i[split..] {
+                let &[what, a, v, _] = &r[..] else { return Ok(Tried::Dropped) };
+                let (a, v) = (a as u32, v as u8);
+                match what {
+                    0 => { *marks.of(&mem, a) |= v; *model.entry(a).or_default() |= v; }
+                    1 => { *marks.of(&mem, a) = v; model.insert(a, v); }
+                    2 => {}
+                    3 => { marks.clear(); model.clear(); }
+                    _ => return Ok(Tried::Dropped),
+                }
+                // the one asked for, those by it, and all that were ever put
+                for b in (a.saturating_sub(2)..=a.saturating_add(2)).chain(model.keys().copied()) {
+                    let (got, want) = (marks.get(&mem, b), model.get(&b).copied().unwrap_or(0));
+                    if got != want {
+                        return Err(format!("0x{b:X} has {got}, not {want}"));
+                    }
+                }
+            }
+            Ok(if split < i.len() { Tried::Right } else { Tried::Dropped })
+        };
+        Property { name: "marks_are_a_dictionary", cases: 1000, tries: 3000, make: &make, holds: &holds }.check();
+    }
+
+    #[test]
+    fn the_last_of_two_segments_of_one_base_is_read() {
+        // (recorded, not a rule of the format: Memory::new keeps the order they are given in, and an overlay is given
+        // after its program. The shorter one hides all of the longer.)
+        let m = Memory::new(&[seg(0x100, &[1; 8], None), seg(0x100, &[2; 4], Some(1))], Arch::V4T);
+        assert_eq!((m.u16(0x100), m.u16(0x104)), (Some(0x0202), None));
+        let m = Memory::new(&[seg(0x100, &[2; 4], Some(1)), seg(0x100, &[1; 8], None)], Arch::V4T);
+        assert_eq!((m.u16(0x100), m.u16(0x104)), (Some(0x0101), Some(0x0101)));
+    }
+
+    // ---- KNOWN differences: each says what should be, is ignored (counted as skipped), and is asked for by the
+    // test after them, which fails on the day one of them is gone ----
+
+    /// "Where one begins inside another, it hides the rest of that one" (Memory::segs), but only for the address a
+    /// read begins at: a read that runs into the hiding segment gets the hidden bytes.
+    fn a_read_into_a_segment_that_hides() -> Result<(), String> {
+        let m = Memory::new(&[seg(0x100, &[1; 8], None), seg(0x104, &[2; 4], Some(1))], Arch::V4T);
+        let mut b = Vec::new();
+        m.slice(0x102, 0x106, &mut b);
+        if b == [1, 1, 2, 2] && m.u32(0x102) != Some(0x0101_0101) { Ok(()) } else { Err(format!("{b:?}, {:X?}", m.u32(0x102))) }
+    }
+
+    /// A range that goes past 4 GB is inside nothing: a + n goes round to a small address, which is below any end.
+    fn a_range_past_the_end_of_all() -> Result<(), String> {
+        let m = Memory::new(&[seg(0x0200_0000, &[0; 16], None)], Arch::V4T);
+        if m.inside(0x0200_0004, 0xFFFF_FFFC) { Err("inside(0x2000004, 0xFFFFFFFC) of 16 bytes".into()) } else { Ok(()) }
+    }
+
+    /// A segment that ends at 4 GB: its end is written as 0, and nothing is found in it.
+    fn a_segment_that_ends_at_4_gb() -> Result<(), String> {
+        let m = Memory::new(&[seg(0xFFFF_FFF0, &[7; 16], None)], Arch::V4T);
+        if m.u16(0xFFFF_FFF0) == Some(0x0707) { Ok(()) } else { Err(format!("{:X?}", m.u16(0xFFFF_FFF0))) }
+    }
+
+    #[test]
+    #[ignore = "KNOWN: a read that runs into a segment lying over another one gets the hidden bytes"]
+    fn known_a_read_into_a_segment_that_hides() {
+        a_read_into_a_segment_that_hides().unwrap();
+    }
+
+    #[test]
+    #[ignore = "KNOWN: inside() goes round at 4 GB, and says yes"]
+    fn known_a_range_past_the_end_of_all() {
+        a_range_past_the_end_of_all().unwrap();
+    }
+
+    #[test]
+    #[ignore = "KNOWN: a segment that ends at 4 GB is not found"]
+    fn known_a_segment_that_ends_at_4_gb() {
+        a_segment_that_ends_at_4_gb().unwrap();
+    }
+
+    #[test]
+    fn the_known_differences_are_still_there() {
+        for right in [a_read_into_a_segment_that_hides, a_range_past_the_end_of_all, a_segment_that_ends_at_4_gb] {
+            assert!(right().is_err(), "a KNOWN difference is gone: its test is to be run again, without #[ignore]");
+        }
     }
 }

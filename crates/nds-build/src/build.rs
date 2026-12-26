@@ -803,6 +803,11 @@ pub fn prune_work(root: &Path, current: &Path, budget: u64) -> Vec<PathBuf> {
 #[path = "build_path_tests.rs"]
 mod path_tests;
 
+/// compile_all() after any order of changes, against a simple model of it.
+#[cfg(all(test, unix))]
+#[path = "build_order_tests.rs"]
+mod order_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;

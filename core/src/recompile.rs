@@ -751,6 +751,7 @@ pub fn images(list: Vec<Image>, out: &Path, opt: &Options, log: &mut dyn FnMut(S
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::prop::{Input, Property, Rng, Tried};
     use crate::rom::Segment;
 
     fn module(words: &[u32], fold: bool) -> Module {
@@ -791,6 +792,59 @@ mod tests {
         let list: Vec<usize> = (0..200).collect();
         assert_eq!(parallel(8, &list, |&i| i * 2), (0..200).map(|i| i * 2).collect::<Vec<_>>());
         assert_eq!(parallel(8, &[] as &[usize], |&i| i), [0usize; 0]);
+    }
+
+    #[test]
+    fn crc32_is_the_bit_by_bit_one() {
+        // the CRC of IEEE 802.3 as it is defined: the bits of each byte lowest first, divided by 0x04C11DB7, begun with
+        // ones, the rest turned over and round (the table's one works on it reversed)
+        let slow = |b: &[u8]| {
+            let mut c = !0u32;
+            for bit in b.iter().flat_map(|&x| (0..8).map(move |k| (x >> k & 1) as u32)) {
+                c = c << 1 ^ if c >> 31 ^ bit != 0 { 0x04C1_1DB7 } else { 0 };
+            }
+            !c.reverse_bits()
+        };
+        // rows: the bytes
+        let make = |rng: &mut Rng| vec![(0..rng.below(200)).map(|_| rng.below(256)).collect()];
+        let holds = |i: &Input| {
+            let b: Vec<u8> = i.concat().iter().map(|&x| x as u8).collect();
+            if crc32(&b) == slow(&b) { Ok(Tried::Right) } else { Err(format!("{:08X}, not {:08X}", crc32(&b), slow(&b))) }
+        };
+        Property { name: "crc32_is_the_bit_by_bit_one", cases: 500, tries: 3000, make: &make, holds: &holds }.check();
+    }
+
+    #[test]
+    fn parallel_does_each_job_once_in_its_place() {
+        use std::sync::atomic::AtomicU32;
+        // rows: [threads, jobs]
+        let make = |rng: &mut Rng| {
+            let n = rng.pick(&[0, 1, 2, 3, 7, 8, 9, 60]);
+            vec![vec![rng.pick(&[0, 1, 2, 3, 8, 64, n + 1]), n]]
+        };
+        let holds = |i: &Input| {
+            let Some(&[threads, n]) = i.first().map(|r| &r[..]) else { return Ok(Tried::Dropped) };
+            if threads > 64 || n > 1000 || i.len() > 1 {
+                return Ok(Tried::Dropped);
+            }
+            let list: Vec<usize> = (0..n as usize).collect();
+            let times: Vec<AtomicU32> = list.iter().map(|_| AtomicU32::new(0)).collect();
+            let ended = AtomicU32::new(0);
+            let got = parallel(threads as usize, &list, |&j| {
+                // (where two threads are at work, the first job ends after another one: the order they end in is not theirs)
+                while j == 0 && threads > 1 && n > 1 && ended.load(Ordering::SeqCst) == 0 {
+                    std::thread::yield_now();
+                }
+                times[j].fetch_add(1, Ordering::SeqCst);
+                ended.fetch_add(1, Ordering::SeqCst);
+                j * 3 + 1
+            });
+            if got != list.iter().map(|j| j * 3 + 1).collect::<Vec<_>>() {
+                return Err(format!("{n} jobs, {threads} threads: the answers are not in the jobs' order"));
+            }
+            if times.iter().any(|t| t.load(Ordering::SeqCst) != 1) { Err("a job not done once".into()) } else { Ok(Tried::Right) }
+        };
+        Property { name: "parallel_does_each_job_once_in_its_place", cases: 200, tries: 200, make: &make, holds: &holds }.check();
     }
 }
 

@@ -8,4 +8,7 @@ pub mod rominfo;
 pub mod send;
 pub mod toolchain;
 #[cfg(test)]
+#[path = "../../../core/src/prop.rs"]
+mod prop;
+#[cfg(test)]
 mod testing;

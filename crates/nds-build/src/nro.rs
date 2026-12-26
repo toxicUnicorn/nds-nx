@@ -344,6 +344,7 @@ pub fn write(elf: &Path, out: &Path, title: &str, author: &str, version: &str, i
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::prop::{Input, Property, Rng, Tried};
     use crate::testing::{elf, good_elf, scratch, tree};
 
     fn files(list: &[(&str, Source)]) -> BTreeMap<String, Source> {
@@ -442,5 +443,198 @@ mod tests {
         assert_eq!(after.iter().zip(&before).filter(|(x, y)| x != y).map(|(x, _)| x.0.as_str()).collect::<Vec<_>>(), ["game.nro"]);
         assert_eq!(after.len(), before.len());
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    // ---- properties (prop.rs) ----
+
+    /// The files of a RomFS image, read by its format (switchbrew, "RomFS") and by nothing of this module: the tree
+    /// walked from its root by each entry's first child and next brother; and each entry found a second time as the
+    /// console's libnx finds it, by its name's hash in its table. Err says what is wrong.
+    fn read_romfs(b: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, String> {
+        const NONE: usize = 0xFFFF_FFFF;
+        let four = |at: usize| b.get(at..at + 4).map(|x| u32::from_le_bytes(x.try_into().unwrap()) as usize).ok_or(format!("nothing at 0x{at:X}"));
+        let eight = |at: usize| Ok::<usize, String>(four(at)? | four(at + 4)? << 32);
+        // the header: its own size, then the place and the size of four tables, then where the files' bytes begin
+        if eight(0)? != 0x50 {
+            return Err("its header's size".into());
+        }
+        let (dir_hash, dirs, file_hash, files, data) = ((eight(8)?, eight(16)?), (eight(24)?, eight(32)?), (eight(40)?, eight(48)?), (eight(56)?, eight(64)?), eight(72)?);
+        if files.0 + files.1 > b.len() || dirs.0 + dirs.1 > file_hash.0 || data % 16 != 0 {
+            return Err("its tables' places".into());
+        }
+        let name = |at: usize, n: usize| b.get(at..at + n).map(<[u8]>::to_vec).ok_or("a name past the end".to_string());
+        // an entry's place in its table by its parent and name; `head`: how long an entry is before its name
+        let find = |hash: (usize, usize), table: (usize, usize), head: usize, chain: usize, parent: usize, want: &[u8]| {
+            let mut h = parent as u32 ^ 123_456_789;
+            for &c in want {
+                h = (h >> 5 | h << 27) ^ c as u32;
+            }
+            let mut at = four(hash.0 + 4 * (h as usize % (hash.1 / 4)))?;
+            for _ in 0..table.1 / head + 1 {
+                if at == NONE {
+                    break;
+                }
+                let e = table.0 + at;
+                if four(e)? == parent && name(e + head, four(e + head - 4)?)? == want {
+                    return Ok(at);
+                }
+                at = four(e + chain)?;
+            }
+            Err::<usize, String>(format!("{:?} is not where its hash says", String::from_utf8_lossy(want)))
+        };
+        let mut out = BTreeMap::new();
+        let mut todo = vec![(0usize, String::new())];
+        let mut seen = 0;
+        while let Some((at, path)) = todo.pop() {
+            seen += 1;
+            if seen > 10_000 {
+                return Err("its folders go round".into());
+            }
+            // a folder: its parent, next brother, first folder, first file, next of its hash, its name's length
+            let e = dirs.0 + at;
+            let own = name(e + 24, four(e + 20)?)?;
+            if find(dir_hash, dirs, 24, 16, four(e)?, &own)? != at {
+                return Err("a folder found by its hash is another".into());
+            }
+            let mut sub = four(e + 8)?;
+            while sub != NONE {
+                let s = dirs.0 + sub;
+                if four(s)? != at {
+                    return Err("a folder whose parent is another".into());
+                }
+                todo.push((sub, format!("{path}/{}", String::from_utf8(name(s + 24, four(s + 20)?)?).map_err(|e| e.to_string())?)));
+                sub = four(s + 4)?;
+            }
+            let mut file = four(e + 12)?;
+            while file != NONE {
+                // a file: its parent, next brother, its bytes' place and number (eight bytes each), next of its hash, its name's length
+                let f = files.0 + file;
+                let own = name(f + 32, four(f + 28)?)?;
+                if find(file_hash, files, 32, 24, at, &own)? != file {
+                    return Err("a file found by its hash is another".into());
+                }
+                let (place, size) = (eight(f + 8)?, eight(f + 16)?);
+                if place % 16 != 0 || data + place + size > b.len() {
+                    return Err(format!("a file's bytes at 0x{place:X}"));
+                }
+                let full = format!("{path}/{}", String::from_utf8(own).map_err(|e| e.to_string())?);
+                if out.insert(full, b[data + place..data + place + size].to_vec()).is_some() {
+                    return Err("a file twice".into());
+                }
+                file = four(f + 4)?;
+            }
+        }
+        Ok(out)
+    }
+
+    /// The files that rows [size, folder*, name] say, their names and bytes made of the numbers; None when two are one.
+    fn some_files(rows: &[Vec<u64>]) -> Option<BTreeMap<String, Vec<u8>>> {
+        let part = |kind: char, n: u64| format!("{kind}{n}{}", ["", "x", ".bin", "é", " and more of it", "ab"][n as usize % 6].repeat(1 + n as usize % 5));
+        let mut out = BTreeMap::new();
+        for r in rows {
+            let [size, folders @ .., name] = &r[..] else { return None };
+            if *size > 1 << 20 {
+                return None;
+            }
+            let path = folders.iter().map(|&n| "/".to_string() + &part('d', n)).collect::<String>() + "/" + &part('f', *name);
+            if out.insert(path, (0..*size).map(|k| (k * 31 + *name + size) as u8).collect()).is_some() {
+                return None;
+            }
+        }
+        Some(out)
+    }
+
+    #[test]
+    fn a_romfs_read_back_is_what_was_put_in() {
+        let d = scratch("nro-romfs");
+        std::fs::write(d.join("e"), good_elf()).unwrap();
+        std::fs::write(d.join("i"), "a picture").unwrap();
+        let make = |rng: &mut Rng| {
+            // (at 2 and 3, 18 and 19 entries the hash tables' sizes are chosen another way)
+            let n = rng.pick(&[1, 2, 3, 4, 17, 18, 19, 20, 40]);
+            let mut names = std::collections::BTreeSet::new();
+            (0..n).map(|k| {
+                let mut r: Vec<u64> = (0..rng.below(4)).map(|_| rng.below(4)).collect();
+                let any = rng.below(1000);
+                r.push(rng.pick(&[k, any]));
+                if !names.insert(r.clone()) {
+                    *r.last_mut().unwrap() = 1000 + k;
+                }
+                r.insert(0, rng.pick(&[0, 0, 1, 15, 16, 17, 100, 5000]));
+                r
+            }).collect()
+        };
+        let holds = |i: &Input| {
+            let Some(want) = some_files(i).filter(|f| !f.is_empty()) else { return Ok(Tried::Dropped) };
+            let list = want.iter().map(|(n, b)| (n.clone(), Source::Bytes(b.clone()))).collect();
+            write(&d.join("e"), &d.join("o"), "t", "nds-nx", "1", Some(&d.join("i")), &list).map_err(|e| e.to_string())?;
+            // the .nro: the program (its size at 0x18), then "ASET", a version, and three places and sizes: icon, NACP, RomFS
+            let b = std::fs::read(d.join("o")).unwrap();
+            let a = &b[u32::from_le_bytes(b[0x18..0x1C].try_into().unwrap()) as usize..];
+            let at = |k: usize| u64::from_le_bytes(a[8 * k..8 * k + 8].try_into().unwrap()) as usize;
+            if &a[..4] != b"ASET" || &a[at(1)..at(1) + at(2)] != b"a picture" || at(4) != 0x4000 || at(5) + at(6) != a.len() {
+                return Err("the .nro's assets".into());
+            }
+            let got = read_romfs(&a[at(5)..])?;
+            if got == want { Ok(Tried::Right) } else { Err(format!("{:?}, not {:?}", got.keys(), want.keys())) }
+        };
+        Property { name: "a_romfs_read_back_is_what_was_put_in", cases: 200, tries: 1000, make: &make, holds: &holds }.check();
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_romfs_of_no_file_and_the_sizes_of_the_hash_tables() {
+        // switchbrew's rule for a table of n entries: 3 below 3; the next odd number below 19; else the first number
+        // from n on that no prime up to 17 divides
+        for (n, want) in [(0usize, 3usize), (1, 3), (2, 3), (3, 3), (4, 5), (16, 17), (18, 19), (19, 19), (20, 23), (24, 29)] {
+            let rows: Vec<Vec<u64>> = (0..n as u64).map(|k| vec![k, k]).collect();
+            let files = some_files(&rows).unwrap();
+            let list: BTreeMap<String, Source> = files.iter().map(|(n, b)| (n.clone(), Source::Bytes(b.clone()))).collect();
+            let (parts, size) = romfs(&list).unwrap();
+            let mut b = Vec::new();
+            for p in &parts {
+                match p { Part::Bytes(v) | Part::Of(Source::Bytes(v)) => b.extend(v), Part::Of(Source::File(_)) => unreachable!() }
+            }
+            assert_eq!(b.len() as u64, size);
+            assert_eq!(read_romfs(&b).unwrap(), files, "{n} files");
+            assert_eq!(u64_at(&b, 48) as usize / 4, want, "{n} files' hash table");
+        }
+    }
+
+    #[test]
+    fn a_nacp_cuts_a_title_between_letters() {
+        // rows: the title's letters, the author's, the version's, as Unicode has them
+        let make = |rng: &mut Rng| [0x1F0, 0xF8, 12].map(|n| {
+            let long = n / rng.pick(&[1, 1, 1, 2, 3, 4]) + rng.below(12);
+            let kind = rng.below(5);
+            (0..long).map(|_| match if kind == 4 { rng.below(4) } else { kind } {
+                0 => 0x20 + rng.below(0x5F), 1 => 0x410 + rng.below(64), 2 => 0x3041 + rng.below(80), _ => 0x1F600 + rng.below(50),
+            }).collect()
+        }).to_vec();
+        let holds = |i: &Input| {
+            let Some(text) = i.iter().map(|r| r.iter().map(|&c| char::from_u32(c as u32).filter(|&c| c != '\0')).collect::<Option<String>>()).collect::<Option<Vec<String>>>()
+                else { return Ok(Tried::Dropped) };
+            let [title, author, version] = &text[..] else { return Ok(Tried::Dropped) };
+            let b = nacp(title, author, version);
+            // as many whole letters as there is room for before a zero, and nothing but zeros after them
+            let want = |s: &str, room: usize| {
+                let mut v = Vec::new();
+                for c in s.chars() {
+                    if v.len() + c.len_utf8() > room - 1 {
+                        break;
+                    }
+                    v.extend(c.to_string().bytes());
+                }
+                v.resize(room, 0);
+                v
+            };
+            for l in 0..12 {
+                if b[0x300 * l..][..0x200] != want(title, 0x200) || b[0x300 * l + 0x200..][..0x100] != want(author, 0x100) {
+                    return Err(format!("the title or the author of language {l}"));
+                }
+            }
+            if b.len() != 0x4000 || b[0x3060..0x3070] != want(version, 16) { Err("the version".into()) } else { Ok(Tried::Right) }
+        };
+        Property { name: "a_nacp_cuts_a_title_between_letters", cases: 300, tries: 3000, make: &make, holds: &holds }.check();
     }
 }

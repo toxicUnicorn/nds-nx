@@ -58,7 +58,7 @@ fn age(d: &Path, secs: u64) {
 
 /// The compiler put in place. A child process writes it (cp): a file this process has open for writing cannot be
 /// run, and another test's child may hold a copy of that handle for a moment.
-fn install(here: &Path, gxx: &Path, version: &str) {
+pub(super) fn install(here: &Path, gxx: &Path, version: &str) {
     let text = include_str!("fake_gxx.sh").replace("@HERE@", &s(here)).replace("@VERSION@", version);
     let plain = here.join("g++.txt");
     std::fs::write(&plain, text).unwrap();

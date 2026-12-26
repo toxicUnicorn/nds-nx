@@ -13,3 +13,7 @@ pub mod ir;
 pub mod memory;
 pub mod recompile;
 pub mod rom;
+#[cfg(test)]
+mod prop;
+#[cfg(test)]
+mod prop_tests;

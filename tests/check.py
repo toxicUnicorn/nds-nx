@@ -7,7 +7,8 @@
     python tests/check.py --full     before a release: fuzzing with seeds 5-32 as well, and seeds 1-4 again with
                                      the core's optimisations off, each by itself and all
     python tests/check.py --nightly N          the full set, seeds 1-4 with every set of the core's optimisations
-                                     off (16), and 32 seeds never tried before, the Nth such lot (GitHub's run number)
+                                     off (16), and 32 seeds never tried before, the Nth such lot (GitHub's run
+                                     number), for the fuzzing, the properties and the recompiling on several threads
     python tests/check.py --push     the short set: the Rust tests and every instruction
     python tests/check.py --only roms,fuzz     some of the checks, by their names (--list)
 
@@ -65,6 +66,8 @@ def checks(full, out=None, seeds=None):
         ("sessions", "sessions and repro.py", [PY, "tests/sessions.py"]),
         ("display", "the Switch's renderer, without a GPU", [PY, "tests/display.py"]),
         ("scenes", "2D colours, 3D jobs and their pace", [PY, "tests/scenes.py", *to("scenes", "--out")]),
+        ("props", "properties, seed 1", [PY, "tests/props.py"]),
+        ("repeat", "the same C++ on any number of threads", [PY, "tests/repeat.py"]),
         ("harness", "the checks themselves", [PY, "tests/harness.py"]),
         ("installer", "the package, and the installer's check itself", [PY, "tests/installer.py", "--self"]),
         ("compat", "compatibility list", [PY, "tools/compat.py", "--check"]),
@@ -78,7 +81,9 @@ def checks(full, out=None, seeds=None):
                   ("fuzz-off", "fuzzing, optimisations off, each and all", [PY, "tests/fuzz.py", "--seeds", "1-4", "--matrix", "short", "--jobs", JOBS, *to("fuzz-off", "--out")])]
     if seeds:
         found += [("fuzz-matrix", "fuzzing, every set of optimisations off", [PY, "tests/fuzz.py", "--seeds", "1-4", "--matrix", "all", "--jobs", JOBS, *to("fuzz-matrix", "--out")])]
-        found += [("fuzz-new", "fuzzing, new seeds " + seeds, [PY, "tests/fuzz.py", "--seeds", seeds, "--jobs", JOBS, *to("fuzz-new", "--out")])]
+        found += [("fuzz-new", "fuzzing, new seeds " + seeds, [PY, "tests/fuzz.py", "--seeds", seeds, "--jobs", JOBS, *to("fuzz-new", "--out")]),
+                  ("props-new", "properties, new seeds " + seeds, [PY, "tests/props.py", "--seeds", seeds]),
+                  ("repeat-new", "the same C++, new seeds " + seeds, [PY, "tests/repeat.py", "--seeds", seeds])]
     return found
 
 
@@ -126,7 +131,7 @@ def one(check, limit):
     if state == "PASS" and (n is None or not n["run"]):
         state = "EMPTY" if n and name in MAY_BE_EMPTY else "FAIL"
         text += "\nit does not say how many cases it ran" if n is None else "" if state == "EMPTY" else "\nit ran no case"
-    return {"name": name, "what": what, "seeds": cmd[cmd.index("--seeds") + 1] if name == "fuzz-new" else None, "state": state, "code": code, "cases": n, "seconds": round(time.time() - t, 1),
+    return {"name": name, "what": what, "seeds": cmd[cmd.index("--seeds") + 1] if name.endswith("-new") else None, "state": state, "code": code, "cases": n, "seconds": round(time.time() - t, 1),
             "command": " ".join(["python" if x == PY else os.path.basename(x) if k == 0 else x for k, x in enumerate(cmd)]), "text": text}
 
 
@@ -146,7 +151,7 @@ def main(argv=None):
     ap.add_argument("--full", action="store_true")
     ap.add_argument("--push", action="store_true")
     ap.add_argument("--nightly", type=int, metavar="N")
-    ap.add_argument("--seeds", help="fuzz-new's, with --only")
+    ap.add_argument("--seeds", help="those of fuzz-new, props-new and repeat-new, with --only")
     ap.add_argument("--only", default="")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--together", type=int, default=1)

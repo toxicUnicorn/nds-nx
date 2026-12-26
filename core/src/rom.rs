@@ -305,6 +305,7 @@ impl Rom {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::prop::{Input, Property, Rng, Tried};
 
     fn le(words: &[u32]) -> Vec<u8> {
         words.iter().flat_map(|w| w.to_le_bytes()).collect()
@@ -412,5 +413,215 @@ mod tests {
         ] {
             assert_eq!(why(&words, cut), "an overlay's file lies outside the cartridge", "{what}");
         }
+    }
+
+    // ---- properties (prop.rs) ----
+
+    /// `x` as the SDK's compressor would leave it, from what the comment at blz() says and nothing of blz() itself:
+    /// the first `plain` bytes as they are, then all that follows read from its end, eight things to a byte of flags
+    /// (highest bit first): a byte, or a pair saying "n bytes, the same as those `back` before". `far` takes the
+    /// farthest match rather than the nearest. None when it comes out no shorter.
+    fn pack(x: &[u8], plain: usize, pad: usize, far: bool) -> Option<Vec<u8>> {
+        let r: Vec<u8> = x.get(plain..)?.iter().rev().copied().collect();
+        let mut places: std::collections::HashMap<&[u8], Vec<usize>> = Default::default();
+        let (mut out, mut i, mut known) = (Vec::new(), 0, 0);
+        while i < r.len() {
+            let flags = out.len();
+            out.push(0u8);
+            for bit in (0..8).rev() {
+                if i == r.len() {
+                    break;
+                }
+                while known + 3 <= i {
+                    places.entry(&r[known..known + 3]).or_default().push(known);
+                    known += 1;
+                }
+                let same = |p: usize| (0..18).take_while(|&k| i + k < r.len() && r[p + k] == r[i + k]).count();
+                let found = places.get(r.get(i..i + 3).unwrap_or(&[])).map_or(&[][..], |v| v);
+                let near = found.iter().copied().filter(|p| i - p <= 0xFFF + 3);
+                let best = if far { near.take(1).last() } else { near.rev().take(16).max_by_key(|&p| same(p)) };
+                match best {
+                    Some(p) => {
+                        let n = same(p);
+                        let pair = (n - 3) << 12 | (i - p - 3);
+                        out.extend([(pair >> 8) as u8, pair as u8]);
+                        out[flags] |= 1 << bit;
+                        i += n;
+                    }
+                    None => {
+                        out.push(r[i]);
+                        i += 1;
+                    }
+                }
+            }
+        }
+        out.reverse();
+        let (packed, footer) = (out.len() + pad + 8, pad + 8);
+        let longer = x.len().checked_sub(plain + packed).filter(|&n| n > 0)?;
+        let mut d = x[..plain].to_vec();
+        d.extend(out);
+        d.resize(d.len() + pad, 0xFF);
+        d.extend(le(&[(footer << 24 | packed) as u32, longer as u32]));
+        Some(d)
+    }
+
+    fn numbers(b: &[u8]) -> Vec<u64> {
+        b.iter().map(|&b| b as u64).collect()
+    }
+
+    /// Bytes: pieces that are new, one byte over and over, or a copy of what lies some way before.
+    fn bytes(rng: &mut Rng, most: u64) -> Vec<u8> {
+        let (len, mut x) = (rng.below(most) as usize, Vec::new());
+        while x.len() < len {
+            let n = rng.below(40) as usize + 1;
+            match rng.below(4) {
+                0 => x.extend((0..n).map(|_| rng.next() as u8)),
+                1 => x.extend(vec![rng.next() as u8; n]),
+                _ => {
+                    let any = 1 + rng.below(300);
+                    let back = rng.pick(&[1, 2, 3, 4, 17, 18, 19, 0xFFF + 2, 0xFFF + 3, 0xFFF + 4, any]) as usize;
+                    (0..n).for_each(|_| x.push(x.len().checked_sub(back).map_or(back as u8, |p| x[p])));
+                }
+            }
+        }
+        x
+    }
+
+    #[test]
+    fn blz_gives_back_what_was_packed() {
+        // rows: [plain, pad, far], the bytes
+        let make = |rng: &mut Rng| {
+            let most = rng.pick(&[60, 300, 300, 300, 300, 300, 300, 300, 300, 6000]);
+            let x = bytes(rng, most);
+            vec![vec![rng.below(2) * rng.below(40), rng.below(4), rng.below(2)], numbers(&x)]
+        };
+        let holds = |i: &Input| {
+            let ([plain, pad, far], x) = (match i.first().map(|r| &r[..]) { Some(&[a, b, c]) => [a as usize, b as usize, c as usize], _ => return Ok(Tried::Dropped) },
+                                          i[1..].concat().iter().map(|&b| b as u8).collect::<Vec<u8>>());
+            let Some(d) = (pad < 4).then(|| pack(&x, plain, pad, far != 0)).flatten() else { return Ok(Tried::Dropped) };
+            match blz(&d) {
+                Ok(y) if y == x => Ok(Tried::Right),
+                Ok(y) => Err(format!("{} bytes come back as {}, the first other one at {:?}", x.len(), y.len(), x.iter().zip(&y).position(|(a, b)| a != b))),
+                Err(e) => Err(e.0),
+            }
+        };
+        Property { name: "blz_gives_back_what_was_packed", cases: 300, tries: 3000, make: &make, holds: &holds }.check();
+    }
+
+    #[test]
+    fn blz_answers_for_any_bytes() {
+        // rows: the bytes, [packed, footer, extra]: the last eight bytes, made likely
+        let make = |rng: &mut Rng| {
+            let most = rng.pick(&[12, 200]);
+            let x = bytes(rng, most);
+            let n = x.len() as u64 + 8;
+            let near = |rng: &mut Rng| {
+                let any = rng.below(n);
+                rng.pick(&[0, 1, 2, 7, 8, 9, n - 1, n, n + 1, any, 0xFF, 0xFF_FFFF])
+            };
+            let extra = if rng.below(8) == 0 { rng.pick(&[(64 << 20) + 1, 0xFFFF_FFFF, 0x8000_0000]) } else { near(rng) & 0xFFFF };
+            // (often all of it packed, with a footer as it should be: only then does it come to the data's very beginning)
+            let (packed, footer) = if rng.below(2) == 0 { (n, 8) } else { (near(rng), near(rng)) };
+            vec![numbers(&x), vec![packed & 0xFF_FFFF, footer & 0xFF, extra]]
+        };
+        let holds = |i: &Input| {
+            let [x, tail] = &i[..] else { return Ok(Tried::Dropped) };
+            let &[packed, footer, extra] = &tail[..] else { return Ok(Tried::Dropped) };
+            let mut d: Vec<u8> = x.iter().map(|&b| b as u8).collect();
+            d.extend(le(&[(footer << 24 | packed) as u32, extra as u32]));
+            let n = d.len() as u64;
+            match blz(&d) {
+                Ok(y) if extra == 0 => if y == d { Ok(Tried::Right) } else { Err("plain data changed".into()) },
+                Ok(_) if packed > n || footer > n || extra > 64 << 20 => Err("a footer that cannot be is taken".into()),
+                Ok(y) if y.len() as u64 != n + extra => Err(format!("{} bytes, not {}", y.len(), n + extra)),
+                Ok(y) if y[..(n - packed) as usize] != d[..(n - packed) as usize] => Err("the plain part changed".into()),
+                Ok(_) | Err(_) => Ok(Tried::Right),
+            }
+        };
+        Property { name: "blz_answers_for_any_bytes", cases: 1000, tries: 3000, make: &make, holds: &holds }.check();
+        // the most that is made longer: 64 MB, and not a byte more
+        let last = |extra| blz(&le(&[0, 8 << 24 | 8, extra]));
+        assert_eq!(last(64 << 20).unwrap().len(), 12 + (64 << 20));
+        assert!(last((64 << 20) + 1).is_err());
+    }
+
+    /// with_overlay() with more to go wrong: the ARM7 has an autoload as well, and there are three overlays, the
+    /// last one compressed. Its file ends the cartridge.
+    fn busy_cartridge() -> Vec<u8> {
+        let mut d = cartridge();
+        let base = 0x0380_0000;
+        let mut p = vec![0xE1A0_0000u32; 8];
+        p.extend([base + 0x4C, base + 0x58, base + 0x44, 0, 0, 0, 0x0400_0000, 0, 0, 0x3333_3333, 0x4444_4444, 0x0380_8000, 8, 0]);
+        d[0x30..0x40].copy_from_slice(&le(&[0x4100, base, base, 0x58]));
+        d[0x4100..0x4158].copy_from_slice(&le(&p));
+        let packed = pack(&[b"an overlay ".repeat(20), b"plain".to_vec()].concat(), 4, 0, false).unwrap();
+        let end = 0x4300 + packed.len() as u32;
+        d[0x48..0x58].copy_from_slice(&le(&[0x4280, 24, 0x4200, 96]));
+        d.resize(0x4300, 0);
+        let over = |id, ram, size, file, flags| le(&[id, ram, size, 0, 0, 0, file, flags]);
+        d[0x4200..0x4260].copy_from_slice(&[over(0, 0x0210_0000, 8, 0, 0), over(1, 0x0210_0000, 6, 1, 0), over(2, 0x0211_0000, 225, 2, 0x0100_0000)].concat());
+        d[0x4280..0x4298].copy_from_slice(&le(&[0x42A0, 0x42A8, 0x42A8, 0x42B0, 0x4300, end]));
+        d[0x42A0..0x42B0].copy_from_slice(b"overlay0overlay1");
+        d.extend(packed);
+        d
+    }
+
+    #[test]
+    fn changed_tables_are_read_within_the_file() {
+        let good = busy_cartridge();
+        let rom = Rom::new(good.clone()).unwrap();
+        assert_eq!([Cpu::Arm9, Cpu::Arm7].map(|c| rom.segments(c).unwrap().len()), [2, 2]);
+        assert_eq!(rom.overlays9.iter().map(|o| rom.overlay(o).unwrap().data.len()).collect::<Vec<_>>(), [8, 6, 225]);
+        // rows: [a word's place, its value], and [the cartridge's length] where it is cut
+        let places: Vec<u64> = [(0x20, 0x60), (0x4020, 0x4064), (0x4120, 0x4158), (0x4200, 0x4298), (good.len() as u64 - 8, good.len() as u64)]
+            .iter().flat_map(|&(a, b)| (a..b).step_by(4)).collect();
+        let n = good.len() as u64;
+        let make = |rng: &mut Rng| {
+            let mut i: Input = (0..1 + rng.below(4)).map(|_| {
+                let at = rng.pick(&places);
+                let was = u32_at(&good, at as usize).unwrap() as u64;
+                let (any, bit) = (rng.next(), rng.below(32));
+                let v = rng.pick(&[0, 1, was + 1, was.wrapping_sub(1), was + 4, was ^ 1 << bit, was + 0x1000, n - 1, n, n + 1, 0xFFFF_FFFF, 0xFFFF_FFFC,
+                                   0x8000_0000, 0x0200_0000, 0x0380_0000, 0x4200, any]);
+                vec![at, v & 0xFFFF_FFFF]
+            }).collect();
+            if rng.below(4) == 0 {
+                i.push(vec![rng.below(n)]);
+            }
+            i
+        };
+        let holds = |i: &Input| {
+            let mut d = good.clone();
+            for r in i {
+                match r[..] {
+                    [at, v] if at + 4 <= d.len() as u64 && v <= 0xFFFF_FFFF => d[at as usize..at as usize + 4].copy_from_slice(&(v as u32).to_le_bytes()),
+                    [len] => d.truncate(len as usize),
+                    _ => return Ok(Tried::Dropped),
+                }
+            }
+            let Ok(rom) = Rom::new(d.clone()) else { return Ok(Tried::Right) };
+            // what is read of the file is the file's own bytes, where its tables say
+            let word = |at: usize| d.get(at..at + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize);
+            for cpu in [Cpu::Arm9, Cpu::Arm7] {
+                if let Ok(s) = rom.segments(cpu) {
+                    let most = rom.program(cpu).plain.len();
+                    if s.is_empty() || s.iter().any(|s| s.data.len() > most) {
+                        return Err("a segment longer than its program".into());
+                    }
+                }
+                for (k, o) in rom.overlays(cpu).iter().enumerate() {
+                    let Ok(s) = rom.overlay(o) else { continue };
+                    let entry = word(if cpu == Cpu::Arm9 { 0x50 } else { 0x58 }).unwrap() + 32 * k;
+                    let (size, file, flags) = (word(entry + 8).unwrap(), word(entry + 24).unwrap(), word(entry + 28).unwrap());
+                    let fat = word(0x48).unwrap() + 8 * file;
+                    let there = &d[word(fat).unwrap()..word(fat + 4).unwrap()];
+                    if flags & 0x0100_0000 == 0 && s.data != there[..there.len().min(size)] {
+                        return Err(format!("overlay {k} is not its file"));
+                    }
+                }
+            }
+            Ok(Tried::Right)
+        };
+        Property { name: "changed_tables_are_read_within_the_file", cases: 2000, tries: 3000, make: &make, holds: &holds }.check();
     }
 }
