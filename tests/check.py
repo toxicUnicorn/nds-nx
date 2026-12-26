@@ -55,6 +55,7 @@ def checks(full, out=None, seeds=None):
         ("dma-count", "how many units a DMA copies", [PY, "tests/dma_count.py"]),
         ("instructions", "instructions", [PY, "tests/instructions.py", *to("instructions")]),
         ("code", "code changed in memory", [PY, "tests/code_changes.py"]),
+        ("functions", "the functions found, against a known map", [PY, "tests/functions.py", *to("functions", "--out")]),
         ("fuzz", "fuzzing, seeds 1-4", [PY, "tests/fuzz.py", "--seeds", "1-4", "--jobs", JOBS, *to("fuzz", "--out")]),
         ("fuzz-kept", "fuzzing, kept cases", [PY, "tests/fuzz.py", "--regressions"]),
         ("validate", "validate.py's verdicts", [PY, "tests/validate_status.py"]),

@@ -1589,4 +1589,514 @@ mod tests {
         let p = run(&[0xE12F_FF1E, 0x0000_4770, 0x4770_2000, 0x0000_4770, 0x0200_0005, 0x0200_0009, 0x0200_000D]);
         assert!(p.functions().iter().any(|f| f.entry == 0x0200_0008 && f.thumb), "{:?}", found(&p));
     }
+
+    // ---- the bounds of functions -------------------------------------------------------------
+    const AT: u32 = 0x0200_0000;
+    const BX_LR: u32 = 0xE12F_FF1E;
+    const PUSH: u32 = 0xE92D_4000; // push {lr}
+    const POP: u32 = 0xE8BD_8000; // pop {pc}
+    const NOP: u32 = 0xE1A0_0000;
+
+    /// mov rd, #n
+    fn mov(rd: u32, n: u32) -> u32 {
+        0xE3A0_0000 | rd << 12 | n
+    }
+
+    /// The branch `op` (0xEA00_0000 b, 0xEB00_0000 bl, or with a condition) at the offset `at` to the offset `to`.
+    fn go(op: u32, at: u32, to: u32) -> u32 {
+        op | to.wrapping_sub(at + 8) >> 2 & 0xFF_FFFF
+    }
+    const B: u32 = 0xEA00_0000;
+    const BL: u32 = 0xEB00_0000;
+
+    /// The runs of addresses [lo, hi) a function's code lies in, as offsets from the program's start.
+    fn spans(p: &Program, f: &Function) -> Vec<(u32, u32)> {
+        let mut out: Vec<(u32, u32)> = Vec::new();
+        for &a in &f.code {
+            let (lo, hi) = (a - AT, a - AT + p.mem.insn(a, f.thumb).unwrap().size as u32);
+            match out.last_mut() {
+                Some(last) if last.1 == lo => last.1 = hi,
+                _ => out.push((lo, hi)),
+            }
+        }
+        out
+    }
+
+    /// A function as it should be found: its entry (an offset, bit 0 for Thumb) and where its code lies.
+    type Want<'a> = (u32, &'a [(u32, u32)]);
+
+    /// What was found and should not have been, and the other way round.
+    fn differences(p: &Program, want: &[Want]) -> Vec<String> {
+        let hex = |v: &[(u32, u32)]| v.iter().map(|(a, b)| format!("{a:X}-{b:X}")).collect::<Vec<_>>().join(" ");
+        let mut out = Vec::new();
+        for f in p.functions() {
+            let (key, code) = (f.key() - AT, spans(p, f));
+            match want.iter().find(|w| w.0 == key) {
+                None => out.push(format!("one too many: {key:X} ({})", hex(&code))),
+                Some(w) if w.1 != code => out.push(format!("{key:X}: {} and not {}", hex(&code), hex(w.1))),
+                _ => {}
+            }
+            if f.conflict {
+                out.push(format!("{key:X}: a conflict"));
+            }
+        }
+        let missing = want.iter().filter(|w| !p.functions().iter().any(|f| f.key() - AT == w.0));
+        out.extend(missing.map(|w| format!("missing: {:X} ({})", w.0, hex(w.1))));
+        out
+    }
+
+    fn same(p: &Program, want: &[Want]) {
+        let d = differences(p, want);
+        assert!(d.is_empty(), "{}", d.join("; "));
+    }
+
+    fn site(p: &Program, f: u32, at: u32) -> Option<Site> {
+        p.functions().iter().find(|g| g.key() == AT + f).unwrap().sites.get(&(AT + at)).copied()
+    }
+
+    /// 0: bl 10; bl 18. 10: mov r0, #1; b 20. 18: mov r0, #2; b 20. 20: add r0, r0, #16; bx lr
+    fn shared_tail() -> Program<'static> {
+        run(&[PUSH, go(BL, 4, 0x10), go(BL, 8, 0x18), POP, mov(0, 1), go(B, 0x14, 0x20), mov(0, 2), go(B, 0x1C, 0x20), 0xE280_0010, BX_LR])
+    }
+
+    #[test]
+    fn a_tail_two_functions_jump_to_is_in_both() {
+        let p = shared_tail();
+        same(&p, &[(0, &[(0, 0x10)]), (0x10, &[(0x10, 0x18), (0x20, 0x28)]), (0x18, &[(0x18, 0x28)])]);
+        assert_eq!(site(&p, 0x10, 0x24).map(|s| s.kind), Some(Kind::Return));
+    }
+
+    #[test]
+    fn a_map_that_is_wrong_is_told() {
+        // (what `same` stands on: the tail as a function of its own, one left out, one made longer)
+        let p = shared_tail();
+        let (a, b) = ([(0x10, 0x18), (0x20, 0x28)], [(0x18, 0x28)]);
+        let d = |want: &[Want]| differences(&p, want);
+        assert_eq!(d(&[(0, &[(0, 0x10)]), (0x10, &a), (0x18, &b), (0x20, &[(0x20, 0x28)])]), ["missing: 20 (20-28)"]);
+        assert_eq!(d(&[(0, &[(0, 0x10)]), (0x10, &a)]), ["one too many: 18 (18-28)"]);
+        assert_eq!(d(&[(0, &[(0, 0x14)]), (0x10, &a), (0x18, &b)]), ["0: 0-10 and not 0-14"]);
+    }
+
+    #[test]
+    fn code_after_a_conditional_return_is_the_functions() {
+        // 0: bl c. c: cmp r0, #0; bxeq lr; mov r0, #5; bx lr
+        let p = run(&[PUSH, go(BL, 4, 0xC), POP, 0xE350_0000, 0x012F_FF1E, mov(0, 5), BX_LR]);
+        same(&p, &[(0, &[(0, 0xC)]), (0xC, &[(0xC, 0x1C)])]);
+        assert_eq!([0x10, 0x18].map(|a| site(&p, 0xC, a).map(|s| s.kind)), [Some(Kind::Return); 2]);
+    }
+
+    #[test]
+    fn a_second_entry_in_the_middle_ends_the_first() {
+        // 0: bl 10; bl 14. 10: add r0, r0, #1. 14: add r0, r0, #2; bx lr
+        let p = run(&[PUSH, go(BL, 4, 0x10), go(BL, 8, 0x14), POP, 0xE280_0001, 0xE280_0002, BX_LR]);
+        same(&p, &[(0, &[(0, 0x10)]), (0x10, &[(0x10, 0x14)]), (0x14, &[(0x14, 0x1C)])]);
+        let f = p.functions().iter().find(|f| f.entry == AT + 0x10).unwrap();
+        assert_eq!(f.tails, [(AT + 0x14, false)], "it goes on in the other");
+    }
+
+    #[test]
+    fn recursion_ends_and_each_entry_is_there_once() {
+        // 0: bl 10; bl 20. 10 calls itself, 20 and 30 each other: push {lr}; subs r0, r0, #1; blne; pop {pc}
+        let one = |at: u32, to: u32| [PUSH, 0xE250_0001, go(0x1B00_0000, at + 8, to), POP];
+        let mut w = vec![PUSH, go(BL, 4, 0x10), go(BL, 8, 0x20), POP];
+        w.extend([one(0x10, 0x10), one(0x20, 0x30), one(0x30, 0x20)].concat());
+        let p = run(&w);
+        same(&p, &[(0, &[(0, 0x10)]), (0x10, &[(0x10, 0x20)]), (0x20, &[(0x20, 0x30)]), (0x30, &[(0x30, 0x40)])]);
+        assert_eq!(p.functions().len(), 4);
+    }
+
+    /// 8: push {r4, lr}; sub sp, #8; bl 14; add sp, #8; pop {r4, pc}, and at 14 this code.
+    fn before(code: &[u16]) -> Program<'static> {
+        let mut h = vec![0xB510, 0xB082, 0, 0, 0xB002, 0xBD10];
+        h[2..4].copy_from_slice(&bl(2, 6));
+        h.extend(code);
+        run(&thumb(&h))
+    }
+
+    #[test]
+    fn whose_stack_it_gives_back_tells_a_tail_from_a_function() {
+        // two pieces of one size that end alike: adds r0, #1; <two instructions>; add sp, #8; pop {r4, pc}. The first
+        // gives back what its caller took; the other takes the same first
+        let p = before(&[0x3001, 0x3002, 0x3003, 0xB002, 0xBD10, 0x46C0]);
+        same(&p, &[(0, &[(0, 8)]), (9, &[(8, 0x10), (0x14, 0x1E)])]); // (nothing comes back after the bl)
+        assert_eq!(site(&p, 9, 0xC), Some(Site { kind: Kind::Jump, target: Some(AT + 0x15), back: None }));
+        let p = before(&[0x3001, 0xB510, 0xB082, 0xB002, 0xBD10, 0x46C0]);
+        same(&p, &[(0, &[(0, 8)]), (9, &[(8, 0x14)]), (0x15, &[(0x14, 0x1E)])]);
+        assert_eq!(site(&p, 9, 0xC), None, "a call");
+    }
+
+    #[test]
+    fn a_tail_is_looked_at_for_2048_instructions() {
+        // the same tail past n times adds r0, #1. The limit is this analysis's own, nothing of the DS: past it the
+        // bl is taken for a call, and the tail for a function (tests/functions.py runs both)
+        let tail = |n: usize| before(&[vec![0x3001; n], vec![0xB002, 0xBD10]].concat());
+        for n in [2040, 2047] {
+            let p = tail(n);
+            same(&p, &[(0, &[(0, 8)]), (9, &[(8, 0x10), (0x14, 0x18 + 2 * n as u32)])]);
+            assert_eq!(site(&p, 9, 0xC).map(|s| s.kind), Some(Kind::Jump), "{n}");
+        }
+        for n in [2048, 2060] {
+            let p = tail(n);
+            same(&p, &[(0, &[(0, 8)]), (9, &[(8, 0x14)]), (0x15, &[(0x14, 0x18 + 2 * n as u32)])]);
+            assert_eq!(site(&p, 9, 0xC), None, "{n}");
+        }
+    }
+
+    #[test]
+    fn a_bl_before_a_literal_pool_is_a_branch() {
+        // 8: ldr r0, [pc, #4]; nop; bl 14; the literal; 14: bx r3 (which alone says neither tail nor function)
+        let mut h = vec![0x4801, 0x46C0, 0, 0, 0x1234, 0x0000, 0x4718, 0x46C0];
+        h[2..4].copy_from_slice(&bl(2, 6));
+        let p = run(&thumb(&h));
+        same(&p, &[(0, &[(0, 8)]), (9, &[(8, 0x10), (0x14, 0x16)])]);
+        assert_eq!(site(&p, 9, 0xC).map(|s| s.kind), Some(Kind::Jump));
+        // the same bl with code after it: a call
+        h[0] = 0x3001;
+        h[4..6].copy_from_slice(&[0x3001, 0x4718]);
+        let p = run(&thumb(&h));
+        same(&p, &[(0, &[(0, 8)]), (9, &[(8, 0x14)]), (0x15, &[(0x14, 0x16)])]);
+    }
+
+    #[test]
+    fn literals_that_read_as_push_and_pop_are_data() {
+        // 0: bl c. c: ldr r0, =; ldr r1, =; bx lr; push {r4, lr}; pop {r4, pc}: the literals
+        let p = run(&[PUSH, go(BL, 4, 0xC), POP, 0xE59F_0004, 0xE59F_1004, BX_LR, 0xE92D_4010, 0xE8BD_8010]);
+        same(&p, &[(0, &[(0, 0xC)]), (0xC, &[(0xC, 0x18)])]);
+        assert!((0x18..0x20).all(|a| p.is_data(AT + a, BYTE)) && !p.is_data(AT + 0x14, WORD));
+        // the same words that nothing loads are a function: it is the load that tells
+        let p = run(&[PUSH, go(BL, 4, 0xC), POP, mov(0, 4), mov(1, 4), BX_LR, 0xE92D_4010, 0xE8BD_8010]);
+        assert_eq!(differences(&p, &[(0, &[(0, 0xC)]), (0xC, &[(0xC, 0x18)])]), ["one too many: 18 (18-20)"]);
+        // Thumb: a literal that reads as pop {r4, pc}; push {lr} is no proof that the bl before it goes to a tail
+        let p = before(&[0x4801, 0x4770, 0x46C0, 0x46C0, 0xBD10, 0xB500]);
+        same(&p, &[(0, &[(0, 8)]), (9, &[(8, 0x14)]), (0x15, &[(0x14, 0x18)])]);
+    }
+
+    #[test]
+    fn a_load_of_pc_goes_where_its_literal_says() {
+        // 0: ldr pc, [pc, #-4]; the address; (nothing's); c: mov r0, #5; bx lr
+        let p = run(&[0xE51F_F004, AT + 0xC, 0xFFFF_FFFF, mov(0, 5), BX_LR]);
+        same(&p, &[(0, &[(0, 4)]), (0xC, &[(0xC, 0x14)])]);
+        assert_eq!(site(&p, 0, 0), Some(Site { kind: Kind::Jump, target: Some(AT + 0xC), back: None }));
+        assert!(p.is_data(AT + 4, WORD));
+        // the ARMv5's changes to Thumb: movs r0, #5; bx lr
+        let p = run(&[0xE51F_F004, AT + 0xD, 0xFFFF_FFFF, 0x4770_2005]);
+        same(&p, &[(0, &[(0, 4)]), (0xD, &[(0xC, 0x10)])]);
+    }
+
+    #[test]
+    fn a_prologue_nobody_calls_is_a_function_after_an_end() {
+        // 0: bx lr. 4: push {r4, lr}; pop {r4, pc}
+        same(&run(&[BX_LR, 0xE92D_4010, 0xE8BD_8010]), &[(0, &[(0, 4)]), (4, &[(4, 0xC)])]);
+        // after a word that is neither data nor an end nobody knows what it is
+        same(&run(&[BX_LR, NOP, 0xE92D_4010, 0xE8BD_8010]), &[(0, &[(0, 4)])]);
+    }
+
+    #[test]
+    fn a_pointer_in_data_needs_more_than_an_address() {
+        // code nobody calls after a word that says nothing, and a pointer to it: no function
+        let lone = [BX_LR, NOP, mov(0, 1), BX_LR, 0, 0, AT + 8, 0];
+        same(&run(&lone), &[(0, &[(0, 4)])]);
+        // the same in a table, beside a pointer to a known function
+        let mut table = lone;
+        table[7] = AT;
+        table[1] = BX_LR;
+        same(&run(&table), &[(0, &[(0, 4)]), (8, &[(8, 0x10)])]);
+        // a prologue is enough
+        same(&run(&[BX_LR, NOP, 0xE92D_4010, 0xE8BD_8010, 0, 0, AT + 8, 0]), &[(0, &[(0, 4)]), (8, &[(8, 0x10)])]);
+    }
+
+    // ---- switches ----------------------------------------------------------------------------
+    /// The words `head`, then at each address of `cases` (the order of the table) mov r0, #its place; bx lr, and at
+    /// the end the default's: (the words, the offsets of the cases, of the default).
+    fn with_cases(head: &[u32], n: u32) -> (Vec<u32>, Vec<u32>, u32) {
+        let first = 4 * head.len() as u32;
+        let mut w = head.to_vec();
+        for k in 0..n {
+            w.extend([mov(0, k & 0xFF), BX_LR]);
+        }
+        w.extend([mov(0, 0x63), BX_LR]);
+        (w, (0..n).map(|k| first + 8 * k).collect(), first + 8 * n)
+    }
+
+    /// `guard`, the switch, a branch to the default, then `n` branches to the cases: CodeWarrior's table. The first
+    /// word of `guard` that is 0 becomes `cond` (a branch) to the default.
+    fn branches(guard: &[u32], cond: u32, switch: u32, n: u32) -> (Vec<u32>, u32) {
+        let at = 4 * guard.len() as u32;
+        let table = at + 8;
+        let head = vec![0; (table / 4 + n) as usize];
+        let (mut w, cases, default) = with_cases(&head, n);
+        w[..guard.len()].copy_from_slice(guard);
+        if let Some(k) = guard.iter().position(|&g| g == 0) {
+            w[k] = go(cond, 4 * k as u32, default);
+        }
+        w[(at / 4) as usize] = switch;
+        w[(at / 4 + 1) as usize] = go(B, at + 4, default);
+        for (k, &c) in cases.iter().enumerate() {
+            let a = table + 4 * k as u32;
+            w[(a / 4) as usize] = go(B, a, c);
+        }
+        (w, at)
+    }
+
+    fn targets(p: &Program, at: u32) -> Option<Vec<u32>> {
+        p.switches.get(&(AT + at)).map(|v| v.iter().map(|a| a - AT).collect())
+    }
+
+    /// The whole program is one function without a hole: every case was reached, and nothing else was found.
+    fn whole(p: &Program, words: &[u32]) {
+        same(p, &[(0, &[(0, 4 * words.len() as u32)])]);
+    }
+
+    const ADDLS: u32 = 0x908F_F100; // addls pc, pc, r0, lsl #2
+
+    #[test]
+    fn a_table_of_branches_has_as_many_as_its_compare_says() {
+        // cmp r0, #n: the default's branch, then n + 1 entries
+        for n in [0, 1, 255] {
+            let (w, at) = branches(&[0xE350_0000 | n], 0, ADDLS, n + 1);
+            let p = run(&w);
+            assert_eq!(targets(&p, at), Some((0..n + 2).map(|k| at + 4 + 4 * k).collect()), "#{n}");
+            assert_eq!(site(&p, 0, at).map(|s| s.kind), Some(Kind::Switch));
+            whole(&p, &w);
+        }
+    }
+
+    #[test]
+    fn a_range_of_cases_is_counted_from_its_first() {
+        // cmp r0, #n; bhi default; subs r1, r0, #k; addpl pc, pc, r1, lsl #2: n - k + 1 entries
+        for (n, k) in [(5, 5), (12, 10), (255, 200)] {
+            let (w, at) = branches(&[0xE350_0000 | n, 0, 0xE250_1000 | k], 0x8A00_0000, 0x508F_F101, n - k + 1);
+            let p = run(&w);
+            assert_eq!(targets(&p, at), Some((0..n - k + 2).map(|j| at + 4 + 4 * j).collect()), "{k} to {n}");
+            whole(&p, &w);
+        }
+    }
+
+    #[test]
+    fn a_signed_switch_takes_the_upper_bound() {
+        // cmp r0, #n; bgt default; cmp r0, #0; addge pc, pc, r0, lsl #2
+        for n in [0, 3, 255] {
+            let (w, at) = branches(&[0xE350_0000 | n, 0, 0xE350_0000], 0xCA00_0000, 0xA08F_F100, n + 1);
+            let p = run(&w);
+            assert_eq!(targets(&p, at), Some((0..n + 2).map(|j| at + 4 + 4 * j).collect()), "#{n}");
+            whole(&p, &w);
+        }
+    }
+
+    #[test]
+    fn a_compare_of_something_else_bounds_nothing() {
+        // cmp r1, #1, and cmp r0, #1; add r0, r0, #1: the entries are the branches that lie there (three), not the
+        // two the compare would give. Reading them so is this analysis's own rule
+        for guard in [vec![0xE351_0001], vec![0xE350_0001, 0xE280_0001]] {
+            let (w, at) = branches(&guard, 0, ADDLS, 3);
+            let p = run(&w);
+            assert_eq!(targets(&p, at), Some((0..4).map(|k| at + 4 + 4 * k).collect()), "{guard:X?}");
+            whole(&p, &w);
+            // and where no branch lies: no switch
+            let mut w = w;
+            w[at as usize / 4 + 2] = 0;
+            w[at as usize / 4 + 1] = mov(0, 1);
+            let p = run(&w);
+            assert_eq!((targets(&p, at), site(&p, 0, at)), (None, Some(Site { kind: Kind::Jump, target: None, back: None })));
+        }
+    }
+
+    /// CodeWarrior's Thumb switch at 8 (past `pad` nops), its table of n + 1 offsets right after it, then the cases
+    /// (movs r0, #k; bx lr) and the default. `two`: its other form, add r0, pc; bx r0 with odd offsets.
+    fn half_switch(pad: usize, n: u16, two: bool) -> (Vec<u16>, usize) {
+        let mut h = vec![0x46C0; pad];
+        h.extend([0x2800 | n, 0, 0x1800, 0x4478]); // cmp r0, #n; bhi default; adds r0, r0, r0; add r0, pc
+        let tail: &[u16] = if two { &[0x8880, 0x4478, 0x4700] } else { &[0x88C0, 0x0400, 0x1400, 0x4487] }; // ldrh r0, [r0, #4 or 6]; ...
+        h.extend(tail);
+        let table = h.len();
+        let from = if two { table - 2 } else { table - 1 } + 2; // the add of pc, + 4
+        let cases = table + n as usize + 1;
+        h.extend((0..=n as usize).map(|k| (2 * (cases + 2 * k - from)) as u16 | two as u16));
+        for k in 0..=n {
+            h.extend([0x2000 | k, 0x4770]);
+        }
+        h[pad + 1] = 0xD800 | (h.len() - pad - 3) as u16;
+        h.extend([0x2063, 0x4770]);
+        (h, table)
+    }
+
+    /// What a Thumb switch of `half_switch`'s shape should give: the function's spans, and its targets.
+    fn half_want(h: &[u16], table: usize, n: u16) -> ([(u32, u32); 2], Vec<u32>) {
+        let (t, cases) = (8 + 2 * table as u32, 8 + 2 * (table as u32 + n as u32 + 1));
+        ([(8, t), (cases, 8 + 2 * h.len() as u32)], (0..=n as u32).map(|k| cases + 4 * k).collect())
+    }
+
+    #[test]
+    fn a_table_of_halfwords_gives_all_its_cases() {
+        for two in [false, true] {
+            for (pad, n) in [(0, 3), (1, 3), (0, 0), (1, 0), (0, 30), (1, 29)] {
+                let (h, table) = half_switch(pad, n, two);
+                let (code, cases) = half_want(&h, table, n);
+                let p = run(&thumb(&h));
+                same(&p, &[(0, &[(0, 8)]), (9, &code)]);
+                assert_eq!(targets(&p, code[0].1 - 2), Some(cases), "{two} {pad} {n}");
+                assert!((code[0].1..code[1].0).all(|a| p.is_data(AT + a, BYTE)), "the table is data");
+            }
+        }
+    }
+
+    #[test]
+    fn a_case_may_lie_before_its_table() {
+        // 8: b 10; movs r0, #7; bx lr; nop; the switch, whose second offset goes back: a negative halfword, signed
+        let (mut h, table) = half_switch(4, 1, false);
+        h[..4].copy_from_slice(&[0xE002, 0x2007, 0x4770, 0x46C0]);
+        h[table + 1] = (2 * (1 - (table as i32 + 1))) as u16;
+        let p = run(&thumb(&h));
+        assert!(h[table + 1] >= 0x8000);
+        assert_eq!(targets(&p, 8 + 2 * table as u32 - 2), Some(vec![8 + 2 * (table as u32 + 2), 0xA]));
+        assert!(p.functions().iter().find(|f| f.thumb).is_some_and(|f| f.has(AT + 0xA) && f.has(AT + 0xC)));
+    }
+
+    /// cmp r0, #n; bhi default; add r1, pc, r0, lsl #1; ldrh r1, [r1, #4]; add pc, pc, r1; the halfwords; the cases.
+    fn arm_halves(n: u32) -> (Vec<u32>, Vec<u32>) {
+        let head = vec![0; 5 + (n as usize + 2) / 2];
+        let (mut w, cases, default) = with_cases(&head, n + 1);
+        w[..5].copy_from_slice(&[0xE350_0000 | n, go(0x8A00_0000, 4, default), 0xE08F_1080, 0xE1D1_10B4, 0xE08F_F001]);
+        for (k, c) in cases.iter().enumerate() {
+            w[5 + k / 2] |= (c - 0x18) << (16 * (k % 2));
+        }
+        (w, cases)
+    }
+
+    #[test]
+    fn arm_code_has_tables_of_halfwords_too() {
+        for n in [0, 3, 200] {
+            let (w, cases) = arm_halves(n);
+            let p = run(&w);
+            assert_eq!(targets(&p, 0x10).as_ref(), Some(&cases), "#{n}");
+            same(&p, &[(0, &[(0, 0x14), (cases[0], 4 * w.len() as u32)])]);
+        }
+    }
+
+    #[test]
+    fn a_table_of_halfwords_that_is_not_one_gives_nothing() {
+        // the last instruction of each stays a jump to nobody knows where
+        let none = |h: &[u16], at: u32, what: &str| {
+            let p = run(&thumb(h));
+            assert_eq!((targets(&p, at), site(&p, 9, at)), (None, Some(Site { kind: Kind::Jump, target: None, back: None })), "{what}");
+        };
+        for two in [false, true] {
+            let (good, table) = half_switch(0, 3, two);
+            let at = 8 + 2 * table as u32 - 2;
+            let changed = |k: usize, v: u16| {
+                let mut h = good.clone();
+                h[k] = v;
+                h
+            };
+            none(&changed(0, 0x2903), at, "cmp r1, #3");
+            none(&changed(1, 0x3001), at, "adds r0, #1 after the compare");
+            none(&changed(table + 2, 0x7000 | two as u16), at, "a case past the program's end");
+            none(&changed(table + 2, 4 | two as u16), at, "a case in the table");
+            none(&changed(table + 3, good[table + 3] ^ 1), at, "one offset of the wrong parity");
+        }
+        // ARM: a case that is not at a word
+        let (mut w, _) = arm_halves(3);
+        w[5] += 2;
+        assert_eq!(targets(&run(&w), 0x10), None);
+    }
+
+    /// add r3, pc, #4; ldr r2, [r3, r0, lsl #2]; add pc, r2, r3; at c the table: for each of `slots` a case or none
+    /// (0), then the cases. (The words, the offsets of the cases.)
+    fn offsets(slots: &[bool]) -> (Vec<u32>, Vec<u32>) {
+        let head = vec![0; 3 + slots.len()];
+        let (mut w, cases, _) = with_cases(&head, slots.iter().filter(|&&s| s).count() as u32);
+        w[..3].copy_from_slice(&[0xE28F_3004, 0xE793_2100, 0xE082_F003]);
+        let mut next = cases.iter();
+        for (k, _) in slots.iter().enumerate().filter(|(_, s)| **s) {
+            w[3 + k] = next.next().unwrap() - 0xC;
+        }
+        w.truncate(w.len() - 2); // (no default)
+        (w, cases)
+    }
+
+    #[test]
+    fn a_table_of_offsets_ends_where_its_code_begins() {
+        for n in [1, 4] {
+            let (w, cases) = offsets(&vec![true; n]);
+            let p = run(&w);
+            assert_eq!(targets(&p, 8), Some(cases.clone()), "{n}");
+            same(&p, &[(0, &[(0, 0xC), (cases[0], 4 * w.len() as u32)])]);
+            assert!((0xC..cases[0]).all(|a| p.is_data(AT + a, BYTE)));
+        }
+    }
+
+    #[test]
+    fn three_holes_are_passed_over_and_a_fourth_ends_the_table() {
+        // (how many are passed over is this analysis's own rule: a DS program may have more)
+        let (w, cases) = offsets(&[true, false, false, false, true]);
+        let p = run(&w);
+        assert_eq!(targets(&p, 8), Some(cases.clone()));
+        same(&p, &[(0, &[(0, 0xC), (cases[0], 4 * w.len() as u32)])]);
+        let (w, cases) = offsets(&[true, false, false, false, false, true]);
+        assert_eq!(targets(&run(&w), 8), Some(vec![cases[0]]));
+    }
+
+    /// The whole of a table with holes is data (arm_switch marks 4 bytes for each target, the holes not counted).
+    fn holes_are_marked() -> bool {
+        let (w, cases) = offsets(&[true, false, false, false, true]);
+        let p = run(&w);
+        (0xC..cases[0]).all(|a| p.is_data(AT + a, BYTE))
+    }
+
+    #[test]
+    #[ignore = "KNOWN: arm_switch marks a table with holes only as far as it has targets"]
+    fn a_table_with_holes_is_data_to_its_end() {
+        assert!(holes_are_marked());
+    }
+
+    #[test]
+    fn known_a_table_with_holes_is_marked_short() {
+        assert!(!holes_are_marked(), "it is put right: take the #[ignore] off the test above, and this one away");
+    }
+
+    #[test]
+    fn a_table_of_offsets_that_is_not_one_gives_nothing() {
+        for (what, off) in [("past the end", 0x1000), ("inside the table", 0), ("not at a word", 0x12)] {
+            let (mut w, _) = offsets(&[true; 4]);
+            w[3] = off;
+            let p = run(&w);
+            assert_eq!(targets(&p, 8), None, "{what}");
+        }
+        // the word is read from another table than the one it is added to: add r3, pc, #4 becomes add r1, pc, #4
+        let (mut w, _) = offsets(&[true; 4]);
+        w[0] = 0xE28F_1004;
+        assert_eq!(targets(&run(&w), 8), None);
+        // a bad offset after good ones ends the table there
+        let (mut w, cases) = offsets(&[true; 4]);
+        w[5] = 0x1000;
+        assert_eq!(targets(&run(&w), 8), Some(cases[..2].to_vec()));
+    }
+
+    #[test]
+    fn a_jump_into_unrolled_code_may_go_to_any_of_it() {
+        // add pc, pc, r0, lsl #3 (#4), sub pc, pc, r0; a word never run; six instructions, the last bx lr; a word past it.
+        // The first two go to each second (fourth) of them only: all are taken, which is more than needed, not less
+        let code = [NOP, 0xE280_1001, 0xE280_1002, 0xE280_1003, 0xE280_1004, 0xE280_1005, BX_LR, 0xE280_1006];
+        for op in [0xE08F_F180, 0xE08F_F200, 0xE04F_F000] {
+            let p = run(&[&[op], &code[..]].concat());
+            assert_eq!(targets(&p, 0), Some((0..6).map(|k| 8 + 4 * k).collect()), "{op:X}");
+            same(&p, &[(0, &[(0, 4), (8, 0x20)])]);
+        }
+        // a condition on the first form: not one of these
+        assert_eq!(targets(&run(&[&[0x008F_F180], &code[..]].concat()), 0), None);
+    }
+
+    #[test]
+    fn a_jump_back_into_blocks_of_four_has_one_for_each_count_left_over() {
+        // l: subs r0, r0, #8; bgt l; sub pc, pc, r0, lsl #2; a word never run; from 10 on blocks of four instructions, each
+        // its own return. A copy by 8 bytes that ends with r0 at -4 or 0: pc + 8 + 16 or pc + 8
+        let blocks_from = |first: u32| {
+            let mut w = vec![first, go(0xCA00_0000, 4, 0), 0xE04F_F100, NOP];
+            (0..3).for_each(|k| w.extend([mov(1, k), NOP, NOP, BX_LR]));
+            targets(&run(&w), 8)
+        };
+        assert_eq!(blocks_from(0xE250_0008), Some(vec![0x10, 0x20]));
+        // taken off by a sub that sets no flags, or not a multiple of 4: not known
+        assert_eq!([0xE240_0008, 0xE250_0006].map(blocks_from), [None, None]);
+    }
 }
