@@ -38,7 +38,8 @@ fail at the case it names, and passes only then.
   thread_reuse    a thread made again and again on one stack (as the SDK's threads come and go), by a context save
                   and load of the SDK's form: each takes up the context it should, and the runtime's threads (each
                   with its host stack) do not grow with them: some are left for good after a save, some end
-  own_switch, own_context, own_mode, own_escape, near_save   threads and exception returns that are not the SDK's
+  own_switch, own_context, own_mode, own_escape, near_save, own_itcm, own_nowhere, own_many
+                  threads and exception returns that are not the SDK's
                   (tests/roms_threads.py says each)
   memory_map      across the alignment, repetitions and ends of each memory, the DTCM over main RAM, on each CPU
   mmio_width      bytes, halves and words into registers: which bits take them, what is acknowledged, what stays
@@ -853,6 +854,7 @@ TESTS = {f.__name__: f for f in (literal_write, unaligned, code_copy, dma_code, 
                                  mmem_capture, card_dma, card_dma_other, card_owner, vcount_write, vcount_irq,
                                  timer_dma_fifo, thread_reuse, long_branch, roms_threads.own_switch, roms_threads.own_context,
                                  roms_threads.own_mode, roms_threads.own_escape, roms_threads.near_save,
+                                 roms_threads.own_itcm, roms_threads.own_nowhere, roms_threads.own_many,
                                  roms_memory.memory_map, roms_memory.mmio_width, roms_memory.vram_banks, roms_memory.maths,
                                  roms_memory.nothing_there, roms_memory.wramcnt_refused, roms_events.timer_rules,
                                  roms_events.dma_units, roms_events.dma_modes, roms_events.irq_masks, roms_events.ipc_sync_irq,

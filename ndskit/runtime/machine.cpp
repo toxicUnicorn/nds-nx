@@ -202,6 +202,12 @@ struct ThreadRestart {};
 static int ci(int cpu) { return cpu == 9 ? 0 : 1; }
 static bool is_marker(uint32_t a) { return (a & 0xFFF0000Fu) == 0x0F000000u; }
 
+// Whether there is code to interpret at pc: any memory of the CPU's (the ARM9's ITCM goes from 0 to 0x01FFFFFF).
+static bool code_at(int cpu, uint32_t pc) {
+    uint32_t insn;
+    return nds_mem_read(cpu, pc & ~1u, &insn, (pc & 1) ? 2 : 4);
+}
+
 static void thread_main(void* p) {
     Thread* t = (Thread*)p;
     ArmContext& c = nds_cpu(t->cpu).c;
@@ -218,46 +224,68 @@ static void thread_main(void* p) {
             continue;
         }
         // (code nobody knew beforehand, such as a few instructions written on the stack, is interpreted)
-        uint8_t b[4];
-        if (!arm_lookup(c.cpu, c.pc) && (c.pc >> 24 == 0 || !nds_mem_read(c.cpu, c.pc & ~1u, b, 4)))
+        if (!arm_lookup(c.cpu, c.pc) && !code_at(c.cpu, c.pc))
             nds_fatal("thread %d (from %08X) returned to %08X", t->num, t->key, c.pc);
         key = c.pc;                     // returned to an entry: the SDK's OS_ExitThread
     }
 }
 
 // A thread interrupted and never gone back to, because the handler wrote another place into the frame it returns by:
-// its marker lies in no memory and no register of the guest's, so nothing can name it any more. Looked for once
-// there are more threads than a game has of its own.
-static const size_t kManyThreads = 16;
+// its marker lies in no memory and no register of the guest's, so nothing can name it any more. Looked for (over all
+// the memory) when a new thread finds none to take and there are more than a game has of its own; then again only once
+// kMoreThreads have come on top of those still named, so that a program with many live ones does not pay for a look at
+// each new one.
+static const size_t kManyThreads = 16, kMoreThreads = 8;
+static struct { size_t at = kManyThreads; uint32_t looks = 0, found = 0; double ms = 0, longest = 0; } g_forget[2];
 static void forget_threads(int cpu) {
     auto& ts = g_threads[ci(cpu)];
-    if (ts.size() < kManyThreads) return;
+    auto& f = g_forget[ci(cpu)];
+    if (ts.size() < f.at) return;
+    const auto began = std::chrono::steady_clock::now();
     std::vector<bool> named(ts.size());
     auto look = [&](uint32_t v) {           // (the marker, or the marker + 4 that an interrupt leaves in lr)
         if (v - 0x0F000000u < 16u * (uint32_t)ts.size() && (v & 15u) <= 4) named[(v - 0x0F000000u) / 16] = true;
     };
-    for (size_t at = 0; at + 4 <= sizeof g_mem; at += 2) {      // (a handler may keep it by halfwords)
-        uint32_t v;
-        std::memcpy(&v, g_mem + at, 4);
-        look(v);
+    // (a handler may keep it by halfwords; a marker's upper one is 0F00-0F0F, rare: 64 at once are asked for it first)
+    static_assert(sizeof g_mem % 128 == 0);
+    for (size_t at = 0; at < sizeof g_mem; at += 128) {
+        uint16_t h[64];
+        std::memcpy(h, g_mem + at, sizeof h);
+        unsigned any = 0;
+        for (uint16_t x : h) any |= (x & 0xFFF0u) == 0x0F00u;
+        if (!any) continue;
+        for (size_t k = at ? 0 : 2; k < sizeof h; k += 2) {
+            uint32_t v;
+            std::memcpy(&v, g_mem + at + k - 2, 4);
+            look(v);
+        }
     }
     const ArmContext& c = nds_cpu(cpu).c;
     for (uint32_t v : c.r) look(v);
     for (auto& bank : c.bank) for (uint32_t v : bank) look(v);
+    uint32_t found = 0;
     for (Thread* t : ts)
-        if (t != g_cur[ci(cpu)] && !t->saved && !named[t->num]) t->left = true;
+        if (t != g_cur[ci(cpu)] && !t->saved && !t->left && !named[t->num]) { t->left = true; ++found; }
+    f.at = std::max(kManyThreads, ts.size() - found + kMoreThreads);
+    f.found += found;
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
+    ++f.looks;
+    f.ms += ms;
+    f.longest = std::max(f.longest, ms);
 }
 
 static Thread* new_thread(int cpu, uint32_t key) {
-    forget_threads(cpu);
-    for (Thread* t : g_threads[ci(cpu)])
-        if (t->left && !t->saved && !t->restart && t != g_cur[ci(cpu)]) {
-            t->restart = true;
-            t->key = key;
-            ++g_restarts[ci(cpu)];
-            nds_trace("ARM%d: thread %d starts again, at %08X", cpu, t->num, key);
-            return t;
-        }
+    for (int k = 0; k < 2; ++k) {
+        for (Thread* t : g_threads[ci(cpu)])
+            if (t->left && !t->saved && !t->restart && t != g_cur[ci(cpu)]) {
+                t->restart = true;
+                t->key = key;
+                ++g_restarts[ci(cpu)];
+                nds_trace("ARM%d: thread %d starts again, at %08X", cpu, t->num, key);
+                return t;
+            }
+        if (!k) forget_threads(cpu);
+    }
     int num = (int)g_threads[ci(cpu)].size();
     Thread* t = new (std::nothrow) Thread{};
     if (t) {
@@ -309,8 +337,7 @@ static Thread* thread_for(ArmContext& c, uint32_t key) {
     for (Thread* t : ts)
         if (t->saved && t->saved_sp == c.r[13] && at_return(c.cpu, key) && !arm_lookup(c.cpu, key)) return t;
     if (arm_lookup(c.cpu, key)) return new_thread(c.cpu, key);
-    uint32_t insn;
-    if (key >> 24 == 0 || !nds_mem_read(c.cpu, key & ~1u, &insn, (key & 1) ? 2 : 4))
+    if (!code_at(c.cpu, key))
         nds_fatal("a context goes to %08X (sp %08X): no thread saved there, nor memory", key, c.r[13]);
     nds_once("context", key | (uint32_t)(c.cpu == 7) << 31, "ARM%d: a context goes to %08X (sp %08X), saved by nothing known: interpreted",
              c.cpu, key, c.r[13]);
@@ -638,8 +665,7 @@ void arm_bad_return(ArmContext& c, uint32_t expected) {
     }
     // A jump whose target the analysis did not know (arm_jump left it in pc): the code there is
     // interpreted until it returns to where this call does.
-    uint8_t b[4];
-    if (!(c.pc >> 24 == 0 && c.cpu == 7) && nds_mem_read(c.cpu, c.pc & ~1u, b, 4)) {
+    if (code_at(c.cpu, c.pc)) {
         nds_once("jump", c.pc | (uint32_t)(c.cpu == 7) << 31, "ARM%d: a jump to %08X, not known beforehand (for %08X): interpreted",
                  c.cpu, c.pc, expected);
         struct Nested {
@@ -825,6 +851,9 @@ static void report() {
         std::fprintf(stderr, "  ARM%d %s%s, thread %d of %zu, sp %08X lr %08X, IME %u IE %08X IF %08X\n", cpu,
                      mode_name(c.mode), p.halted ? " halted" : "", g_cur[ci(cpu)] ? g_cur[ci(cpu)]->num : -1,
                      g_threads[ci(cpu)].size(), c.r[13], c.r[14], p.ime, p.ie, p.iflags);
+        if (const auto& f = g_forget[ci(cpu)]; f.looks)
+            std::fprintf(stderr, "    threads left for good: looked for %u times, %.2f ms in all, %.2f ms the longest; %u found, %d taken again\n",
+                         f.looks, f.ms, f.longest, f.found, g_restarts[ci(cpu)]);
         std::fprintf(stderr, "    r0-r12:");
         for (int i = 0; i < 13; ++i) std::fprintf(stderr, " %08X", c.r[i]);
         std::fprintf(stderr, "\n    interrupts:");

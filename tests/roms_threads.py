@@ -10,8 +10,14 @@ their shape (machine.cpp, discover.rs: saves_itself), and a program may have its
   own_escape      an interrupt's handler that writes another place into the frame it returns by, in the middle of a
                   function, and one that is a function's entry, 1000 times: the runtime's threads do not grow with them
   near_save       a function that stores an address of its own code as the SDK's save does, and saves nothing: the
-                  address is called later, in its middle"""
-from romkit import BASE9, IE, IF, IME, NE, SHARED, Prog, call, idle7
+                  address is called later, in its middle
+  own_itcm        code the program wrote into the ITCM below 0x01000000, gone to by an exception return, by the frame an
+                  interrupt returns by, and by the return of a thread's own function, in ARM and in Thumb each
+  own_nowhere     the ARM7 to the same address, where it has no memory: it stops at once and says where
+  own_many        20 threads that a handler interrupts and takes up again, their contexts in no form the runtime knows,
+                  while it leaves another 600 for good: none of the 20 is taken for a new one, and the 600 go"""
+from roms_memory import cartridge_of
+from romkit import BASE7, BASE9, GE, IE, IF, IME, LT, NE, SHARED, Cases, Prog, call, idle7
 
 TURNS = 3000
 __doc__ %= TURNS
@@ -243,3 +249,220 @@ def near_save():
     a.bx(14)
     a.pool()
     return a, idle7()
+
+
+def own_itcm():
+    from roms import ctx_save
+    a = Prog(BASE9)
+    main, worker = SHARED + 0x100, SHARED + 0x200
+    a.put(0x200, 0xE2855001)                            # ARM: add r5, r5, #1; bx r9
+    a.put(0x204, 0xE12FFF19)
+    a.put(0x280, 0x47483510)                            # Thumb: add r5, #16; bx r9
+    a.put(0x300, 0xE2855C01)                            # ARM: add r5, r5, #256; bx r9
+    a.put(0x304, 0xE12FFF19)
+    a.put(0x340, 0xE2888001)                            # ARM: add r8, r8, #1; bx r9
+    a.put(0x344, 0xE12FFF19)
+    a.put(0x380, 0x46C04748)                            # Thumb: bx r9; nop
+    a.dp("mov", 5, 0, imm=0)
+    for at, mode, on in ((0x200, SYS, "arm_on"), (0x280, SYS | 0x20, "thumb_on")):
+        a.msr(1, imm=SVC)                               # an exception return of its own
+        a.li(1, mode)
+        a.word(0xE16FF001)                              # msr spsr_fsxc, r1
+        a.li(9, on)
+        a.li(14, at)
+        a.word(0xE1B0F00E)                              # movs pc, lr
+        a.dp("add", 5, 5, imm=0x1000)                   # (never)
+        a.label(on)
+    a.li(0, 0x04000004)                                 # an interrupt's handler that writes the place into its frame
+    a.dp("mov", 1, 0, imm=0x10)
+    a.strh(1, 0)
+    a.li(0, 0x03003FFC)
+    a.li(1, "handler")
+    a.str_(1, 0)
+    a.li(9, "irq_on")
+    a.put(IE, 2)
+    a.put(IME, 1)
+    a.msr(1, imm=0x1F)
+    a.label("wait")
+    a.b("wait")
+    a.label("irq_on")
+    a.put(IME, 0)
+    for reg, lr, on in ((6, 0x340, "arm_left"), (7, 0x381, "thumb_left")):
+        a.put(SHARED, 0)                                # a new thread whose function returns there
+        a.li(0, worker)
+        for off, v in ((32, 7), (36, on), (52, STACK), (56, lr), (60, "worker"), (64, SYS)):
+            a.li(1, v)
+            a.str_(1, 0, off)
+        a.li(0, main)
+        call(a, "save")
+        a.dp("cmp", 0, 0, imm=0)
+        a.b(on + "_main", cond=NE)
+        a.li(0, worker)
+        call(a, "load")
+        a.label(on)
+        a.li(0, SHARED)
+        a.str_(8, 0)
+        a.li(0, main)
+        call(a, "load")
+        a.label(on + "_main")
+        a.li(0, SHARED)
+        a.ldr(reg, 0)
+    a.finish([(5, 0x111, "eq"), (6, 9, "eq"), (7, 8, "eq")])
+    a.label("worker")
+    a.word(0xE92D4010)                                  # push {r4, lr}
+    a.dp("add", 8, 8, imm=1)
+    a.word(0xE8BD8010)                                  # pop {r4, pc}
+    a.label("handler")
+    a.put(IE, 0)
+    a.put(IF, 2)
+    a.li(1, 0x304)
+    a.str_(1, 13, 20)
+    a.bx(14)
+    ctx_save(a)
+    load(a)
+    a.pool()
+    return a, idle7()
+
+
+def own_nowhere():
+    a, b = Cases(9), Prog(BASE7)
+    a.until(SHARED, 1, 1, "never")                      # (the ARM7 stops the run first)
+    b.msr(1, imm=SVC)
+    b.li(1, SYS)
+    b.word(0xE16FF001)
+    b.li(14, 0x200)
+    b.word(0xE1B0F00E)                                  # movs pc, lr
+    b.pool()
+    return cartridge_of(a, b, 1, exit=1, log=[r"a context goes to 00000200 .*no thread saved there, nor memory"])
+
+
+LIVE = 20                                               # threads that must go on, more than kManyThreads
+LOST = 600                                              # threads left by a handler for good
+
+
+def own_many():
+    """Contexts of the handler's own at CTX + 64 i: r0-r3, r12 and where to go on (the BIOS's frame), r4-r11, sp, lr.
+    Main is 0; each interrupt of it goes on at `escaped`, so what it was doing is lost; a worker goes on where it was."""
+    ctx, cur, nxt, still, slots = SHARED + 0x400, SHARED, SHARED + 4, SHARED + 8, SHARED + 0x100
+    a = Prog(BASE9)
+    a.put(cur, ctx)
+    a.put(nxt, ctx)
+    a.put(still, 0)
+    for r in (3, 4, 5, 6, 7):                           # the workers' contexts
+        a.dp("mov", r, 0, imm=0)
+    a.li(0, ctx + 64)
+    a.li(1, STACK)
+    a.li(2, ("live", 4))
+    a.dp("mov", 3, 0, imm=1)
+    a.label("make")
+    a.str_(2, 0, 20)
+    a.str_(3, 0, 24)                                    # its r4: which it is
+    a.str_(1, 0, 56)
+    a.dp("add", 0, 0, imm=64)
+    a.dp("add", 1, 1, imm=0x100)
+    a.dp("add", 3, 3, imm=1)
+    a.dp("cmp", 0, 3, imm=LIVE + 1)
+    a.b("make", cond=NE)
+    a.dp("mov", 4, 0, imm=0)
+    a.li(0, 0x04000004)
+    a.dp("mov", 1, 0, imm=0x10)                         # DISPSTAT: the HBlank's interrupt
+    a.strh(1, 0)
+    a.li(0, 0x03003FFC)
+    a.li(1, "handler")
+    a.str_(1, 0)
+    a.put(IE, 2)
+    a.put(IME, 1)
+    a.msr(1, imm=0x1F)
+    a.label("wait")
+    a.b("wait")
+    a.label("escaped")
+    a.dp("add", 4, 4, imm=1)
+    a.li(0, LOST)
+    a.dp("cmp", 0, 4, rm=0)
+    a.b("wait", cond=LT)
+    a.put(IME, 0)
+    a.dp("mov", 5, 0, imm=0)                            # r5: workers that ran on, r6: begun once, r7: faults
+    a.dp("mov", 6, 0, imm=0)
+    a.dp("mov", 7, 0, imm=0)
+    a.li(0, slots + 16)
+    a.dp("mov", 3, 0, imm=LIVE)
+    a.label("sum")
+    a.ldr(1, 0)                                         # its turns: at least one for each time it was let run
+    a.dp("cmp", 0, 1, imm=LOST // LIVE)
+    a.dp("add", 5, 5, imm=1, cond=GE)
+    a.ldr(1, 0, 4)
+    a.dp("add", 6, 6, rm=1)
+    a.ldr(1, 0, 8)
+    a.dp("add", 7, 7, rm=1)
+    a.dp("add", 0, 0, imm=16)
+    a.dp("sub", 3, 3, imm=1, s=True)
+    a.b("sum", cond=NE)
+    a.li(0, still)                                      # interrupts of a worker that had not run on: none
+    a.ldr(8, 0)
+    a.finish([(4, LOST, "eq"), (5, LIVE, "eq"), (6, LIVE, "eq"), (7, 0, "eq"), (8, 0, "eq")])
+    a.label("live")                                     # a worker: r4 which, r5 its turns, r6 three times that
+    a.word(0xE92D4000)                                  # push {lr}
+    a.li(10, slots)
+    a.dp("add", 10, 10, rm=4, shift="lsl", amount=4)
+    a.ldr(0, 10, 4)
+    a.dp("add", 0, 0, imm=1)
+    a.str_(0, 10, 4)
+    a.dp("mov", 5, 0, imm=0)
+    a.dp("mov", 6, 0, imm=0)
+    a.label("live_loop")
+    a.dp("add", 5, 5, imm=1)
+    a.dp("add", 6, 6, imm=3)
+    call(a, "triple")                                   # r0 = 3 r5
+    a.dp("cmp", 0, 0, rm=6)
+    a.dp("add", 7, 7, imm=1, cond=NE)
+    a.str_(5, 10)
+    a.str_(7, 10, 8)
+    a.b("live_loop")
+    a.label("triple")
+    a.dp("add", 0, 5, rm=5, shift="lsl", amount=1)
+    a.bx(14)
+    a.label("handler")                                  # r0-r3, r12, lr lie at sp
+    a.put(IF, 2)
+    a.li(0, cur)
+    a.ldr(1, 0)
+    a.li(3, ctx)
+    a.dp("cmp", 0, 1, rm=3)
+    a.b("ran", cond=0)
+    a.ldr(2, 1, 28)                                     # a worker: did its r5 go on since its last interrupt?
+    a.dp("cmp", 0, 2, rm=5)
+    a.b("ran", cond=NE)
+    a.li(2, still)
+    a.ldr(3, 2)
+    a.dp("add", 3, 3, imm=1)
+    a.str_(3, 2)
+    a.label("ran")
+    a.dp("add", 2, 1, imm=24)
+    a.word(0xE8A20FF0)                                  # stmia r2!, {r4-r11}
+    a.word(0xE8C26000)                                  # stmia r2, {sp, lr}^
+    a.word(0xE1A00000)
+    a.word(0xE89D03F0)                                  # ldmia sp, {r4-r9}
+    a.li(3, ctx)
+    a.dp("cmp", 0, 1, rm=3)
+    a.li(12, ("escaped", 4))
+    a.dp("mov", 9, 0, rm=12, cond=0)                    # main: what it was doing is lost
+    a.word(0xE88103F0)                                  # stmia r1, {r4-r9}
+    a.dp("mov", 1, 0, rm=3)                             # a worker's turn is over: main's
+    a.b("go", cond=NE)
+    a.li(2, nxt)
+    a.ldr(1, 2)
+    a.dp("add", 1, 1, imm=64)
+    a.li(12, ctx + 64 * (LIVE + 1))
+    a.dp("cmp", 0, 1, rm=12)
+    a.dp("add", 1, 3, imm=64, cond=0)
+    a.str_(1, 2)
+    a.label("go")
+    a.str_(1, 0)
+    a.word(0xE89103F0)                                  # ldmia r1, {r4-r9}
+    a.word(0xE88D03F0)                                  # stmia sp, {r4-r9}
+    a.dp("add", 2, 1, imm=24)
+    a.word(0xE8B20FF0)                                  # ldmia r2!, {r4-r11}
+    a.word(0xE8D26000)                                  # ldmia r2, {sp, lr}^
+    a.word(0xE1A00000)
+    a.bx(14)
+    a.pool()
+    return a, idle7(), {"log_not": r"thread ([4-9]\d|\d{3,}) starts at"}

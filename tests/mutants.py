@@ -75,6 +75,8 @@ RUNTIME = [
     ("timer-cascade", SYSTEM, "if ((u.ctl & 0x84) == 0x84) advance(cpu, n + 1, ov);", "if ((u.ctl & 0x84) == 0x84) advance(cpu, n + 1, 1);", "roms"),
     ("dma-source-down", SYSTEM, "int32_t ss = sctl == 1 ? -(int32_t)unit", "int32_t ss = sctl == 1 ? (int32_t)unit", "roms"),
     ("irq-not-masked", MACHINE, "p.c.irq = (p.ime & 1) && (p.ie & p.iflags);", "p.c.irq = (p.ime & 1) && p.iflags;", "roms"),
+    ("live-thread-taken", MACHINE, "        if (!any) continue;", "        continue;", "roms"),
+    ("itcm-no-code", MACHINE, "    return nds_mem_read(cpu, pc & ~1u, &insn, (pc & 1) ? 2 : 4);", "    return pc >> 24 && nds_mem_read(cpu, pc & ~1u, &insn, (pc & 1) ? 2 : 4);", "roms"),
     ("ipc-17-words", SYSTEM, "if (g_fifo[me].size() >= 16) {", "if (g_fifo[me].size() >= 17) {", "roms"),
     ("ipc-sync-unasked", SYSTEM, "if ((v & 0x2000) && (g_sync[you] & 0x4000))", "if (v & 0x2000)", "roms"),
     ("blend-no-cap", GPU2D, "out |= (v > 63 ? 63 : v) << s;", "out |= (v & 63) << s;", "scenes"),
