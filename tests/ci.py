@@ -43,6 +43,9 @@ def core():
 
 
 def summary(path):
+    if not os.path.exists(path):                        # (the step that stopped it says why; this one adds no fault of its own)
+        print("no check has run: the run stopped before them")
+        return
     with open(path, encoding="utf-8") as f:
         rows = json.load(f)
     commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
