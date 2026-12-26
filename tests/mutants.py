@@ -5,7 +5,8 @@
     python3 tests/mutants.py rust [MODULE ...]  each mutant of a module (MODULES below), first against cargo test,
                                                 then, for the core, against the checks that run what it writes
       --second                                  the second stage alone, after a first one that was stopped
-    python3 tests/mutants.py runtime            the runtime's and the checks' own (RUNTIME, CHECKS below)
+    python3 tests/mutants.py runtime            the runtime's and the checks' own (RUNTIME, CHECKS below);
+                                                --part 2/4: the second of four shares, for as many machines
 
   --out DIR (~/.cache/nds-nx/mutants)   DIR/<what>.json, and .md to read; --jobs N
 
@@ -212,6 +213,11 @@ def trial(work, jobs):
     def check(what, ok):
         print("%-4s %s" % ("ok" if ok else "BAD", what), flush=True)
         bad.extend([] if ok else [what])
+    all_ = list(range(24))
+    for n in (1, 2, 4, 7):
+        shares = [share_of(all_, (k, n)) for k in range(1, n + 1)]
+        check("%d shares: each begins with the unchanged copy, every other is in one" % n,
+              all(s[0] == 0 for s in shares) and sorted(x for s in shares for x in s[1:]) == all_[1:])
     jail = Jail(work)
 
     def toy(name, change=("", "")):
@@ -425,11 +431,19 @@ def surprises(out):
     return [r["name"] for r in out if r["state"] != ("missed" if r["expected"].startswith("none") else "killed")]
 
 
-def runtime(jail, jobs):
+def share_of(todo, part):
+    """The K-th of N shares of a run, (K, N): the unchanged copy, first, in each of them; every other in one alone."""
+    k, n = part
+    return todo[:1] + todo[k::n]
+
+
+def runtime(jail, jobs, part=(1, 1)):
     todo = [("clean", [], RUNTIME_GROUPS, "none")]
     todo += [(i, [(p, a, b)], RUNTIME_GROUPS, want) for i, p, a, b, want in RUNTIME]
     todo += [(i, [(p, a, b)], want, want) for i, p, a, b, want in CHECKS]
     todo += [(BOTH[0], BOTH[1], RUNTIME_GROUPS, BOTH[2])]
+    todo = share_of(todo, part)
+    print("part %d of %d: %s" % (*part, ", ".join(x[0] for x in todo)), flush=True)
 
     def one(x):
         name, edits, groups, want = x
@@ -460,11 +474,16 @@ def main():
     ap.add_argument("what", choices=("trial", "list", "rust", "runtime"))
     ap.add_argument("modules", nargs="*")
     ap.add_argument("--second", action="store_true")
+    ap.add_argument("--part", default="1/1", metavar="K/N")
     ap.add_argument("--out", default=CACHE)
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 4) // 2))
     a = ap.parse_args()
     if [m for m in a.modules if m not in MODULES]:
         ap.error("modules: " + ", ".join(MODULES))
+    m = re.fullmatch(r"([1-9]\d?)/([1-9]\d?)", a.part)
+    part = (int(m[1]), int(m[2])) if m else (0, 0)
+    if not 1 <= part[0] <= part[1] <= len(RUNTIME) or part != (1, 1) and a.what != "runtime":
+        ap.error("--part K/N: the K-th of N shares of a runtime run")
     out = os.path.abspath(a.out)
     work = os.path.join(out, "work-" + a.what)
     if a.second and (a.what != "rust" or not os.path.isdir(work)):
@@ -507,7 +526,7 @@ def main():
             sys.exit(p.stderr)
         os.makedirs(os.path.join(work, "bin"))
         shutil.copy2(os.path.join(work, "target", "release", "nds-core"), os.path.join(work, "bin"))
-        result = runtime(jail, a.jobs)
+        result = runtime(jail, a.jobs, part)
     commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     with open(os.path.join(out, a.what + ".json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump({"commit": commit, "cargo-mutants": VERSION, "rustc": RUST, "result": result}, f, indent=1)

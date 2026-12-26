@@ -45,7 +45,11 @@ jobs:
           retention-days: 30
   mutants:
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,7 +63,7 @@ jobs:
       - name: the tool itself
         run: python3 tests/mutants.py trial --out "$RUNNER_TEMP/mutants"
       - name: the runtime's and the checks'
-        run: python3 tests/mutants.py runtime --out "$RUNNER_TEMP/mutants"
+        run: python3 tests/mutants.py runtime --part "${{ matrix.part }}/4" --out "$RUNNER_TEMP/mutants"
       - name: what may be uploaded
         id: pack
         if: always()
@@ -67,7 +71,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && steps.pack.outcome == 'success'
         with:
-          name: mutants
+          name: mutants-${{ matrix.part }}
           path: ${{ runner.temp }}/upload
           retention-days: 30
   speed:
