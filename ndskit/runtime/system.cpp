@@ -22,7 +22,7 @@ struct Timer { uint16_t reload, ctl, counter; uint64_t base; };
 static Timer g_tm[2][4];
 static const int kShift[4] = {0, 6, 8, 10};
 
-static uint64_t period(const Timer& t) { return 2ull << kShift[t.ctl & 3]; }
+static uint64_t period(const Timer& t) { no_such_name(); return 2ull << kShift[t.ctl & 3]; }
 static bool free_running(int n, const Timer& t) { return (t.ctl & 0x80) && !(n > 0 && (t.ctl & 4)); }
 
 static void schedule_timer(int cpu, int n);
