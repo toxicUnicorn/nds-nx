@@ -33,8 +33,9 @@ def main():
     every = "--all" in sys.argv
     works = args or [os.path.expanduser("~/.cache/nds-nx/validate")]
     games = sorted(p for w in works for p in glob.glob(os.path.join(w, "*", "coverage.txt")))
-    if not games:
-        sys.exit("%s: nothing measured there (python tools/validate.py ...)" % ", ".join(works))
+    for w in works:                                     # (each of them: one left out would look like things never met)
+        if not glob.glob(os.path.join(w, "*", "coverage.txt")):
+            sys.exit("%s: nothing measured there (python tools/validate.py ...)" % w)
     code = counts(games)
     machine = counts([p for w in works for p in glob.glob(os.path.join(w, "*", "recompiled", "coverage.txt"))])
     core = build.core() or sys.exit("the recompiler is not built: bash core/build.sh")

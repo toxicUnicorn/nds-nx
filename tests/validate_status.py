@@ -43,11 +43,13 @@ def main():
         if got != want:
             bad += 1
             print("BAD  %s, not %s: %s" % (got, want, runs))
-    for code in ("../x", "A/B\\", "", "\0\0\0\0", "ASMP"):
+    codes = ("../x", "A/B\\", "", "\0\0\0\0", "ASMP")
+    for code in codes:
         p = validate.place(code, "0123456789abcdef")
         if os.path.basename(p) != p or ".." in p or "\\" in p or not p.endswith("-0123456789ab"):
             bad += 1
             print("BAD  a folder: %r" % p)
+    print("cases: %d run, %d failed" % (len(cases) + len(codes), bad))
     print("%d bad" % bad)
     return bad != 0
 

@@ -1021,6 +1021,7 @@ def main():
             partial += half
             print("%-14s %s" % (name, ("PASS, check incomplete (no call compared)" if half else "PASS") if ok
                                   else "; ".join("%s: %s" % kv for kv in got.items())), flush=True)
+    print("cases: %d run, %d failed, %d incomplete (cartridges, each run three ways)" % (len(a.names), bad, partial))
     print("%d of %d pass, %d of them with no call compared by the checked run (%s)" % (len(a.names) - bad, len(a.names), partial, out))
     sys.exit(bad != 0)
 

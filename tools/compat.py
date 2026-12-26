@@ -226,7 +226,7 @@ def main(argv=None):
         print("not as compat/games.json makes it (run tools/compat.py): " + ", ".join(stale), file=sys.stderr)
         return 1
     if a.check:
-        print("%d games, pages up to date" % len(games))
+        print("cases: %d run, 0 failed (games of the list)\n%d games, pages up to date" % (len(games), len(games)))
     return 0
 
 

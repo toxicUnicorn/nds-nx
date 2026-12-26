@@ -21,9 +21,10 @@ OLD = """[  553:192 -] speed: 58 FPS, 58 new pictures, the longest frame 23.9 ms
 
 
 def main():
-    bad = []
+    bad, ran = [], []
 
     def check(what, got, want):
+        ran.append(what)
         if got != want:
             bad.append("%s: %r, not %r" % (what, got, want))
 
@@ -59,6 +60,7 @@ def main():
     check("a damaged number is not read", switch_logs.parse("[ 1:0 -] speed: 1.2.3 FPS, x", "X")["fps"], None)
     check("the entry itself unchanged", entry["build"], "v0.5.0")
 
+    print("cases: %d run, %d failed" % (len(ran), len(bad)))
     print("\n".join(bad) if bad else "switch_logs: all as expected")
     return 1 if bad else 0
 

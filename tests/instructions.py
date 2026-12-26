@@ -6,6 +6,7 @@ interpreted, and compares registers, flags and memory."""
 import concurrent.futures
 import glob
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -43,11 +44,18 @@ def main():
         runs = [("ARM%s %s" % (cpu, "interpreted" if way else "recompiled"),
                  ex.submit(subprocess.run, [exe, *way, os.path.join(made, "selftest", "optest%s.txt" % cpu)], capture_output=True, text=True))
                 for cpu in ("9", "7") for way in ([], ["--interp"])]
-        bad = 0
+        bad = ran = failed = 0
         for name, r in runs:
             r = r.result()
             bad += r.returncode != 0
             print("%s: %s" % (name, ((r.stdout + r.stderr).strip().splitlines() or ["exit code %d" % r.returncode])[-1]))
+            n = re.findall(r"(\d+) vectors, (\d+) failures", r.stdout)
+            if len(n) != 1 or not int(n[0][0]):         # (one part that ran nothing does not hide behind the others)
+                print("%s: no vector was run" % name)
+                bad += 1
+            ran += sum(int(v) for v, _ in n)
+            failed += sum(int(f) for _, f in n)
+        print("cases: %d run, %d failed (vectors)" % (ran, failed))
     sys.exit(bad != 0)
 
 

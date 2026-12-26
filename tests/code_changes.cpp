@@ -32,7 +32,7 @@ void arm_call_unknown(ArmContext& c, uint32_t key) { arm_interpret(c, key); }
 void arm_poll(ArmContext& c) { c.budget = 1 << 20; }
 
 static std::string g_dir;
-static int g_bad;
+static int g_bad, g_run;
 static const uint32_t B = 0x02000000u, OV = 0x02010000u, ITCM = 0x01FF8000u, END = 0xFFFFFFF0u;
 static uint32_t ret(uint32_t n) { return 0xE3A00000u | n; }     // mov r0, #n
 
@@ -61,6 +61,7 @@ static uint32_t call(int cpu, uint32_t key, uint32_t r1 = 0, uint32_t r2 = 0, ui
 }
 
 static void is(const char* what, uint32_t got, uint32_t want) {
+    ++g_run;
     if (got != want) ++g_bad;
     std::printf("%-4s %-22s %u%s\n", got == want ? "ok" : "BAD", what, got, got == want ? "" : (", not " + std::to_string(want)).c_str());
 }
@@ -122,6 +123,6 @@ int main(int argc, char** argv) {
     // a loop that changes itself: the store turns the add into add r0, r0, #2
     fresh();
     is("loop changes itself", call(9, B + 0x280, 0xE2800002u, B + 0x284, 10), 19);
-    std::printf("%d bad\n", g_bad);
+    std::printf("%d bad of %d\n", g_bad, g_run);
     return g_bad != 0;
 }

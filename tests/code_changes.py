@@ -8,6 +8,7 @@ and through the repetitions of main RAM, and calls it: the answers must be the o
 recompiled, recompiled with every literal read as it runs, and with everything interpreted."""
 import concurrent.futures
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -134,7 +135,15 @@ def main_():
     with concurrent.futures.ThreadPoolExecutor() as ex:
         plain, reading = ex.submit(one, "recompiled"), ex.submit(one, "reading", "--read-literals")
         runs = [[plain.result(), out, "recompiled"], [reading.result(), out, "literals read"], [plain.result(), out, "interpreted"]]
-    sys.exit(max(subprocess.run(r).returncode for r in runs))
+    code = ran = bad = 0
+    for r in runs:
+        p = subprocess.run(r, capture_output=True, text=True)
+        print((p.stdout + p.stderr).rstrip())
+        n = re.search(r"^(\d+) bad of (\d+)$", p.stdout, re.M)
+        code = code or p.returncode or (0 if n else 1)
+        ran, bad = ran + int(n[2] if n else 0), bad + int(n[1] if n else 1)
+    print("cases: %d run, %d failed (calls)" % (ran, bad))
+    sys.exit(code != 0)
 
 
 if __name__ == "__main__":

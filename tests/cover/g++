@@ -1,0 +1,22 @@
+#!/bin/sh
+# g++ as the checks call it, with coverage measured (tests/cover.py puts this folder first on the PATH). The notes
+# gcov needs are copied where the data goes: some checks delete their folders. Nothing else of the call changes.
+#   NDS_COVER_GXX the compiler; NDS_COVER_DIR where notes and data go; NDS_COVER_EXIT exit.c, compiled
+out= link=1 prev=
+for a; do
+    [ "$prev" = -o ] && out=$a
+    [ "$a" = -c ] && link=
+    prev=$a
+done
+case $out in /*) ;; *) out=$PWD/$out ;; esac
+if [ -n "$link" ]; then
+    "$NDS_COVER_GXX" "$@" --coverage -fprofile-update=atomic -Wl,--wrap=_Exit "$NDS_COVER_EXIT" || exit
+else
+    "$NDS_COVER_GXX" "$@" --coverage -fprofile-update=atomic || exit
+fi
+mkdir -p "$NDS_COVER_DIR$(dirname "$out")" || exit
+if [ -n "$link" ]; then
+    for n in "$out"-*.gcno; do [ ! -e "$n" ] || cp "$n" "$NDS_COVER_DIR$n" || exit; done
+else
+    cp "${out%.o}.gcno" "$NDS_COVER_DIR${out%.o}.gcno"
+fi

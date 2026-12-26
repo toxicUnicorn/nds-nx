@@ -15,10 +15,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import repro                                            # noqa: E402
 
-BAD = []
+BAD, RAN = [], []
 
 
 def check(what, got, want):
+    RAN.append(what)
     if got != want:
         BAD.append("%s: %r, not %r" % (what, got, want))
 
@@ -144,6 +145,7 @@ def main():
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     verdicts()
+    print("cases: %d run, %d failed" % (len(RAN), len(BAD)))
     print("\n".join(BAD) if BAD else "sessions and their ends: as they should be")
     return bool(BAD)
 

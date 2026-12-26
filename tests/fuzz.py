@@ -299,7 +299,7 @@ class Gen:
 
 def write(cpu, code, funcs, seed, out, tag):
     """The program, its blob and armemu's vectors for the functions (key, label, bases, small): (module, bin, keys,
-    vectors, words)."""
+    vectors, words, functions none of whose calls armemu could finish: nothing of them is compared)."""
     blob = st.optest_blob(seed)
     name = "FUZZ%d" % cpu
     path = os.path.join(out, "fuzz%s_%d.bin" % (tag, cpu))
@@ -312,15 +312,16 @@ def write(cpu, code, funcs, seed, out, tag):
     mem.code = [(BASE, BASE + len(code))]
     lines = ["# fuzz %s, ARM%d" % (tag, cpu), "cpu %d" % cpu, "image %08X %s" % (BASE, path),
              "image %08X %s" % (st.BLOB, bpath), "module %s" % name]
-    vectors = 0
+    vectors = silent = 0
     for key, label, bases, small in funcs:
         states = [st.rand_state(rng, bases, small, (st.BLOB, st.BLOB_SIZE)) for _ in range(6)]
         ls, k = st.record(mem, cpu, key, "%s (seed %d)" % (label, seed), states, {}, max_steps=60_000)
         lines += ls
         vectors += k
+        silent += not k
     with open(os.path.join(out, "fuzz%s_%d.txt" % (tag, cpu)), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
-    return name, path, [k for k, _, _, _ in funcs], vectors, len(code) // 4
+    return name, path, [k for k, _, _, _ in funcs], vectors, len(code) // 4, silent
 
 
 def make(seed, cpu, n, out):
@@ -347,7 +348,7 @@ class Runner:
         return o
 
     def run(self, d, made):
-        """made: [(cpu, write's answer)]."""
+        """made: [(cpu, write's answer)] -> (the failures, the calls compared: a number for each program and way)."""
         code = os.path.join(d, "code")
         subprocess.run([self.core, "recompile", *("%s=%s@%X:%d+%s" % (m[0], m[1], BASE, cpu, ",".join("%X" % k for k in m[2]))
                                                   for cpu, m in made), "--out", code, "--jobs", "2",
@@ -357,14 +358,17 @@ class Runner:
         exe = os.path.join(d, "selftest")
         subprocess.run(["g++", *objs, *self.runtime, "-o", exe], check=True)
         txts = [m[1][:-4] + ".txt" for _, m in made]
-        fails = []
+        fails, ran = [], []
         for way in ([], ["--interp"]):
             r = subprocess.run([exe, *way, *txts], capture_output=True, text=True)
+            n = [int(n) for n in re.findall(r"^(?!total).* functions, (\d+) vectors", r.stdout, re.M)]
+            ran += n + [0] * (len(txts) - len(n))
+            before = len(fails)
             fails += ["%s %s" % ("interpreted" if way else "recompiled", x) for x in (r.stdout + r.stderr).splitlines()
                       if x.startswith(("FAIL", "ndskit:", "cannot", "no module", "the memory"))]
-            if r.returncode not in (0, 1):
+            if r.returncode not in (0, 1) or r.returncode and len(fails) == before:
                 fails.append("%s: exit code %d" % ("interpreted" if way else "recompiled", r.returncode))
-        return fails
+        return fails, ran
 
 
 def seeds(text):
@@ -411,7 +415,7 @@ def minimise(spec, n, out):
         tries += 1
         d = os.path.join(out, "try%d" % tries)
         os.makedirs(d, exist_ok=True)
-        return runner.run(d, [(cpu, write(cpu, bytes(c), [func], seed, d, "m"))])
+        return runner.run(d, [(cpu, write(cpu, bytes(c), [func], seed, d, "m"))])[0]
     if not fails(code):
         sys.exit("%s: does not fail" % spec)
     left = [a for a in range(lo, hi, step) if removable(code, a, thumb, arch)]
@@ -442,7 +446,7 @@ def minimise(spec, n, out):
 def regressions(out):
     """Every case in tests/regressions run again: each must pass now."""
     runner = Runner(out)
-    bad = 0
+    bad = ran = 0
     for p in sorted(os.listdir(REGRESSIONS)) if os.path.isdir(REGRESSIONS) else []:
         if not p.startswith("fuzz-"):
             continue
@@ -451,9 +455,13 @@ def regressions(out):
         d = os.path.join(out, p[:-5])
         os.makedirs(d, exist_ok=True)
         func = (int(c["key"], 16), c["label"], c["bases"], c["small"])
-        fails = runner.run(d, [(c["cpu"], write(c["cpu"], bytes.fromhex(c["code"]), [func], c["seed"], d, "r"))])
+        ran += 1
+        fails, compared = runner.run(d, [(c["cpu"], write(c["cpu"], bytes.fromhex(c["code"]), [func], c["seed"], d, "r"))])
+        fails = fails or ([] if all(compared) else ["no call of it could be compared"])
         bad += bool(fails)
         print("%-36s %s" % (p, "fails: " + fails[0] if fails else "passes"))
+    print("cases: %d run, %d failed (kept cases)" % (ran, bad))
+    print("%d kept cases in tests/regressions" % ran)
     return bad
 
 
@@ -478,13 +486,17 @@ def main():
         d = os.path.join(out, "seed%d" % seed)
         os.makedirs(d, exist_ok=True)
         made = list(gen.map(make, (seed, seed), (9, 7), (a.funcs, a.funcs), (d, d)))   # (armemu: in processes of their own)
-        return seed, sum(m[3] for m in made), sum(m[4] for m in made), runner.run(d, list(zip((9, 7), made)))
+        return seed, sum(m[3] for m in made), sum(m[4] for m in made), *runner.run(d, list(zip((9, 7), made))), sum(m[5] for m in made)
 
-    bad = 0
+    bad = ran = silent = 0
     gen = concurrent.futures.ProcessPoolExecutor(a.jobs)
     with gen, concurrent.futures.ThreadPoolExecutor(a.jobs) as ex, open(os.path.join(out, "failures.txt"), "a") as log:
         for done in concurrent.futures.as_completed([ex.submit(one, x) for x in seeds(a.seeds)]):
-            seed, vectors, words, fails = done.result()
+            seed, vectors, words, fails, compared, none = done.result()
+            ran += sum(compared)
+            if not all(compared):
+                fails = fails + ["seed %d: a program, one way of running it: no call was compared (%s)" % (seed, compared)]
+            silent += none
             print("seed %d: %d instructions, %d vectors, %d failures" % (seed, words, vectors, len(fails)), flush=True)
             for x in fails:
                 print("  " + x)
@@ -495,6 +507,7 @@ def main():
                     log.write("  to make it small: python tests/fuzz.py --minimise %d:%s:%s --funcs %d\n"
                               % (seed, cpu or "9|7", key[1], a.funcs))
             bad += len(fails)
+    print("cases: %d run, %d failed, %d incomplete (calls, recompiled and interpreted; functions with no call to compare)" % (ran, bad, silent))
     print("%d failures (%s)" % (bad, out))
     sys.exit(bad != 0)
 

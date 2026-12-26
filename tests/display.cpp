@@ -10,8 +10,8 @@
 #include <random>
 #include <vector>
 
-static int bad;
-static void check(bool ok, const char* what) { if (!ok) { std::printf("FAILED: %s\n", what); ++bad; } }
+static int bad, ran;
+static void check(bool ok, const char* what) { ++ran; if (!ok) { std::printf("FAILED: %s\n", what); ++bad; } }
 
 struct Seen { int inside = 0, marked = 0, wrong = 0, diagonal = 0; };
 
@@ -186,6 +186,7 @@ int main() {
     // (a corner cut by two sides shorter than a pixel can bring a sixth side near: rare, and a pixel wide)
     check(all.wrong * 1000 <= all.marked, "the pixels of the polygons of 3 to 10 corners");
     check(all.diagonal == 0, "no diagonal is taken for a side");
+    std::printf("cases: %d run, %d failed\n", ran, bad);
     std::puts(bad ? "display: FAILED" : "display: all as expected");
     return bad != 0;
 }
