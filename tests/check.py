@@ -74,6 +74,7 @@ def checks(full, out=None, seeds=None):
         ("arm-arm", "the instructions' table, against ARM's manual", [PY, "tests/arm_arm.py"]),
         ("code", "code changed in memory", [PY, "tests/code_changes.py"]),
         ("functions", "the functions found, against a known map", [PY, "tests/functions.py", *to("functions", "--out")]),
+        ("decomp", "the comparison with a decompilation's lists, on made-up ones", [PY, "tests/decomp.py"]),
         ("optimisations", "each optimisation on small programs", [PY, "tests/optimisations.py", *to("optimisations", "--out")]),
         ("fuzz", "fuzzing, seeds 1-4", [PY, "tests/fuzz.py", "--seeds", "1-4", "--jobs", JOBS, *to("fuzz", "--out")]),
         ("fuzz-kept", "fuzzing, kept cases", [PY, "tests/fuzz.py", "--regressions"]),
