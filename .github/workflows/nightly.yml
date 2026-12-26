@@ -1,0 +1,43 @@
+# Every night, or by hand: the full set, each optimisation of the core off by itself, and seeds no run has tried.
+# The seeds come of the run's number, so that a run started again tries the same ones. It blocks nothing.
+name: nightly
+on:
+  schedule:
+    - cron: "17 1 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: nightly-${{ github.ref }}
+jobs:
+  nightly:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      RUSTUP_TOOLCHAIN: "1.100.1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: tools
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          sudo apt-get update -q && sudo apt-get install -qy g++ cmake ninja-build
+      - name: the core
+        run: python3 tests/ci.py core
+      - name: checks
+        run: python3 tests/check.py --nightly "$GITHUB_RUN_NUMBER" --limit 5400 --out "$RUNNER_TEMP/checks" --json "$RUNNER_TEMP/checks/checks.json"
+      - name: summary
+        if: always()
+        run: python3 tests/ci.py summary "$RUNNER_TEMP/checks/checks.json"
+      - name: what may be uploaded
+        id: pack
+        if: always()
+        run: python3 tests/ci.py artifact checks "$RUNNER_TEMP/upload" "$RUNNER_TEMP/checks"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && steps.pack.outcome == 'success'
+        with:
+          name: nightly
+          path: ${{ runner.temp }}/upload
+          if-no-files-found: error
+          retention-days: 30
