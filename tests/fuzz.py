@@ -10,12 +10,19 @@ the program, and the runtime runs the same calls recompiled and interpreted. Eve
 memory must be armemu's. A seed is all it takes to make its program again: only failures are kept
 (DIR/failures.txt), with the seed and the function.
 
-    python tests/fuzz.py --minimise SEED:CPU:KEY [--funcs N]   the failing function made as small as it still fails,
-                                                                kept in tests/regressions/ (its instructions)
-    python tests/fuzz.py --regressions                          every case kept there, run again"""
+    python tests/fuzz.py --off flags                            the core's optimisations off: fold, flags, calls, blocks
+    python tests/fuzz.py --matrix short|all                     the same programs with none off, all, each by itself (6
+                                                                ways), or every set of them (16): each way against armemu
+    python tests/fuzz.py --minimise SEED:CPU:KEY [--funcs N] [--off X]
+                                                                the failing function made as small as it still fails,
+                                                                kept in tests/regressions/ (its instructions, and X)
+    python tests/fuzz.py --minimise CASE.json                   the same of a case written as those kept are
+    python tests/fuzz.py --regressions                          every case kept there, run again as it was kept"""
 import argparse
 import json
 import concurrent.futures
+import hashlib
+import itertools
 import os
 import random
 import re
@@ -35,6 +42,9 @@ RT = os.path.join(ROOT, "ndskit", "runtime")
 ARM_BASE, THUMB_BASE, COUNT = 11, 7, 12                 # registers the random code does not write
 MOVING = 10                                             # a copy of ARM_BASE that loads and stores may move
 THUMB_COUNT = 6
+OFF = ("fold", "flags", "calls", "blocks")              # the core's optimisations (ir.rs, Opts)
+WAYS = [",".join(x) for n in range(5) for x in itertools.combinations(OFF, n)]      # every set of them off
+SHORT = [w for w in WAYS if w.count(",") in (0, 3)]     # none, each by itself, all
 
 
 def writes(ins):
@@ -324,6 +334,45 @@ def write(cpu, code, funcs, seed, out, tag):
     return name, path, [k for k, _, _, _ in funcs], vectors, len(code) // 4, silent
 
 
+def put(mem, at, data):
+    """Memory written over from outside the program, through the repetitions of main RAM too."""
+    for i, b in enumerate(data):
+        mem.write(at + i, 1, b)
+    mem.journal = []
+
+
+def script(mem, cpu, key, label, calls, out, tag):
+    """The vector lines of calls written down: {"r": "r0 ... r14 CPSR"} calls the function, {"at", "bytes"} writes over
+    memory before the next. (the lines, what armemu leaves after each call: None where it could not finish)"""
+    lines, left = [], []
+    for k, c in enumerate(calls):
+        if "at" in c:
+            path = os.path.join(out, "%s_%d.bin" % (tag, k))
+            with open(path, "wb") as f:
+                f.write(bytes.fromhex(c["bytes"]))
+            put(mem, int(c["at"], 16), bytes.fromhex(c["bytes"]))
+            lines.append("image %s %s" % (c["at"], path))
+        else:
+            ls, n = st.record(mem, cpu, key, label, [[int(x, 16) for x in c["r"].split()]], {}, max_steps=60_000)
+            lines += ls
+            left.append([int(x, 16) for x in ls[1].split()[17:]] if n else None)
+    return lines, left
+
+
+def write_calls(cpu, code, func, calls, seed, out, tag):
+    """As write, of one function and the calls written down for it. It may write over its own code."""
+    blob, name = st.optest_blob(seed), "FUZZ%d" % cpu
+    path, bpath = os.path.join(out, "fuzz%s_%d.bin" % (tag, cpu)), os.path.join(out, "blob%d.bin" % seed)
+    for p, d in ((path, code), (bpath, blob)):
+        with open(p, "wb") as f:
+            f.write(d)
+    lines, left = script(st.new_memory(cpu, [(code, BASE), (blob, st.BLOB)]), cpu, func[0], func[1], calls, out, "fuzz%s_%d" % (tag, cpu))
+    with open(path[:-4] + ".txt", "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(["cpu %d" % cpu, "image %08X %s" % (BASE, path), "image %08X %s" % (st.BLOB, bpath), "module " + name, *lines]) + "\n")
+    n = sum(x is not None for x in left)
+    return name, path, [func[0]], n, len(code) // 4, int(not n)
+
+
 def make(seed, cpu, n, out):
     """The random program of one seed and CPU, written (see write)."""
     code, funcs = Gen(seed, cpu).program(n)
@@ -337,9 +386,11 @@ class Runner:
         self.out, self.off = out, off
         os.makedirs(os.path.join(out, "obj"), exist_ok=True)
         self.core = build.core() or sys.exit("the recompiler is not built: bash core/build.sh")
-        with concurrent.futures.ThreadPoolExecutor(4) as ex:
-            self.runtime = list(ex.map(lambda s: self.obj(os.path.join(RT, s + ".cpp"), "-O2"),
-                                       ("core", "interp", "selftest", "services_stub")))
+        srcs = [os.path.join(RT, s + ".cpp") for s in ("core", "interp", "selftest", "services_stub")] + [os.path.join(ROOT, "tests", "services_changed.cpp")]
+        with concurrent.futures.ThreadPoolExecutor(5) as ex:
+            *self.runtime, stub, changed = ex.map(lambda s: self.obj(s, "-O2"), srcs)
+        self.changing = [*self.runtime, changed]        # (for code written over)
+        self.runtime.append(stub)
 
     def obj(self, src, opt, folder=None):
         o = os.path.join(folder or os.path.join(self.out, "obj"), os.path.basename(src)[:-4] + ".o")
@@ -347,19 +398,29 @@ class Runner:
             subprocess.run(["g++", "-std=c++20", opt, "-w", "-I" + RT, "-c", src, "-o", o], check=True)
         return o
 
-    def run(self, d, made):
-        """made: [(cpu, write's answer)] -> (the failures, the calls compared: a number for each program and way)."""
-        code = os.path.join(d, "code")
+    def recompile(self, code, made, off, plain=()):
+        """The modules of `made` into the folder `code`; plain: functions (keys) built with no optimisation."""
+        more = ["--off", off] if off else []
+        if plain:
+            more += ["--plain", code + "-plain.txt"]
+            with open(code + "-plain.txt", "w") as f:
+                f.write("\n".join("%X" % k for k in plain))
         subprocess.run([self.core, "recompile", *("%s=%s@%X:%d+%s" % (m[0], m[1], BASE, cpu, ",".join("%X" % k for k in m[2]))
                                                   for cpu, m in made), "--out", code, "--jobs", "2",
-                        "--coverage", os.path.join(d, "coverage.txt"), *(["--off", self.off] if self.off else [])],
+                        "--coverage", os.path.join(os.path.dirname(code), "coverage.txt"), *more],
                        check=True, stdout=subprocess.DEVNULL)
+
+    def run(self, d, made, off=None, plain=(), interpreted=True, changing=False):
+        """made: [(cpu, write's answer)] -> (the failures, the calls compared: a number for each program and way).
+        off: the optimisations off (the runner's own if None); changing: the program's code is written over."""
+        code = os.path.join(d, "code")
+        self.recompile(code, made, self.off if off is None else off, plain)
         objs = [self.obj(os.path.join(code, f), "-O1", d) for f in sorted(os.listdir(code)) if f.endswith(".cpp")]
         exe = os.path.join(d, "selftest")
-        subprocess.run(["g++", *objs, *self.runtime, "-o", exe], check=True)
+        subprocess.run(["g++", *objs, *(self.changing if changing else self.runtime), "-o", exe], check=True)
         txts = [m[1][:-4] + ".txt" for _, m in made]
         fails, ran = [], []
-        for way in ([], ["--interp"]):
+        for way in ([], ["--interp"]) if interpreted else ([],):
             r = subprocess.run([exe, *way, *txts], capture_output=True, text=True)
             n = [int(n) for n in re.findall(r"^(?!total).* functions, (\d+) vectors", r.stdout, re.M)]
             ran += n + [0] * (len(txts) - len(n))
@@ -395,30 +456,90 @@ def removable(code, at, thumb, arch):
     return not regs & {13, 14}
 
 
-def minimise(spec, n, out):
-    """The function SEED:CPU:KEY of a program, with as many of its instructions made nops as it still fails with."""
-    seed, cpu, key = spec.split(":")
-    seed, cpu, key = int(seed), int(cpu), int(key, 16)
-    code, funcs = Gen(seed, cpu).program(n)
-    code = bytearray(code)
-    entries = sorted(f[0] & ~1 for f in funcs)
-    func = next(f for f in funcs if f[0] == key)
-    lo = (key & ~1) - BASE
-    hi = next((e - BASE for e in entries if e > key & ~1), len(code))
+def kind(fail):
+    """What a failure is of, without the numbers: a smaller program must fail in the same way."""
+    if "memory differs" in fail:
+        return fail.split()[0] + " memory"
+    if " FAIL " in fail:
+        return fail.split()[0] + (" return" if "returned to" in fail else " registers")
+    return re.sub(r"\b[0-9A-F]{6,8}\b|-?\d+", "#", fail)
+
+
+def known_off(off):
+    """The names given to --off, or an error: another word would be the core's typical run under a wrong name."""
+    names = off.split(",") if off else []
+    if [n for n in names if n not in (*OFF, "all")]:
+        raise ValueError("off: %r is not among %s, all" % (off, ", ".join(OFF)))
+    return off
+
+
+VERSION = 2                                             # 1: no "version", no "off" (nothing was off), no "calls"
+
+
+def case(path):
+    """A kept case. What is not as it should be is an error, never a run of something else."""
+    with open(path, encoding="utf-8") as f:
+        c = json.load(f)
+    if c.get("version", 1) not in (1, VERSION):
+        raise ValueError("version %r: not one this program knows" % c["version"])
+    if c.get("version", 1) == VERSION and "off" not in c:
+        raise ValueError("it does not say what was off")
+    if c["cpu"] not in (7, 9):
+        raise ValueError("cpu %r" % c["cpu"])
+    known_off(c.get("off", ""))
+    c["bytes"] = bytes.fromhex(c["code"])
+    c["func"] = (int(c["key"], 16), c["label"], c["bases"], c["small"])
+    return c
+
+
+def rerun(runner, c, d, off, code=None, plain=()):
+    """A case (with other code: a smaller one tried) run with these optimisations off."""
+    os.makedirs(d, exist_ok=True)
+    code, calls = c["bytes"] if code is None else code, c.get("calls")
+    made = write_calls(c["cpu"], code, c["func"], calls, c["seed"], d, "r") if calls else write(c["cpu"], code, [c["func"]], c["seed"], d, "r")
+    return runner.run(d, [(c["cpu"], made)], off, plain, changing=bool(calls))
+
+
+def minimise(spec, n, out, off=""):
+    """The function SEED:CPU:KEY of a program (or a case's), with as many of its instructions made nops as it still
+    fails with, in the same way."""
+    if spec.endswith(".json"):
+        c = case(spec)
+        off = c.get("off", "")
+        name = os.path.basename(spec)[:-5]
+    else:
+        seed, cpu, key = spec.split(":")
+        seed, cpu, key = int(seed), int(cpu), int(key, 16)
+        code, funcs = Gen(seed, cpu).program(n)
+        func = next(f for f in funcs if f[0] == key)
+        c = {"seed": seed, "cpu": cpu, "key": "%08X" % key, "label": func[1], "bases": func[2], "small": func[3], "bytes": code, "func": func,
+             "end": next((e - BASE for e in sorted(f[0] & ~1 for f in funcs) if e > key & ~1), len(code))}
+        name = "fuzz-%d-%d-%08X%s" % (seed, cpu, key, "-" + off.replace(",", "-") if off else "")
+    code, cpu, key = bytearray(c["bytes"]), c["cpu"], c["func"][0]
+    lo, hi = (key & ~1) - BASE, c.get("end", len(code))
     thumb, arch = bool(key & 1), 5 if cpu == 9 else 4
     step, nop = NOP[thumb]
+    nop = nop.to_bytes(step, "little")
     runner = Runner(out)
     tries = 0
 
-    def fails(c):
+    def fails(code, off=off, plain=()):
         nonlocal tries
         tries += 1
-        d = os.path.join(out, "try%d" % tries)
-        os.makedirs(d, exist_ok=True)
-        return runner.run(d, [(cpu, write(cpu, bytes(c), [func], seed, d, "m"))])[0]
-    if not fails(code):
-        sys.exit("%s: does not fail" % spec)
-    left = [a for a in range(lo, hi, step) if removable(code, a, thumb, arch)]
+        try:
+            return rerun(runner, c, os.path.join(out, "try%d" % tries), off, bytes(code), plain)[0]
+        except subprocess.CalledProcessError as e:      # (it does not build: that is another fault)
+            return ["not built: %s" % os.path.basename(e.cmd[0])]
+    first = fails(code)
+    if not first:
+        sys.exit("%s: does not fail%s" % (spec, " with --off " + off if off else ""))
+    if first[0].startswith("not built"):
+        sys.exit("%s: %s" % (spec, first[0]))
+    why = kind(first[0])
+    # (the pool's words are left alone: a literal made a nop would be another program)
+    pools = {x for a in range(lo, hi, step) for x in literal(code, a, thumb, arch)}
+    left = [a for a in range(lo, hi, step) if a not in pools and removable(code, a, thumb, arch) and code[a:a + step] != nop]
+    before = len(left)
     chunk = max(1, len(left) // 2)
     while chunk >= 1 and left:                          # (delta debugging: halves, quarters, ... one by one)
         k = 0
@@ -426,43 +547,145 @@ def minimise(spec, n, out):
             part = left[k:k + chunk]
             trial = bytearray(code)
             for a in part:
-                trial[a:a + step] = nop.to_bytes(step, "little")
-            if fails(trial):
+                trial[a:a + step] = nop
+            if why in [kind(x) for x in fails(trial)]:
                 code, left = trial, left[:k] + left[k + chunk:]
             else:
                 k += chunk
         if chunk == 1:
             break
         chunk //= 2
-    kept = [a for a in range(lo, hi, step) if code[a:a + step] != nop.to_bytes(step, "little")]
+    ways = {w: bool(fails(code, w)) for w in WAYS}
+    bad = [w or "nothing" for w in WAYS if ways[w]]
+    plain = bool(fails(code, off, [key]))
     os.makedirs(REGRESSIONS, exist_ok=True)
-    path = os.path.join(REGRESSIONS, "fuzz-%d-%d-%08X.json" % (seed, cpu, key))
+    path = os.path.join(REGRESSIONS, name + ".json")
+    kept = {"version": VERSION, **{k: c[k] for k in ("seed", "cpu", "key", "label", "bases", "small")}, "off": off,
+            **({"about": c["about"]} if "about" in c else {}), **({"calls": c["calls"]} if "calls" in c else {}),
+            "code": bytes(code[:hi]).hex(), "why": fails(code)[:3], "fails with off": bad, "fails alone built plain": plain}
     with open(path, "w", encoding="utf-8", newline="\n") as f:
-        json.dump({"seed": seed, "cpu": cpu, "key": "%08X" % key, "label": func[1], "bases": func[2], "small": func[3],
-                   "code": bytes(code[:hi]).hex(), "why": fails(code)[:3]}, f, indent=1)
-    print("%s: %d instructions left of %d, %d tries -> %s" % (spec, len(kept), (hi - lo) // step, tries, path))
+        json.dump(kept, f, indent=1)
+        f.write("\n")
+    print("%s: %d of its %d instructions that could go are left, %d tries -> %s" % (spec, len(left), before, tries, path))
+    print("fails (%s) with these off: %s" % (why, "; ".join(bad)))
+    print("passes with these off: %s" % ("; ".join(w or "nothing" for w in WAYS if not ways[w]) or "none"))
+    print("this function alone built with none (--plain): %s" % ("it still fails" if plain else "it passes"))
+    print("again: python tests/fuzz.py --regressions")
+
+
+def literal(code, at, thumb, arch):
+    """The offsets of the words an instruction loads from its pool."""
+    if thumb:
+        ins = arm.decode_thumb(struct.unpack_from("<H", code, at)[0], BASE + at, None, arch)
+    else:
+        ins = arm.decode_arm(struct.unpack_from("<I", code, at)[0], BASE + at, arch)
+    if ins.op in arm.LOADS and ins.rn == 15 and ins.target is not None:
+        first = (ins.target & ~3) - BASE
+        return range(first, first + 8, 2)
+    return ()
 
 
 def regressions(out):
-    """Every case in tests/regressions run again: each must pass now."""
+    """Every case in tests/regressions run again, with what was off when it failed and with nothing off: each must pass
+    now. One that cannot be read, or says something unknown, fails."""
     runner = Runner(out)
     bad = ran = 0
-    for p in sorted(os.listdir(REGRESSIONS)) if os.path.isdir(REGRESSIONS) else []:
-        if not p.startswith("fuzz-"):
-            continue
-        with open(os.path.join(REGRESSIONS, p), encoding="utf-8") as f:
-            c = json.load(f)
-        d = os.path.join(out, p[:-5])
-        os.makedirs(d, exist_ok=True)
-        func = (int(c["key"], 16), c["label"], c["bases"], c["small"])
+    for p in kept_cases():
         ran += 1
-        fails, compared = runner.run(d, [(c["cpu"], write(c["cpu"], bytes.fromhex(c["code"]), [func], c["seed"], d, "r"))])
-        fails = fails or ([] if all(compared) else ["no call of it could be compared"])
+        fails = []
+        try:
+            c = case(os.path.join(REGRESSIONS, p))
+            for off in sorted({c.get("off", ""), ""}, reverse=True):        # (its own first)
+                found, compared = rerun(runner, c, os.path.join(out, p[:-5], off or "nothing"), off)
+                found = found or ([] if all(compared) else ["no call of it could be compared"])
+                fails += ["with %s off: %s" % (off or "nothing", x) for x in found]
+        except (ValueError, KeyError, TypeError, AttributeError) as e:      # (json's own error is a ValueError)
+            fails = ["not a case: %s %s" % (type(e).__name__, e)]
+        except subprocess.CalledProcessError as e:
+            fails = ["not built: %s" % os.path.basename(e.cmd[0])]
         bad += bool(fails)
         print("%-36s %s" % (p, "fails: " + fails[0] if fails else "passes"))
     print("cases: %d run, %d failed (kept cases)" % (ran, bad))
     print("%d kept cases in tests/regressions" % ran)
     return bad
+
+
+def kept_cases():
+    return [p for p in sorted(os.listdir(REGRESSIONS)) if p.startswith("fuzz-")] if os.path.isdir(REGRESSIONS) else []
+
+
+# ---- the matrix: the same programs, each set of optimisations off ------------------------------------------
+def sha(*paths):
+    """SHA-256 of files, whatever folder they are in (a vectors file names its images by their paths)."""
+    h = hashlib.sha256()
+    for p in paths:
+        with open(p, "rb") as f:
+            h.update(f.read().replace(os.path.dirname(p).encode(), b"") if p.endswith(".txt") else f.read())
+    return h.hexdigest()
+
+
+def matrix_faults(rows, wanted, ways):
+    """What makes a matrix no proof, whatever its runs said. rows: {(seed, cpu, way): {"input", "code": SHA-256, "vectors",
+    "want": calls}}; wanted: its (seed, cpu)."""
+    out = [] if wanted and len(ways) > 1 else ["nothing to compare"]
+    for seed, cpu in wanted:
+        have = {w: rows.get((seed, cpu, w)) for w in ways}
+        me = "seed %d, ARM%d" % (seed, cpu)
+        out += ["%s: %s off was not run" % (me, w or "nothing") for w in ways if not have[w]]
+        out += ["%s: %d calls of %d with %s off" % (me, r["vectors"], r["want"], w or "nothing") for w, r in have.items()
+                if r and (not r["vectors"] or r["vectors"] != r["want"])]
+        rows_ = [(w, r) for w, r in have.items() if r]
+        if len({r["input"] for _, r in rows_}) > 1:
+            out.append(me + ": not every way had the same program and vectors")
+        same = {}
+        for w, r in rows_:
+            if same.setdefault(r["code"], w) != w:      # (then one of them was not off, or acts nowhere here)
+                out.append("%s: the same code with %s off as with %s" % (me, w or "nothing", same[r["code"]] or "nothing"))
+    return out
+
+
+def matrix(which, text, funcs, jobs, out):
+    ways, wanted = SHORT if which == "short" else WAYS, [(s, cpu) for s in seeds(text) for cpu in (9, 7)]
+    runner, rows, bad = Runner(out), {}, 0
+    with concurrent.futures.ProcessPoolExecutor(jobs) as gen:
+        folders = {s: os.path.join(out, "seed%d" % s) for s in seeds(text)}
+        for d in folders.values():
+            os.makedirs(d, exist_ok=True)
+        made = dict(zip(wanted, gen.map(make, *zip(*((s, cpu, funcs, folders[s]) for s, cpu in wanted)))))
+
+    def one(job):
+        (seed, cpu), way = job
+        m = made[seed, cpu]
+        d = os.path.join(folders[seed], "arm%d-%s" % (cpu, way or "nothing"))
+        os.makedirs(d, exist_ok=True)
+        given = sha(m[1], m[1][:-4] + ".txt")
+        fails, ran = runner.run(d, [(cpu, m)], way, interpreted=not way)
+        code = os.path.join(d, "code")
+        text = sha(*(os.path.join(code, f) for f in sorted(os.listdir(code)) if re.fullmatch(r"p_fuzz\d_\d+\.cpp", f)))
+        return seed, cpu, way, fails, {"input": given, "code": text, "vectors": ran[0], "want": m[3], "all": sum(ran)}
+    print("%-5s %-5s %-24s %9s %8s %8s  %s" % ("seed", "CPU", "off", "functions", "vectors", "failures", "SHA-256 of the program and vectors, of its C++"))
+    with concurrent.futures.ThreadPoolExecutor(jobs) as ex, open(os.path.join(out, "failures.txt"), "a") as log:
+        for seed, cpu, way, fails, row in ex.map(one, itertools.product(wanted, ways)):
+            rows[seed, cpu, way] = row
+            print("%-5d ARM%-2d %-24s %9d %8d %8d  %s %s" % (seed, cpu, way or "nothing", funcs, row["vectors"], len(fails), row["input"][:16], row["code"][:16]), flush=True)
+            bad += len(fails)
+            for x in fails:
+                again = "python tests/fuzz.py --seeds %d --funcs %d%s" % (seed, funcs, " --off " + way if way else "")
+                print("  %s\n    again: %s" % (x, again))
+                log.write("seed %d, %s off: %s\n  again: %s\n" % (seed, way or "nothing", x, again))
+                log.write(to_minimise(x, seed, cpu, funcs, way))
+    wrong = matrix_faults(rows, wanted, ways)
+    for x in wrong:
+        print("  " + x)
+    print("cases: %d run, %d failed, %d incomplete (calls; functions with no call to compare)"
+          % (sum(r["all"] for r in rows.values()), bad + len(wrong), sum(m[5] for m in made.values())))
+    print("%d programs, %d ways each: %d failures (%s)" % (len(wanted), len(ways), bad + len(wrong), out))
+    return bad + len(wrong)
+
+
+def to_minimise(fail, seed, cpu, funcs, off):
+    key = re.search(r"FAIL ([0-9A-F]{8}) .* \(seed \d+\)", fail)
+    return key and "  to make it small: python tests/fuzz.py --minimise %d:%s:%s --funcs %d%s\n" % (seed, cpu, key[1], funcs, " --off " + off if off else "") or ""
 
 
 def main():
@@ -473,13 +696,21 @@ def main():
     ap.add_argument("--minimise", metavar="SEED:CPU:KEY")
     ap.add_argument("--regressions", action="store_true")
     ap.add_argument("--off", default="", help="the core's optimisations off: fold,flags,calls,blocks or all")
+    ap.add_argument("--matrix", choices=("short", "all"))
     ap.add_argument("--out")
     a = ap.parse_args()
     out = os.path.abspath(a.out or tempfile.mkdtemp(prefix="nds-nx-fuzz-"))
+    try:
+        known_off(a.off)
+    except ValueError as e:
+        ap.error(str(e))
     if a.minimise:
-        return minimise(a.minimise, a.funcs, out)
+        return minimise(a.minimise, a.funcs, out, a.off)
     if a.regressions:
-        sys.exit(regressions(out) != 0)
+        bad = regressions(out)
+        sys.exit("no case is kept: there were some" if not kept_cases() else bad != 0)
+    if a.matrix:
+        sys.exit(matrix(a.matrix, a.seeds, a.funcs, a.jobs, out) != 0)
     runner = Runner(out, a.off)
 
     def one(seed):
@@ -500,12 +731,9 @@ def main():
             print("seed %d: %d instructions, %d vectors, %d failures" % (seed, words, vectors, len(fails)), flush=True)
             for x in fails:
                 print("  " + x)
-                key = re.search(r"FAIL ([0-9A-F]{8}) .* \(seed \d+\)", x)
                 cpu = 9 if "fuzz%d_9" % seed in x or "ARM9" in x else None
                 log.write("seed %d: %s\n" % (seed, x))
-                if key:
-                    log.write("  to make it small: python tests/fuzz.py --minimise %d:%s:%s --funcs %d\n"
-                              % (seed, cpu or "9|7", key[1], a.funcs))
+                log.write(to_minimise(x, seed, cpu or "9|7", a.funcs, a.off))
             bad += len(fails)
     print("cases: %d run, %d failed, %d incomplete (calls, recompiled and interpreted; functions with no call to compare)" % (ran, bad, silent))
     print("%d failures (%s)" % (bad, out))

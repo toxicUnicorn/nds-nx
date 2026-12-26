@@ -649,4 +649,36 @@ mod tests {
         assert_eq!((name(0x0200_0001).as_str(), name(0x0200_0000).as_str()), ("t_02000000", "f_02000000"));
         assert_eq!((hex(0xFFFF), hex(0x10000)), ("0xFFFFu".into(), "0x00010000u".into()));
     }
+
+    /// The text of a function of these words with some of the optimisations off.
+    fn without(words: &[u32], names: &str) -> String {
+        let mut o = String::new();
+        let b = crate::ir::tests::lowered(words, crate::arm::Arch::V5TE, Opts::ALL.without(names).unwrap());
+        Cpp { program: "p" }.emit(&mut o, &b);
+        o
+    }
+
+    #[test]
+    fn a_block_moves_at_once_or_word_by_word() {
+        // ldmia r1!, {r2, r3}; stmia r1!, {r2, r3}; pop {r4, pc}
+        for (w, at_once, by_word) in [
+            (0xE8B1_000C, "ldm(a, w_, 2); c.r[2] = w_[0]; c.r[3] = w_[1];", "c.r[2] = ld32(a); c.r[3] = ld32(a + 4);"),
+            (0xE8A1_000C, "stm(a, w_, 2);", "st32(a, c.r[2]); st32(a + 4, c.r[3]);"),
+            (0xE8BD_8010, "ldm(a, w_, 2); c.r[4] = w_[0]; const uint32_t v = w_[1];", "c.r[4] = ld32(a); const uint32_t v = ld32(a + 4);"),
+        ] {
+            let (on, off) = (without(&[w, 0xE12F_FF1E], ""), without(&[w, 0xE12F_FF1E], "blocks"));
+            assert!(on.contains(at_once) && !on.contains(by_word), "{on}");
+            assert!(off.contains(by_word) && !off.contains(at_once), "{off}");
+        }
+    }
+
+    #[test]
+    fn one_word_and_the_user_bank_are_no_block() {
+        // ldmia r1, {r2}; stmia r1, {r2}; ldmia r1, {r8, r9}^; stmia r1, {r8, r9}^: the same text on and off
+        for w in [0xE891_0004, 0xE881_0004, 0xE8D1_0300, 0xE8C1_0300] {
+            let on = without(&[w, 0xE12F_FF1E], "");
+            assert_eq!(on, without(&[w, 0xE12F_FF1E], "blocks"));
+            assert!(!on.contains("w_"), "{on}");
+        }
+    }
 }

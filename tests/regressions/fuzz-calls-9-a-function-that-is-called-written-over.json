@@ -1,0 +1,46 @@
+{
+ "version": 2,
+ "seed": 1,
+ "cpu": 9,
+ "key": "02000124",
+ "label": "a function that is called written over",
+ "bases": [],
+ "small": [],
+ "off": "",
+ "about": "From a fault put into a copy of the core on purpose, none found in a release: emit (cpp.rs) was made to leave ARM_GUARD out: the call went straight to the function as it was built, though other code lay there. Kept so that one like it is seen.",
+ "calls": [
+  {
+   "r": "0DD00000 0DD00001 0DD00002 0DD00003 0DD00004 0DD00005 0DD00006 0DD00007 0DD00008 0DD00009 0DD0000A 0DD0000B 0DD0000C 023F0000 FFFFFFF0 0000001F"
+  },
+  {
+   "at": "02000134",
+   "bytes": "0200a0e3"
+  },
+  {
+   "r": "0DD00000 0DD00001 0DD00002 0DD00003 0DD00004 0DD00005 0DD00006 0DD00007 0DD00008 0DD00009 0DD0000A 0DD0000B 0DD0000C 023F0000 FFFFFFF0 0000001F"
+  },
+  {
+   "at": "02000134",
+   "bytes": "0100a0e3"
+  },
+  {
+   "r": "0DD00000 0DD00001 0DD00002 0DD00003 0DD00004 0DD00005 0DD00006 0DD00007 0DD00008 0DD00009 0DD0000A 0DD0000B 0DD0000C 023F0000 FFFFFFF0 0000001F"
+  }
+ ],
+ "code": "1eff2fe1443322110000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e100402de9010000eb0040bde81eff2fe10000a0e11eff2fe1",
+ "why": [
+  "recompiled FAIL 02000124 a function that is called written over, vector 1: r0=0DD00000 (want 00000002)",
+  "recompiled FAIL 02000124 a function that is called written over, vector 1: r0=0DD00000 (want 00000001)"
+ ],
+ "fails with off": [
+  "nothing",
+  "fold",
+  "flags",
+  "blocks",
+  "fold,flags",
+  "fold,blocks",
+  "flags,blocks",
+  "fold,flags,blocks"
+ ],
+ "fails alone built plain": false
+}

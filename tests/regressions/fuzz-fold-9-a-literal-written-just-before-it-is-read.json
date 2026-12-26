@@ -1,0 +1,44 @@
+{
+ "version": 2,
+ "seed": 1,
+ "cpu": 9,
+ "key": "020000B8",
+ "label": "a literal written just before it is read",
+ "bases": [],
+ "small": [],
+ "off": "",
+ "about": "From a fault put into a copy of the core on purpose, none found in a release: mark_checks (ir.rs) was made to ask for no check after a store: the constant built in was used though the literal had just been written over. Kept so that one like it is seen.",
+ "calls": [
+  {
+   "r": "0DD00000 0000002A 02200000 0DD00003 0DD00004 0DD00005 0DD00006 0DD00007 0DD00008 0DD00009 0DD0000A 0DD0000B 0DD0000C 023F0000 FFFFFFF0 0000001F"
+  },
+  {
+   "r": "0DD00000 0000002A 020000C4 0DD00003 0DD00004 0DD00005 0DD00006 0DD00007 0DD00008 0DD00009 0DD0000A 0DD0000B 0DD0000C 023F0000 FFFFFFF0 0000001F"
+  },
+  {
+   "r": "0DD00000 0000002B 02200000 0DD00003 0DD00004 0DD00005 0DD00006 0DD00007 0DD00008 0DD00009 0DD0000A 0DD0000B 0DD0000C 023F0000 FFFFFFF0 0000001F"
+  },
+  {
+   "at": "020000C4",
+   "bytes": "07000000"
+  },
+  {
+   "r": "0DD00000 00000001 02200000 0DD00003 0DD00004 0DD00005 0DD00006 0DD00007 0DD00008 0DD00009 0DD0000A 0DD0000B 0DD0000C 023F0000 FFFFFFF0 0000001F"
+  }
+ ],
+ "code": "1eff2fe1443322110000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e10000a0e1001082e500009fe51eff2fe107000000",
+ "why": [
+  "recompiled FAIL 020000B8 a literal written just before it is read, vector 1: r0=00000007 (want 0000002A)"
+ ],
+ "fails with off": [
+  "nothing",
+  "flags",
+  "calls",
+  "blocks",
+  "flags,calls",
+  "flags,blocks",
+  "calls,blocks",
+  "flags,calls,blocks"
+ ],
+ "fails alone built plain": false
+}

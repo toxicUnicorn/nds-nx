@@ -1,12 +1,13 @@
 """Every check of the repository in one run, and whether all passed:
 
     python tests/check.py            the set for every change (about 4 minutes): ROM tests, every instruction,
-                                     code changed in memory, fuzzing with the fixed seeds 1-4 and the kept cases,
+                                     code changed in memory, the functions found, each optimisation on small
+                                     programs, fuzzing with the fixed seeds 1-4 and the kept cases,
                                      the tools' own tests, the compatibility list, the Rust tests
-    python tests/check.py --full     before a release: fuzzing with seeds 5-32 as well, and seeds 1-4 again with the
-                                     core's optimisations off
-    python tests/check.py --nightly N          the full set, seeds 1-4 with each of the core's optimisations off by
-                                     itself, and 32 seeds never tried before, the Nth such lot (GitHub's run number)
+    python tests/check.py --full     before a release: fuzzing with seeds 5-32 as well, and seeds 1-4 again with
+                                     the core's optimisations off, each by itself and all
+    python tests/check.py --nightly N          the full set, seeds 1-4 with every set of the core's optimisations
+                                     off (16), and 32 seeds never tried before, the Nth such lot (GitHub's run number)
     python tests/check.py --push     the short set: the Rust tests and every instruction
     python tests/check.py --only roms,fuzz     some of the checks, by their names (--list)
 
@@ -35,7 +36,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY = sys.executable
 JOBS = str(max(1, (os.cpu_count() or 2) - 2))
 PUSH = ("rust-core", "rust-build", "instructions")
-OFF = ("fold", "flags", "calls", "blocks")              # the core's optimisations (ir.rs, Opts)
 MAY_BE_EMPTY = ("fuzz-kept",)                           # (there is a kept case only once a fault was found)
 
 
@@ -56,6 +56,7 @@ def checks(full, out=None, seeds=None):
         ("instructions", "instructions", [PY, "tests/instructions.py", *to("instructions")]),
         ("code", "code changed in memory", [PY, "tests/code_changes.py"]),
         ("functions", "the functions found, against a known map", [PY, "tests/functions.py", *to("functions", "--out")]),
+        ("optimisations", "each optimisation on small programs", [PY, "tests/optimisations.py", *to("optimisations", "--out")]),
         ("fuzz", "fuzzing, seeds 1-4", [PY, "tests/fuzz.py", "--seeds", "1-4", "--jobs", JOBS, *to("fuzz", "--out")]),
         ("fuzz-kept", "fuzzing, kept cases", [PY, "tests/fuzz.py", "--regressions"]),
         ("validate", "validate.py's verdicts", [PY, "tests/validate_status.py"]),
@@ -72,9 +73,9 @@ def checks(full, out=None, seeds=None):
               ("rust-build", "Rust: nds-build", [cargo, "test", "-p", "nds-build", "--no-default-features", "--target-dir", target])]
     if full or seeds:
         found += [("fuzz-more", "fuzzing, seeds 5-32", [PY, "tests/fuzz.py", "--seeds", "5-32", "--jobs", JOBS, *to("fuzz-more", "--out")]),
-                  ("fuzz-off", "fuzzing, optimisations off", [PY, "tests/fuzz.py", "--seeds", "1-4", "--off", "all", "--jobs", JOBS, *to("fuzz-off", "--out")])]
+                  ("fuzz-off", "fuzzing, optimisations off, each and all", [PY, "tests/fuzz.py", "--seeds", "1-4", "--matrix", "short", "--jobs", JOBS, *to("fuzz-off", "--out")])]
     if seeds:
-        found += [("fuzz-off-" + x, "fuzzing, %s off" % x, [PY, "tests/fuzz.py", "--seeds", "1-4", "--off", x, "--jobs", JOBS, *to("fuzz-off-" + x, "--out")]) for x in OFF]
+        found += [("fuzz-matrix", "fuzzing, every set of optimisations off", [PY, "tests/fuzz.py", "--seeds", "1-4", "--matrix", "all", "--jobs", JOBS, *to("fuzz-matrix", "--out")])]
         found += [("fuzz-new", "fuzzing, new seeds " + seeds, [PY, "tests/fuzz.py", "--seeds", seeds, "--jobs", JOBS, *to("fuzz-new", "--out")])]
     return found
 

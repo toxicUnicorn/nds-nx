@@ -922,15 +922,20 @@ pub(crate) mod tests {
 
     /// The first function of a program of these words, lowered.
     pub fn body(words: &[u32], fold: bool) -> Body {
+        lowered(words, Arch::V5TE, Opts { fold, ..Opts::ALL })
+    }
+
+    /// The same for one CPU, with these optimisations.
+    pub fn lowered(words: &[u32], arch: Arch, opts: Opts) -> Body {
         let data = words.iter().flat_map(|w| w.to_le_bytes()).collect();
         let seg = Loaded::new(Segment { base: 0x0200_0000, data, overlay: None });
-        let p = Program::new(&[seg], Arch::V5TE, &[0x0200_0000], None).run();
+        let p = Program::new(&[seg], arch, &[0x0200_0000], None).run();
         let mut keys: Vec<u32> = p.functions().iter().map(|f| f.key()).collect();
         keys.sort();
         let own = keys.iter().enumerate().map(|(i, &k)| (k, i)).collect();
         let volatile = p.volatile_literals();
         let a = Around {
-            mem: &p.mem, switches: &p.switches, landings: &p.landings, returns_twice: &p.returns_twice, volatile: &volatile, opts: Opts { fold, ..Opts::ALL }, promote: &Map::default(),
+            mem: &p.mem, switches: &p.switches, landings: &p.landings, returns_twice: &p.returns_twice, volatile: &volatile, opts, promote: &Map::default(),
             start: None, own: &own, program: None,
         };
         let f = p.functions().iter().find(|f| f.entry == 0x0200_0000).unwrap();
@@ -972,5 +977,184 @@ pub(crate) mod tests {
         assert!(constant(body(&[LDR_12, BX_LR, 7], true)));
         assert!(load(body(&[LDR_12, BX_LR, 7], false)));
         assert!(load(body(&[0xE59F_0001, BX_LR, 7, 8], true)));
+    }
+
+    // ---- each optimisation: where it acts, and where it must not ---------------------------------
+    // (tests/optimisations.py runs the same programs with each of them on and off)
+    const ADDS: u32 = 0xE090_0001; // adds r0, r0, r1
+    const ADC: u32 = 0xE0A3_2004; // adc r2, r3, r4
+    const CMP: u32 = 0xE355_0000; // cmp r5, #0
+    const PUSH: u32 = 0xE92D_4000; // push {lr}
+    const POP: u32 = 0xE8BD_8000; // pop {pc}
+
+    fn off(names: &str) -> Opts {
+        Opts::ALL.without(names).unwrap()
+    }
+
+    fn act(words: &[u32], arch: Arch, opts: Opts, k: usize) -> Act {
+        lowered(words, arch, opts).steps[k].act.clone()
+    }
+
+    /// The flags the k-th step computes.
+    fn flags(words: &[u32], opts: Opts, k: usize) -> u8 {
+        match act(words, Arch::V5TE, opts, k) {
+            Act::Arith { flags, .. } | Act::Logic { flags, .. } => flags,
+            a => panic!("{a:?} sets no flags"),
+        }
+    }
+
+    #[test]
+    fn without_takes_the_names_in_any_order_and_no_others() {
+        assert_eq!(off("fold,flags"), off("flags,fold"));
+        assert_eq!(off("fold,flags,calls,blocks"), Opts::NONE);
+        assert_eq!((off(""), off("all")), (Opts::ALL, Opts::NONE));
+        for (k, n) in Opts::NAMES.iter().enumerate() {
+            let o = off(n);
+            assert_eq!([o.fold, o.flags, o.calls, o.blocks].iter().position(|on| !on), Some(k), "{n} alone is off");
+        }
+        for n in ["unknown", "fold,unknown", "Fold", " fold"] {
+            assert!(Opts::ALL.without(n).is_err(), "{n:?}");
+        }
+    }
+
+    #[test]
+    fn flags_nobody_reads_are_not_computed() {
+        // adds; adds; bx lr: the second sets all the first did. Off: both set all
+        assert_eq!([0, 1].map(|k| flags(&[ADDS, ADDS, BX_LR], Opts::ALL, k)), [0, ALL]);
+        assert_eq!([0, 1].map(|k| flags(&[ADDS, ADDS, BX_LR], off("flags"), k)), [ALL, ALL]);
+        // a compare whose flags nobody reads does nothing at all
+        assert_eq!(act(&[CMP, ADDS, BX_LR], Arch::V5TE, Opts::ALL, 0), Act::Nothing);
+    }
+
+    #[test]
+    fn a_flag_that_is_read_is_kept_alone() {
+        // adds; mov r5, #0; adc: the carry; and no other when something sets them all after it
+        let w = [ADDS, 0xE3A0_5000, ADC, CMP, BX_LR];
+        assert_eq!(flags(&w, Opts::ALL, 0), C);
+        assert_eq!(flags(&w, off("flags"), 0), ALL);
+        // a logical instruction without a shift leaves C and V as they were: movs r5, r2
+        assert_eq!(flags(&[ADDS, 0xE1B0_5002, BX_LR], Opts::ALL, 0), C | V);
+        // with one it sets C: movs r5, r2, lsl #1
+        assert_eq!(flags(&[ADDS, 0xE1B0_5082, BX_LR], Opts::ALL, 0), V);
+        // by a register it may keep C (an amount of 0): movs r5, r2, lsl r3
+        assert_eq!(flags(&[ADDS, 0xE1B0_5312, BX_LR], Opts::ALL, 0), C | V);
+        // rrx takes it in: mov r5, r2, rrx
+        assert_eq!(flags(&[ADDS, 0xE1A0_5062, CMP, BX_LR], Opts::ALL, 0), C);
+    }
+
+    #[test]
+    fn a_flag_one_path_reads_is_kept() {
+        // adds; beq c; cmp; bx lr; c: adc; cmp; bx lr
+        assert_eq!(flags(&[ADDS, 0x0A00_0001, CMP, BX_LR, ADC, CMP, BX_LR], Opts::ALL, 0), Z | C);
+        // l: adc; adds; bne l; cmp; bx lr: the carry is the next turn's
+        assert_eq!(flags(&[ADC, ADDS, 0x1AFF_FFFC, CMP, BX_LR], Opts::ALL, 1), Z | C);
+        // ... which nobody has where the loop does not read it: mov r2, #0 in place of the adc
+        assert_eq!(flags(&[0xE3A0_2000, ADDS, 0x1AFF_FFFC, CMP, BX_LR], Opts::ALL, 1), Z);
+    }
+
+    #[test]
+    fn what_may_not_run_does_not_end_a_flag() {
+        // adds; addseq r2, r2, #1; bx lr: when it is not run the first's are left; when always, only the last's
+        assert_eq!(flags(&[ADDS, 0x0292_2001, BX_LR], Opts::ALL, 0), ALL);
+        assert_eq!(flags(&[ADDS, 0xE292_2001, BX_LR], Opts::ALL, 0), 0);
+    }
+
+    #[test]
+    fn a_call_and_the_end_of_a_function_read_all_flags() {
+        // push; adds; bl f; adds; pop; f: bx lr
+        let w = [PUSH, ADDS, 0xEB00_0001, ADDS, POP, BX_LR];
+        assert_eq!([1, 3].map(|k| flags(&w, Opts::ALL, k)), [ALL, ALL]);
+        // through a register too (blx r3), and a jump out (b, to a function called before)
+        assert_eq!(flags(&[PUSH, ADDS, 0xE12F_FF33, CMP, POP], Opts::ALL, 1), ALL);
+        assert_eq!(flags(&[0x0B00_0001, ADDS, 0xEAFF_FFFF, BX_LR], Opts::ALL, 1), ALL);
+        // mrs r2, cpsr: all; msr cpsr_f, r2: it sets them all
+        assert_eq!(flags(&[ADDS, 0xE10F_2000, CMP, BX_LR], Opts::ALL, 0), ALL);
+        assert_eq!(flags(&[ADDS, 0xE128_F002, BX_LR], Opts::ALL, 0), 0);
+    }
+
+    #[test]
+    fn signed_literals_are_extended() {
+        // ldrsb r0, [pc] of 0x80; ldrsh r0, [pc] of 0x8000; their unsigned kind
+        for (op, word, value) in [
+            (0xE1DF_00D0, 0x80, 0xFFFF_FF80), (0xE1DF_00D0, 0x7F, 0x7F), (0xE1DF_00F0, 0x8000, 0xFFFF_8000),
+            (0xE1DF_00F0, 0x7FFF, 0x7FFF), (0xE1DF_00B0, 0xFFFF_8000, 0x8000), (0xE5DF_0000, 0xFFFF_FF80, 0x80),
+        ] {
+            assert_eq!(act(&[op, BX_LR, word], Arch::V5TE, Opts::ALL, 0), Act::Set { rd: 0, value }, "{op:X}");
+            assert!(matches!(act(&[op, BX_LR, word], Arch::V5TE, off("fold"), 0), Act::Load { .. }), "{op:X}");
+        }
+    }
+
+    #[test]
+    fn a_literal_that_may_not_be_a_constant_is_read() {
+        let load = |w: &[u32], k| matches!(act(w, Arch::V5TE, Opts::ALL, k), Act::Load { .. });
+        // ldrh, ldrsh across a halfword: ldrh r0, [pc, #1]
+        assert!(load(&[0xE1DF_00B1, BX_LR, 7], 0) && load(&[0xE1DF_00F1, BX_LR, 7], 0));
+        // a byte has no alignment: ldrb r0, [pc, #1]
+        assert_eq!(act(&[0xE5DF_0001, BX_LR, 0x700], Arch::V5TE, Opts::ALL, 0), Act::Set { rd: 0, value: 7 });
+        // one the program holds the address of: ldr r1, =slot; ldr r0, slot
+        let w = [0xE59F_1008, 0xE59F_0008, BX_LR, 0, 0x0200_0014, 7];
+        assert!(load(&w, 1));
+        // the same slot with nobody pointing at it
+        let mut w = w;
+        w[4] = 1;
+        assert_eq!(act(&w, Arch::V5TE, Opts::ALL, 1), Act::Set { rd: 0, value: 7 });
+    }
+
+    #[test]
+    fn a_function_that_is_known_is_called_directly() {
+        // push; bl f; pop; f: bx lr
+        let w = [PUSH, 0xEB00_0000, POP, BX_LR];
+        let to = |opts| match act(&w, Arch::V5TE, opts, 1) {
+            Act::Call { to, back: 0x0200_0008, .. } => to,
+            a => panic!("{a:?}"),
+        };
+        assert_eq!((to(Opts::ALL), to(off("calls"))), (Target::Own(0x0200_000C), Target::Unknown(0x0200_000C)));
+        // a jump to one (bleq f; b f), and by a pointer from the pool (ldr r3, =f; bx r3)
+        let jump = [0x0B00_0001, 0xE1A0_0000, 0xEAFF_FFFF, BX_LR];
+        assert_eq!(act(&jump, Arch::V5TE, Opts::ALL, 2), Act::Leave { lr: None, to: Target::Own(0x0200_000C) });
+        assert_eq!(act(&jump, Arch::V5TE, off("calls"), 2), Act::Leave { lr: None, to: Target::Unknown(0x0200_000C) });
+        let then = |opts| match act(&[0xE59F_3000, 0xE12F_FF13, 0x0200_000C, BX_LR], Arch::V5TE, opts, 1) {
+            Act::Pc { then, .. } => then,
+            a => panic!("{a:?}"),
+        };
+        assert_eq!((then(Opts::ALL), then(off("calls"))), (Then::Jump(Some(Target::Own(0x0200_000C))), Then::Jump(None)));
+    }
+
+    #[test]
+    fn a_target_nobody_knows_is_looked_for_either_way() {
+        // push; bl past the end of the program; pop: the same step on and off
+        let w = [PUSH, 0xEB00_0100, POP];
+        assert_eq!(act(&w, Arch::V5TE, Opts::ALL, 1), act(&w, Arch::V5TE, off("calls"), 1));
+        assert!(matches!(act(&w, Arch::V5TE, Opts::ALL, 1), Act::Call { to: Target::Unknown(0x0200_040C), .. }));
+    }
+
+    #[test]
+    fn a_base_in_its_own_list_is_each_cpus_own() {
+        // GBATEK, ldm with the base in the list and writeback: ARMv4 none; ARMv5 when it is the only one or not the last
+        let back = |w: u32, arch| match act(&[w, BX_LR], arch, Opts::ALL, 0) {
+            Act::LoadBlock { block, .. } => block.writeback,
+            a => panic!("{a:?}"),
+        };
+        for (w, v5) in [(0xE8B1_0006, true), (0xE8B1_0003, false), (0xE8B1_0002, true)] { // ldmia r1!, {r1, r2}; {r0, r1}; {r1}
+            assert_eq!((back(w, Arch::V5TE), back(w, Arch::V4T)), (v5, false), "{w:X}");
+        }
+        assert!(back(0xE8B1_0005, Arch::V5TE) && back(0xE8B1_0005, Arch::V4T), "not in it: ldmia r1!, {{r0, r2}}");
+        // stm: the base as it was where it comes first, and on the ARMv5 always; else as it is left
+        let stored = |w: u32, arch| match act(&[w, BX_LR], arch, Opts::ALL, 0) {
+            Act::StoreBlock { values, .. } => values,
+            a => panic!("{a:?}"),
+        };
+        let as_it_was = vec![Stored::Reg(0), Stored::Reg(1)];
+        assert_eq!(stored(0xE8A1_0003, Arch::V5TE), as_it_was); // stmia r1!, {r0, r1}
+        assert_eq!(stored(0xE8A1_0003, Arch::V4T), [Stored::Reg(0), Stored::Moved]);
+        assert_eq!(stored(0xE8A0_0003, Arch::V4T), as_it_was); // stmia r0!, {r0, r1}
+    }
+
+    #[test]
+    fn blocks_are_moved_at_once_only_when_asked_to() {
+        let w = [0xE8B1_000C, BX_LR]; // ldmia r1!, {r2, r3}
+        let (on, without) = (lowered(&w, Arch::V5TE, Opts::ALL), lowered(&w, Arch::V5TE, off("blocks")));
+        assert!(on.blocks && !without.blocks);
+        assert_eq!(on.steps, without.steps); // (how it moves is the backend's: cpp.rs)
     }
 }
