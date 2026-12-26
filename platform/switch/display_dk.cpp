@@ -30,6 +30,7 @@
 #include "render3d.h"
 #include "depth.h"
 #include "edges.h"
+#include "frames.h"
 #include "pace.h"
 #include <deko3d.h>
 #include <switch.h>
@@ -151,49 +152,16 @@ int fps_shown = -1, fps_count;
 // frames a second, half of them new. And the longest time from one frame to the next: an uneven pace shows there.
 int new_shown = -1, new_count;
 uint64_t new_2d_hash, new_3d_serial = ~0ull;
-u64 frame_at, worst_gap, worst_shown;
+u64 worst_gap, worst_shown;
 double fps_exact = -1;                                // the last second's frames over its own length (it runs a little over)
 int fps_frames = 1;                                   // ... and its frames, for the times a frame
 
-// Every frame's time since the one before, for the run (session_report): 0.1 ms steps up to 200 ms, 1 ms steps up
-// to 5 s, then one more (those kept as they were: their sum and the longest).
-constexpr int kFine = 2000, kHist = kFine + 4800 + 1;
-uint32_t frame_hist[kHist];
-uint64_t frames_all, frames_ns, frames_max, over_ns, frames_late;   // (late: over two frames of the DS, 33.4 ms)
-
-int hist_step(uint64_t ns) {
-    if (ns < 200000000ull) return (int)(ns / 100000);
-    if (ns < 5000000000ull) return kFine + (int)((ns - 200000000ull) / 1000000);
-    return kHist - 1;
-}
-double step_ms(int b) {                               // a step's middle, in ms; the last: its frames' mean
-    if (b < kFine) return (b + 0.5) / 10.0;
-    if (b < kHist - 1) return 200.0 + (b - kFine) + 0.5;
-    return frame_hist[b] ? over_ns / 1e6 / frame_hist[b] : 5000.0;
-}
+FrameTimes frame_times;                               // the run's (frames.h), for the log's last line
+FrameClock frame_clock;
 
 void session_report() {
-    if (!frames_all) return;
-    double secs = frames_ns / 1e9;
-    // 1% low: the frame rate of the worst 1% of frame times, on average (from the slowest down)
-    uint64_t want = std::max<uint64_t>(1, frames_all / 100), got = 0;
-    double worst_ms = 0;
-    for (int b = kHist - 1; b >= 0 && got < want; --b) {
-        uint64_t take = std::min<uint64_t>(frame_hist[b], want - got);
-        worst_ms += take * step_ms(b);
-        got += take;
-    }
-    worst_ms /= (double)got;
-    uint64_t seen = 0;
-    double p99_ms = -1;
-    for (int b = 0; b < kHist; ++b) {
-        seen += frame_hist[b];
-        if (p99_ms < 0 && seen * 100 >= frames_all * 99)      // (a step's top; the last: the longest)
-            p99_ms = b < kFine ? (b + 1) / 10.0 : b < kHist - 1 ? 200.0 + (b - kFine) + 1 : frames_max / 1e6;
-    }
-    nds_note("session: %llu frames in %.1f s: %.2f FPS on average, 1%% low %.1f FPS (its frames %.1f ms), "
-             "99%% of frames within %.1f ms, %llu over 33.4 ms, the longest %.1f ms", (unsigned long long)frames_all, secs,
-             frames_all / secs, 1000.0 / worst_ms, worst_ms, p99_ms, (unsigned long long)frames_late, frames_max / 1e6);
+    char line[512];
+    if (frame_times.report(line, sizeof line)) nds_note("%s", line);
 }
 u64 fps_since;
 u64 shown_wait;                                     // ... and for the screen to take a picture
@@ -1094,7 +1062,8 @@ bool run_menu(bool in_game) {
     mask_keys = true;
     // (the menu's time is no frame's: the counts start again)
     fps_count = new_count = 0;
-    frame_at = worst_gap = 0;
+    frame_clock.pause();
+    worst_gap = 0;
     fps_since = armGetSystemTick();
     return keep;
 }
@@ -1197,19 +1166,11 @@ bool display_frame() {
 
     ++fps_count;                                      // the game's frames in the last second
     u64 now = armGetSystemTick();
-    if (frame_at) {
-        u64 gap = now - frame_at;
+    u64 gap = 0;
+    if (frame_clock.frame(now, gap)) {
         worst_gap = std::max(worst_gap, gap);
-        u64 ns = armTicksToNs(gap);
-        int step = hist_step(ns);
-        ++frame_hist[step];
-        if (step == kHist - 1) over_ns += ns;
-        frames_late += ns > 33400000ull;
-        ++frames_all;
-        frames_ns += ns;
-        frames_max = std::max<uint64_t>(frames_max, ns);
+        frame_times.add(armTicksToNs(gap));
     }
-    frame_at = now;
     if (g_set.show_fps || g_set.show_load) {          // (a look at the whole picture: only while it is shown)
         // the two screens' pixels (as words of 32 bits: their own type), which engine is on top, and the 3D when
         // engine A shows it
