@@ -95,10 +95,16 @@ rest as fast as before.
 | `tests/optimisations.py` | Each optimisation on small programs where it acts and where it must not: the code, and the result written down by hand, with every set of them off |
 | `tests/sessions.py` | The files sessions leave on the console (log, input, starting save) one after another, and what `tools/repro.py` makes of them and of two ends |
 | `tests/display.py` | The parts of the Switch's renderer that need no GPU: which pixels edge marking may touch, the room of the depth test "equal", when "Lower it when slow" acts, the words of a display capture |
+| `tests/scenes.py` | Small 2D pictures and 3D jobs with the colours worked out by hand; the raster part against melonDS where it is built, else skipped; the VBlanks that bring a new 3D picture |
 | `tests/fuzz.py --minimise`, `--regressions` | A failing function reduced to the smallest one that still fails in the same way and kept in `tests/regressions/` with the optimisations that were off; all kept cases again, as they were kept |
+| `tests/props.py`, `tests/repeat.py` | Properties tried on made inputs (BLZ, a cartridge's tables, memory, RomFS, the order of changes to a build), a failure made small and its seed told; the same C++ on any number of threads |
+| `tests/installer.py` | The package and the Windows installer's whole life: only on a machine to throw away (GitHub's release check); `--self`: what needs none |
+| `tests/harness.py` | The checks themselves: what they count, what an empty or a hanging one is, what may leave GitHub as an artifact |
+| `tests/cover.py` | Which lines and branches the checks run, in Rust, C++ and Python ([the baseline](tests/cover/BASELINE.md)) |
+| `tests/mutants.py` | Whether the checks notice a small fault put into the code: apart from everything of the user's, by hand and at night |
 | `tools/diagnose.py` | Which optimisation a game's disagreement with the interpreter comes from |
 | `tools/coverage.py` | Which of everything there is (instruction forms, IR steps, hardware registers, DMA modes, interrupts) the games have met; what none has met needs a synthetic test |
-| `tools/benchmark.py` | Frames a second of builds made different ways, with checksums of the picture and memory (an optimisation must not change them) |
+| `tools/benchmark.py` | Frames a second of builds made different ways, with checksums of the picture and memory (an optimisation must not change them); `--commits A B`: two commits in turn on the synthetic workloads of `tests/workloads.py`; `--trend`: against a kept baseline |
 | `core/tests/compare.py` | The core against ndskit: instructions, segments, C++ (`--code`) |
 | `tests/validate_status.py` | `validate.py`'s verdicts themselves |
 
