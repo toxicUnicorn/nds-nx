@@ -8,14 +8,28 @@
 #include "../platform/switch/pace.h"
 #include <cstdio>
 #include <random>
+#include <string>
 #include <vector>
 
-static int bad, ran;
+static int bad, ran, skipped;
 static void check(bool ok, const char* what) { ++ran; if (!ok) { std::printf("FAILED: %s\n", what); ++bad; } }
+static void same(int got, int want, const std::string& what) {
+    ++ran;
+    if (got != want) { std::printf("FAILED: %s: %d, not %d\n", what.c_str(), got, want); ++bad; }
+}
+// What we draw otherwise than the DS, and know of (depth.h): no pass, and no failure either. Once the two agree it
+// fails: this line and depth.h's are then out of date.
+static void known(const char* what, const char* ds, const char* ours) {
+    if (std::string(ds) != ours) { ++skipped; std::printf("KNOWN difference: %s: the DS %s, we %s\n", what, ds, ours); return; }
+    ++ran;
+    ++bad;
+    std::printf("FAILED: %s: both %s now, it is no known difference any more\n", what, ds);
+}
 
 struct Seen { int inside = 0, marked = 0, wrong = 0, diagonal = 0; };
 
-static Seen draw(const std::vector<float>& x, const std::vector<float>& y, float step) {
+template <class Sides>
+static Seen draw(const std::vector<float>& x, const std::vector<float>& y, float step, Sides sides) {
     const int n = (int)x.size();
     Seen s;
     for (float py = step / 2; py < 192; py += step)
@@ -27,7 +41,7 @@ static Seen draw(const std::vector<float>& x, const std::vector<float>& y, float
                 const float v = ((px - ax) * (cy - ay) - (cx - ax) * (py - ay)) / den, w = ((bx - ax) * (py - ay) - (px - ax) * (by - ay)) / den, u = 1 - v - w;
                 if (u < 0 || v < 0 || w < 0) continue;
                 float d[3][kEdgeSides], got = kNoSide, want = kNoSide;
-                edge_distances(x.data(), y.data(), n, i, d);
+                sides(x.data(), y.data(), n, i, d);
                 for (int k = 0; k < kEdgeSides; ++k) got = std::min(got, u * d[0][k] + v * d[1][k] + w * d[2][k]);
                 for (int a = 0; a < n; ++a) {
                     const int b = (a + 1) % n;
@@ -42,6 +56,7 @@ static Seen draw(const std::vector<float>& x, const std::vector<float>& y, float
             }
     return s;
 }
+static Seen draw(const std::vector<float>& x, const std::vector<float>& y, float step) { return draw(x, y, step, edge_distances); }
 
 // pace.h, "Lower it when slow". The numbers are a console's (v1.0.1's code, docked, 1020/768 MHz): a frame's waits in
 // ms, as its log gives them, times the frames of that second.
@@ -148,12 +163,111 @@ static void decals() {
             check(z >= 0 && z <= z0 && z0 - z <= kEqualZ && w >= 0 && w <= w0 && w0 - w <= kEqualW, "a corner by the near plane");
             check((z * 2 - 1) * w0 >= -w0, "it is not cut by the near plane");      // (render_vsh.glsl's position)
         }
+    float z = 0, w = 0;
+    equal_depth(z, w);
+    check(z == 0 && w == 0, "a depth of 0 stays 0");
+}
+
+// A pixel as the Switch's renderer draws it (display_dk.cpp): the test "less", or "less or equal" for an "equal"
+// polygon brought nearer by equal_depth; what passes leaves its colour and its depth. Depth is Z (0-1) or W.
+struct Pixel {
+    bool w;
+    float depth;
+    const char* colour;
+    void draw(const char* c, float d, bool equal) {
+        float z = w ? 0.5f : d, ww = w ? d : 4096.0f;
+        if (equal) equal_depth(z, ww);
+        const float at = w ? ww : z;
+        if (equal ? at > depth : at >= depth) return;
+        depth = at;
+        colour = c;
+    }
+};
+
+// The room's limits (melonDS's DepthTest_Equal_Z and _W: 0x200 of 24 bits, 0xFF of W, both still equal)
+static void room() {
+    const float step = 1 / 16777216.0f;                 // (exact in a float at 0.5)
+    const struct { bool w; float at, behind; bool seen; } rows[] = {
+        {false, 0.5f, 0, true}, {false, 0.5f, 0x1FF * step, true}, {false, 0.5f, 0x200 * step, true}, {false, 0.5f, 0x201 * step, false},
+        {true, 4096, 0, true}, {true, 4096, 254, true}, {true, 4096, 255, true}, {true, 4096, 256, false},
+    };
+    for (auto& r : rows) {
+        Pixel p{r.w, r.at, "ground"};
+        p.draw("decal", r.at + r.behind, true);
+        same(p.colour[0] == 'd', r.seen, std::string("an equal polygon, by ") + (r.w ? "W" : "Z") + ", behind by " + std::to_string((int)(r.w ? r.behind : r.behind / step)));
+        Pixel q{r.w, r.at, "ground"};
+        q.draw("other", r.at + r.behind, false);
+        same(q.colour[0] == 'o', false, "one that is not \"equal\", at the same depth or behind");
+    }
+    // The two differences depth.h names, in Z and in W. The DS's side of each is what melonDS draws of these scenes
+    // (tests/scenes.py, "nearer than its room" and "what comes after").
+    for (bool w : {false, true}) {
+        const float at = w ? 4096.0f : 0.5f, one = w ? 255.0f : 0x200 * step;
+        Pixel p{w, at, "ground"};
+        p.draw("decal", at - 2 * one, true);
+        known(w ? "an equal polygon nearer than its room, by W" : "an equal polygon nearer than its room, by Z", "keeps the ground", p.colour[0] == 'd' ? "draw the polygon" : "keeps the ground");
+        Pixel q{w, at, "ground"};
+        q.draw("decal", at, true);
+        q.draw("other", at - (w ? 100 : one), false);
+        known(w ? "what comes after an equal polygon, nearer by less than the room, by W" : "what comes after an equal polygon, nearer by the room, by Z", "draws it",
+              q.colour[0] == 'o' ? "draws it" : "hide it");
+    }
+}
+
+// Sides on the picture's border, both ways round, and one of no length.
+static void borders() {
+    const float at[][4] = {{0, 40, 16, 56}, {240, 40, 256, 56}, {100, 0, 116, 16}, {100, 176, 116, 192}, {0, 0, 256, 192}};
+    for (auto& r : at) {
+        const int w = (int)(r[2] - r[0]), h = (int)(r[3] - r[1]);
+        for (bool back : {false, true}) {
+            std::vector<float> x = {r[0], r[2], r[2], r[0]}, y = {r[1], r[1], r[3], r[3]};
+            if (back) { std::reverse(x.begin(), x.end()); std::reverse(y.begin(), y.end()); }
+            const Seen s = draw(x, y, 1);
+            const std::string name = "a rectangle at " + std::to_string((int)r[0]) + ", " + std::to_string((int)r[1]) + (back ? ", back" : "");
+            same(s.inside, w * h, name + ": drawn whole");
+            same(s.marked, 2 * (w + h) - 4, name + ": its outer pixels");
+            same(s.wrong + s.diagonal, 0, name + ": pixel by pixel");
+        }
+    }
+    std::vector<float> tx = {128, 220, 30}, ty = {10, 180, 150}, dx, dy;
+    for (int i = 0; i < 10; ++i) { dx.push_back(128 + 90 * std::cos(0.62831853f * (float)i + 0.1f)); dy.push_back(96 + 90 * std::sin(0.62831853f * (float)i + 0.1f)); }
+    for (bool back : {false, true}) {
+        for (auto [x, y, name] : {std::tuple{&tx, &ty, "a triangle"}, {&dx, &dy, "ten corners"}}) {
+            const Seen s = draw(*x, *y, 0.5f);
+            check(s.marked > 0 && s.marked < s.inside / 4, name);
+            same(s.wrong + s.diagonal, 0, std::string(name) + (back ? ", back" : "") + ": its own sides alone");
+        }
+        for (auto* v : {&tx, &ty, &dx, &dy}) std::reverse(v->begin(), v->end());
+    }
+    // would a diagonal marked be seen? The fan's own (corners i and 0), in place of one of the sides
+    const Seen wrong = draw(dx, dy, 0.5f, [](const float* px, const float* py, int n, int i, float (&d)[3][kEdgeSides]) {
+        edge_distances(px, py, n, i, d);
+        if (i > 1) d[0][3] = d[1][3] = 0, d[2][3] = 1000;
+    });
+    check(wrong.diagonal > 0 && wrong.wrong > 0, "a diagonal taken for a side is seen");
+    // two corners in one place, each in turn
+    for (int twice = 0; twice < 4; ++twice) {
+        std::vector<float> x = {40, 90, 90, 40}, y = {30, 30, 80, 80};
+        x.insert(x.begin() + twice, x[(size_t)twice]);
+        y.insert(y.begin() + twice, y[(size_t)twice]);
+        bool finite = true;
+        for (int i = 1; i + 1 < 5; ++i) {
+            float d[3][kEdgeSides];
+            edge_distances(x.data(), y.data(), 5, i, d);
+            for (auto& c : d) for (float v : c) finite = finite && std::isfinite(v);
+        }
+        check(finite, "a side of no length: its distances are numbers");
+        const Seen s = draw(x, y, 1);
+        same(s.inside == 2500 && s.marked == 196 && !s.wrong, true, "a side of no length: the square is as it was");
+    }
 }
 
 int main() {
     scale();
     words();
     decals();
+    room();
+    borders();
     // a letter's square, 16x16: its border alone, whatever holes the texture has inside it; the same at 6 times the size
     for (float step : {1.0f, 1.0f / 6}) {
         Seen s = draw({14, 30, 30, 14}, {154, 154, 170, 170}, step);
@@ -186,7 +300,7 @@ int main() {
     // (a corner cut by two sides shorter than a pixel can bring a sixth side near: rare, and a pixel wide)
     check(all.wrong * 1000 <= all.marked, "the pixels of the polygons of 3 to 10 corners");
     check(all.diagonal == 0, "no diagonal is taken for a side");
-    std::printf("cases: %d run, %d failed\n", ran, bad);
+    std::printf("cases: %d run, %d failed, %d skipped (skipped: the known differences above)\n", ran, bad, skipped);
     std::puts(bad ? "display: FAILED" : "display: all as expected");
     return bad != 0;
 }

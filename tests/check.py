@@ -60,6 +60,7 @@ def checks(full, out=None, seeds=None):
         ("logs", "switch_logs.py", [PY, "tests/switch_logs.py"]),
         ("sessions", "sessions and repro.py", [PY, "tests/sessions.py"]),
         ("display", "the Switch's renderer, without a GPU", [PY, "tests/display.py"]),
+        ("scenes", "2D colours, 3D jobs", [PY, "tests/scenes.py", *to("scenes", "--out")]),
         ("harness", "the checks themselves", [PY, "tests/harness.py"]),
         ("compat", "compatibility list", [PY, "tools/compat.py", "--check"]),
     ]

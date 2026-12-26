@@ -1,5 +1,6 @@
 """What the Switch's renderer does that needs no GPU (tests/display.cpp): which pixels edge marking may touch, the
-room the depth test "equal" has, when the 3D's resolution is lowered, and a display capture's words.
+room the depth test "equal" has, when the 3D's resolution is lowered, and a display capture's words. Nothing here
+draws with the GPU or reads a clock: what the console shows is not checked by it.
 
     python tests/display.py            Needs g++ (Linux or WSL). Exit 1 if something is not as expected.
 """
