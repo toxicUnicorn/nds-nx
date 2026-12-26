@@ -2,6 +2,7 @@
 
 Every segment of every cartridge must be the same bytes at the same address, and every instruction
 the same field by field: all 65536 Thumb halfwords, ARM words at random, and some of the cartridges'.
+With no cartridge, the instructions alone (tests/instructions.py runs it so).
 With --code, the C++ of each cartridge must be the same instead, or without one that of ndskit's
 instruction test (every form of every instruction), when the core looks no further than ndskit does (--rounds 1)."""
 import os
@@ -87,7 +88,7 @@ def code(core, what, ndskit_args):
 
 
 def main():
-    if sys.argv[2] == "--code":
+    if sys.argv[2:3] == ["--code"]:
         bad = 0
         for path in sys.argv[3:] or [None]:
             n, of = code(sys.argv[1], path and [path], [path] if path else ["--optest"])

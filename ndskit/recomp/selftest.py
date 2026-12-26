@@ -49,6 +49,7 @@ EDGE = [0, 1, 2, 31, 32, 33, 0x7F, 0x80, 0xFF, 0x7FFF, 0x8000, 0xFFFF, 0x10000,
 STACK_TOP = 0x023F0000            # the tests' stack, in main RAM
 SCRATCH = 0x02300000              # random data the pointer arguments point into (mode args)
 SCRATCH_SIZE = 0x40000
+NOP = 0xE1A00000                  # mov r0, r0
 
 
 class JournalMemory(armemu.Memory):
@@ -109,7 +110,22 @@ def run(mem, cpu, key, st, cp15, max_steps):
                 raise armemu.MemoryFault("%08X: not discovered code" % c.pc)
             step()
         c.step = checked
+    ran = getattr(mem, "ran", None)
+    if ran is None:
+        c.call(key, max_steps=max_steps)
+        return c.r[:15] + [c.cpsr]
+    # which instructions ran, their conditions met: kept only if the whole call was
+    met, go = set(), c.step
+
+    def noted():
+        ins = c.fetch(c.pc, c.t)
+        if ins.cond == 14 or c.cond(ins.cond):
+            met.add((ins.pc, ins.raw, ins.thumb))
+        go()
+    c.step = noted
     c.call(key, max_steps=max_steps)
+    for pc, _, thumb in met:
+        ran[pc, thumb] = c.fetch(pc, thumb)
     return c.r[:15] + [c.cpsr]
 
 
@@ -309,7 +325,71 @@ class Asm:
         else:
             self.word(0xE120F000 | spsr << 22 | mask << 16 | rm)
 
+    def mul(self, op, rd, rm, rs, rn=0, s=False, cond=14):
+        """mul, mla (rd = rm x rs + rn) and the long ones (rd the high word, rn the low one)."""
+        k = {"mul": 0, "mla": 1, "umull": 4, "umlal": 5, "smull": 6, "smlal": 7}[op]
+        self.word(cond << 28 | k << 21 | int(s) << 20 | rd << 16 | rn << 12 | rs << 8 | 0x90 | rm)
+
+    def dsp(self, op, rd, rm, rs, rn=0):
+        """The 16-bit multiplies (smlal<x><y>: rd the high word, rn the low one)."""
+        top = {"b": 0, "t": 1}
+        if op[:5] in ("smlaw", "smulw"):
+            k, x, y = 1, int(op[:5] == "smulw"), top[op[5]]
+        else:
+            k, x, y = {"smla": 0, "smlal": 2, "smul": 3}[op[:-2]], top[op[-2]], top[op[-1]]
+        self.word(0xE1000080 | k << 21 | rd << 16 | rn << 12 | rs << 8 | y << 6 | x << 5 | rm)
+
+    def qarith(self, op, rd, rm, rn):
+        self.word(0xE1000050 | ("qadd", "qsub", "qdadd", "qdsub").index(op) << 21 | rn << 16 | rd << 12 | rm)
+
+    def clz(self, rd, rm):
+        self.word(0xE16F0F10 | rd << 12 | rm)
+
+    def swp(self, rd, rm, rn, byte=False):
+        self.word(0xE1000090 | int(byte) << 22 | rn << 16 | rd << 12 | rm)
+
+    def mem_reg(self, load, rd, rn, rm, up=True, shift="lsl", amount=0, byte=False, pre=True, wb=False):
+        """ldr, str, ldrb, strb with a register offset; amount 0 of lsr and asr is 32, of ror it is rrx."""
+        self.word(0xE6000000 | pre << 24 | up << 23 | byte << 22 | wb << 21 | load << 20 | rn << 16 | rd << 12
+                  | (amount & 31) << 7 | ("lsl", "lsr", "asr", "ror").index(shift) << 5 | rm)
+
+    def half_mem(self, op, rd, rn, off=0, rm=None, up=True, pre=True, wb=False):
+        """The halfword, signed and doubleword transfers."""
+        load, k = {"strh": (0, 1), "ldrd": (0, 2), "strd": (0, 3), "ldrh": (1, 1), "ldrsb": (1, 2), "ldrsh": (1, 3)}[op]
+        if rm is None:
+            up, off = off >= 0, abs(off)
+            low = 1 << 22 | (off & 0xF0) << 4 | off & 15
+        else:
+            low = rm
+        self.word(0xE0000090 | pre << 24 | up << 23 | wb << 21 | load << 20 | rn << 16 | rd << 12 | k << 5 | low)
+
     # Thumb
+    T_ALU = ("and", "eor", "lsl", "lsr", "asr", "adc", "sbc", "ror", "tst", "neg", "cmp", "cmn", "orr", "mul", "bic", "mvn")
+
+    def t_alu(self, op, rd, rm):
+        self.half(0x4000 | self.T_ALU.index(op) << 6 | rm << 3 | rd)
+
+    def t_shift(self, op, rd, rm, amount):
+        """By a constant; amount 32 (lsr, asr) is encoded as 0."""
+        self.half(("lsl", "lsr", "asr").index(op) << 11 | (amount & 31) << 6 | rm << 3 | rd)
+
+    def t_add3(self, rd, rn, rm=None, imm=None, sub=False):
+        self.half(0x1800 | (imm is not None) << 10 | sub << 9 | (rm if imm is None else imm) << 6 | rn << 3 | rd)
+
+    def t_cmp_hi(self, rn, rm):
+        self.half(0x4500 | (rn & 8) << 4 | rm << 3 | rn & 7)
+
+    def t_mem(self, op, rd, rn, rm):
+        ops = ("str", "strh", "strb", "ldrsb", "ldr", "ldrh", "ldrb", "ldrsh")
+        self.half(0x5000 | ops.index(op) << 9 | rm << 6 | rn << 3 | rd)
+
+    def t_memi(self, op, rd, rn, off):
+        top, size = {"str": (12, 4), "ldr": (13, 4), "strb": (14, 1), "ldrb": (15, 1), "strh": (16, 2), "ldrh": (17, 2)}[op]
+        self.half(top << 11 | off // size << 6 | rn << 3 | rd)
+
+    def t_block(self, load, rn, regs):
+        self.half(0xC000 | load << 11 | rn << 8 | sum(1 << r for r in regs))
+
     def t_movi(self, rd, imm):
         self.half(0x2000 | rd << 8 | imm)
 
@@ -503,7 +583,9 @@ def optest(cpu, seed=1, per_class=None):
             if k == 2 and ins.op not in ("ldm", "stm"):
                 continue
             func(ins.text, _bases(ins), _small(ins))
-            a.word(w)
+            if ins.cond != 14 and _bases(ins):
+                a.word(NOP)                         # (the core takes a function that starts with a conditional
+            a.word(w)                               # access for no code, and leaves it to the interpreter)
             a.bx(14)
             made += 1
     # ---- literal loads: the load, bx lr, then the literal (folded into a constant)
@@ -789,14 +871,35 @@ def _control(a, func, arch):
     a.dp("sub", 15, 14, imm=4, s=True)       # subs pc, lr, #4
 
 
+def _aimed(rng, ins, st):
+    """The state `st` with the base of a load or store set so that it reaches the blob, its register offset
+    counted in; None when no base does (rn - rn is 0). For the functions none of whose random states ran:
+    the offset is the base itself, or a rotated number, which is large."""
+    if ins.rm is None or not (ins.op in arm.LOADS or ins.op in arm.STORES):
+        return None
+    to = BLOB + 0x1000 + rng.randrange(0, BLOB_SIZE - 0x2000, 8)
+    n = ins.shift_imm
+    if ins.rm == ins.rn:                        # base + base x 2^n, or base + base / 2^n
+        if not ins.add or ins.shift in ("ror", "rrx"):
+            return None
+        base = to // (1 + (1 << n)) if ins.shift == "lsl" else (to << n) // (1 + (1 << n)) if ins.shift else to // 2
+    else:
+        off, _ = armemu.shift_c(ins.shift, st[ins.rm], n, st[15] >> 29 & 1, False)
+        base = to - off if ins.add else to + off
+    st = list(st)
+    st[ins.rn] = base & M32
+    return st
+
+
 def optest_blob(seed=1):
     rng = random.Random(seed * 7919)
     return bytes(rng.getrandbits(8) for _ in range(BLOB_SIZE))
 
 
-def write_optest(out_dir, cpu, seed=1, vectors=8):
+def write_optest(out_dir, cpu, seed=1, vectors=8, ran=None):
     """Write optest<cpu>.bin, optest<cpu>_blob.bin and optest<cpu>.txt (the vectors)
-    into out_dir; returns (module name, segments, seeds)."""
+    into out_dir; returns (module name, segments, seeds). `ran`: a dictionary to fill with the
+    instructions that ran in them, {(address, Thumb?): instruction}."""
     os.makedirs(out_dir, exist_ok=True)
     code, funcs = optest(cpu, seed)
     blob = optest_blob(seed)
@@ -809,6 +912,8 @@ def write_optest(out_dir, cpu, seed=1, vectors=8):
     rng = random.Random(seed + cpu)
     mem = new_memory(cpu, [(code, OPTEST_BASE), (blob, BLOB)])
     mem.code = [(OPTEST_BASE, OPTEST_BASE + len(code))]
+    mem.ran = ran
+    aim = random.Random(seed * 13 + cpu)         # (of its own: the other functions' states stay as they were)
     cp15 = {}
     lines = ["# ndskit instruction test: ARM%d, %d functions" % (cpu, len(funcs)),
              "cpu %d" % cpu,
@@ -819,6 +924,13 @@ def write_optest(out_dir, cpu, seed=1, vectors=8):
     for key, label, bases, small in funcs:
         states = [rand_state(rng, bases, small, (BLOB, BLOB_SIZE)) for _ in range(vectors)]
         ls, k = record(mem, cpu, key, label, states, cp15, max_steps=10_000)
+        if not k:
+            at = key & ~1
+            at += 4 * (not key & 1 and mem.read(at, 4) == NOP)
+            ins = arm.decode_thumb(mem.read(at, 2), at, None, 5 if cpu == 9 else 4) if key & 1 else \
+                arm.decode_arm(mem.read(at, 4), at, 5 if cpu == 9 else 4)
+            states = [s for s in (_aimed(aim, ins, s) for s in states) if s]
+            ls, k = record(mem, cpu, key, label, states, cp15, max_steps=10_000)
         if not k:
             empty.append(label)
         lines += ls

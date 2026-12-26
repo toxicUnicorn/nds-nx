@@ -892,4 +892,193 @@ mod tests {
             assert_eq!(arm(w).size, 4);
         }
     }
+
+    /// The fields that say what an instruction is, those it has: `name/size ifCOND s rdN ... #IMM ->TARGET to-STATE`.
+    fn said(i: &Insn) -> String {
+        let mut t = format!("{}/{}", i.op.name(), i.size);
+        let mut add = |s: String| {
+            t.push(' ');
+            t.push_str(&s);
+        };
+        if i.cond != AL {
+            add(format!("if{}", i.cond));
+        }
+        if i.s {
+            add("s".into());
+        }
+        for (name, r) in [("rd", i.rd), ("hi", i.rd2), ("rn", i.rn), ("rm", i.rm), ("rs", i.rs)] {
+            if let Some(r) = r {
+                add(format!("{name}{r}"));
+            }
+        }
+        if let Some(v) = i.imm {
+            add(format!("#{v:X}"));
+        }
+        if i.rot != 0 {
+            add(format!("rot{}", i.rot));
+        }
+        match i.shift {
+            Shift::None => {}
+            Shift::Rrx => add("rrx".into()),
+            k => add(format!("{k:?}{}", if i.rs.is_some() { String::new() } else { i.shift_imm.to_string() }).to_lowercase()),
+        }
+        if i.reglist != 0 {
+            add(format!("{:?}{:04X}", i.mode, i.reglist).to_lowercase());
+        }
+        if i.writeback {
+            add("wb".into());
+        }
+        if let Some(to) = i.target {
+            add(format!("->{to:08X}"));
+        }
+        match i.exchange {
+            Exchange::No => {}
+            Exchange::Dynamic => add("to-bit0".into()),
+            Exchange::Arm => add("to-arm".into()),
+            Exchange::Thumb => add("to-thumb".into()),
+        }
+        t
+    }
+
+    #[derive(Clone, Copy)]
+    enum Code {
+        A(u32),
+        T(u16),
+        /// Two halves.
+        TT(u16, u16),
+    }
+    use Code::*;
+    const V4: &[Arch] = &[Arch::V4T];
+    const V5: &[Arch] = &[Arch::V5TE];
+    const ALL: &[Arch] = &[Arch::V4T, Arch::V5TE];
+    type Row = (&'static str, &'static [Arch], u32, Code, &'static str);
+
+    /// The encodings at the edges, by hand from the ARM ARM (DDI 0100, A3, A4.1, A5, A6 and A7.1): the farthest branches
+    /// both ways, the encodings where 0 means something else, and what the ARMv5TE added, which the ARMv4T has not.
+    #[rustfmt::skip]
+    const EDGES: &[Row] = &[
+        // ARM branches: 24 bits of words from pc + 8
+        ("b, the farthest on", ALL, 0x0200_0000, A(0xEA7F_FFFF), "b/4 ->04000004"),
+        ("b, the farthest back", ALL, 0x0200_0000, A(0xEA80_0000), "b/4 ->00000008"),
+        ("b to itself", ALL, 0x0200_0000, A(0xEAFF_FFFE), "b/4 ->02000000"),
+        ("b back past address 0", ALL, 0, A(0xEAFF_FFFD), "b/4 ->FFFFFFFC"),
+        ("bl, the farthest on", ALL, 0x0200_0000, A(0xEB7F_FFFF), "bl/4 ->04000004"),
+        ("bl, the farthest back", ALL, 0x0200_0000, A(0xEB80_0000), "bl/4 ->00000008"),
+        ("bl to itself", ALL, 0x0200_0000, A(0xEBFF_FFFE), "bl/4 ->02000000"),
+        ("bl with a condition", ALL, 0x0200_0000, A(0xDB00_0000), "bl/4 if13 ->02000008"),
+        ("blx, the farthest on", V5, 0x0200_0000, A(0xFB7F_FFFF), "blx/4 ->04000006 to-thumb"),
+        ("blx, the farthest back", V5, 0x0200_0000, A(0xFA80_0000), "blx/4 ->00000008 to-thumb"),
+        ("blx on the ARMv4T", V4, 0x0200_0000, A(0xFA80_0000), "undefined/4 if15"),
+        ("bx", ALL, 0x0200_0000, A(0xE12F_FF11), "bx/4 rm1 to-bit0"),
+        ("blx to a register", V5, 0x0200_0000, A(0xE12F_FF3E), "blx/4 rm14 to-bit0"),
+        ("blx to a register on the ARMv4T", V4, 0x0200_0000, A(0xE12F_FF3E), "undefined/4"),
+        // Thumb branches: halfwords from pc + 4
+        ("thumb b if, the farthest on", ALL, 0x0200_0000, T(0xD07F), "b/2 if0 ->02000102"),
+        ("thumb b if, the farthest back", ALL, 0x0200_0000, T(0xDD80), "b/2 if13 ->01FFFF04"),
+        ("thumb b if, to itself", ALL, 0x0200_0002, T(0xD1FE), "b/2 if1 ->02000002"),
+        ("thumb condition 14 is no branch", ALL, 0x0200_0000, T(0xDE00), "undefined/2"),
+        ("thumb condition 15 is swi", ALL, 0x0200_0000, T(0xDF0B), "swi/2 #B"),
+        ("thumb b, the farthest on", ALL, 0x0200_0000, T(0xE3FF), "b/2 ->02000802"),
+        ("thumb b, the farthest back", ALL, 0x0200_0000, T(0xE400), "b/2 ->01FFF804"),
+        ("thumb b to itself", ALL, 0x0200_0000, T(0xE7FE), "b/2 ->02000000"),
+        ("thumb bl, the farthest on", ALL, 0x0200_0000, TT(0xF3FF, 0xFFFF), "bl/4 ->02400002"),
+        ("thumb bl, the farthest back", ALL, 0x0200_0000, TT(0xF400, 0xF800), "bl/4 ->01C00004"),
+        ("thumb bl to itself", ALL, 0x0200_0000, TT(0xF7FF, 0xFFFE), "bl/4 ->02000000"),
+        ("thumb bl with no second half", ALL, 0x0200_0000, TT(0xF000, 0x4770), "bl_hi/2 #0"),
+        ("thumb bl's first half at the end", ALL, 0x0200_0000, T(0xF7FF), "bl_hi/2 #FFFFF000"),
+        ("thumb bl's second half alone", ALL, 0x0200_0000, T(0xF801), "bl_lo/2 #2"),
+        ("thumb blx, from 0 mod 4", V5, 0x0200_0000, TT(0xF000, 0xE802), "blx/4 ->02000008 to-arm"),
+        ("thumb blx, from 2 mod 4", V5, 0x0200_0002, TT(0xF000, 0xE802), "blx/4 ->02000008 to-arm"),
+        ("thumb blx, the farthest on", V5, 0x0200_0000, TT(0xF3FF, 0xEFFE), "blx/4 ->02400000 to-arm"),
+        ("thumb blx, the farthest back", V5, 0x0200_0002, TT(0xF400, 0xE800), "blx/4 ->01C00004 to-arm"),
+        ("thumb blx to an odd halfword is none", V5, 0x0200_0000, TT(0xF000, 0xE801), "bl_hi/2 #0"),
+        ("thumb blx on the ARMv4T", V4, 0x0200_0000, TT(0xF000, 0xE802), "bl_hi/2 #0"),
+        ("thumb blx's second half alone", V5, 0x0200_0000, T(0xE802), "blx_lo/2 #4 to-arm"),
+        ("thumb blx's second half on the ARMv4T", V4, 0x0200_0000, T(0xE802), "undefined/2"),
+        ("thumb bx pc", ALL, 0x0200_0000, T(0x4778), "bx/2 rm15 to-bit0"),
+        ("thumb blx to a register", V5, 0x0200_0000, T(0x4788), "blx/2 rm1 to-bit0"),
+        ("thumb blx to a register on the ARMv4T", V4, 0x0200_0000, T(0x4788), "undefined/2"),
+        // pc loaded: only the ARMv5TE changes state
+        ("ldr pc", V5, 0x0200_0000, A(0xE59D_F004), "ldr/4 rd15 rn13 #4 to-bit0"),
+        ("ldr pc on the ARMv4T", V4, 0x0200_0000, A(0xE59D_F004), "ldr/4 rd15 rn13 #4"),
+        ("ldmia sp!, {r4, pc}", V5, 0x0200_0000, A(0xE8BD_8010), "ldm/4 rn13 ia8010 wb to-bit0"),
+        ("ldmia sp!, {r4, pc} on the ARMv4T", V4, 0x0200_0000, A(0xE8BD_8010), "ldm/4 rn13 ia8010 wb"),
+        ("pop {r4, pc}", V5, 0x0200_0000, T(0xBD10), "ldm/2 rn13 ia8010 wb to-bit0"),
+        ("pop {r4, pc} on the ARMv4T", V4, 0x0200_0000, T(0xBD10), "ldm/2 rn13 ia8010 wb"),
+        ("push {r4, lr}", ALL, 0x0200_0000, T(0xB510), "stm/2 rn13 db4010 wb"),
+        ("thumb ldmia, the base in the list: not written back", ALL, 0x0200_0000, T(0xC903), "ldm/2 rn1 ia0003"),
+        // where 0 means something else
+        ("lsl #0 is no shift", ALL, 0x0200_0000, A(0xE1B0_0001), "mov/4 s rd0 rm1"),
+        ("lsr #0 is 32", ALL, 0x0200_0000, A(0xE1B0_0021), "mov/4 s rd0 rm1 lsr32"),
+        ("asr #0 is 32", ALL, 0x0200_0000, A(0xE1B0_0041), "mov/4 s rd0 rm1 asr32"),
+        ("ror #0 is rrx", ALL, 0x0200_0000, A(0xE1B0_0061), "mov/4 s rd0 rm1 rrx"),
+        ("ror #31", ALL, 0x0200_0000, A(0xE1B0_0FE1), "mov/4 s rd0 rm1 ror31"),
+        ("lsl by a register", ALL, 0x0200_0000, A(0xE1B0_0211), "mov/4 s rd0 rm1 rs2 lsl"),
+        ("thumb lsl #0 is no shift", ALL, 0x0200_0000, T(0x0008), "mov/2 s rd0 rm1"),
+        ("thumb lsr #0 is 32", ALL, 0x0200_0000, T(0x0808), "mov/2 s rd0 rm1 lsr32"),
+        ("thumb asr #0 is 32", ALL, 0x0200_0000, T(0x1008), "mov/2 s rd0 rm1 asr32"),
+        ("a constant rotated by 30", ALL, 0x0200_0000, A(0xE3B0_0F01), "mov/4 s rd0 #4 rot30"),
+        // the ARMv5TE's own
+        ("clz", V5, 0x0200_0000, A(0xE16F_0F11), "clz/4 rd0 rm1"),
+        ("clz on the ARMv4T", V4, 0x0200_0000, A(0xE16F_0F11), "undefined/4"),
+        ("qadd", V5, 0x0200_0000, A(0xE102_0051), "qadd/4 rd0 rn2 rm1"),
+        ("qadd on the ARMv4T", V4, 0x0200_0000, A(0xE102_0051), "undefined/4"),
+        ("smlabb", V5, 0x0200_0000, A(0xE100_3281), "smlabb/4 rd0 rn3 rm1 rs2"),
+        ("smlabb on the ARMv4T", V4, 0x0200_0000, A(0xE100_3281), "undefined/4"),
+        ("smlaltb: the bottom of rs, the top of rm", V5, 0x0200_0000, A(0xE144_32A1), "smlaltb/4 rd3 hi4 rm1 rs2"),
+        ("ldrd", V5, 0x0200_0000, A(0xE1C1_80D8), "ldrd/4 rd8 hi9 rn1 #8"),
+        ("ldrd on the ARMv4T", V4, 0x0200_0000, A(0xE1C1_80D8), "undefined/4"),
+        ("strd on the ARMv4T", V4, 0x0200_0000, A(0xE1C1_80F8), "undefined/4"),
+        ("pld", V5, 0x0200_0000, A(0xF5D1_F020), "pld/4 rn1 #20"),
+        ("pld on the ARMv4T", V4, 0x0200_0000, A(0xF5D1_F020), "undefined/4 if15"),
+        ("bkpt", V5, 0x0200_0000, A(0xE121_2374), "bkpt/4 #1234"),
+        ("bkpt on the ARMv4T", V4, 0x0200_0000, A(0xE121_2374), "undefined/4"),
+        ("thumb bkpt", V5, 0x0200_0000, T(0xBE12), "bkpt/2 #12"),
+        ("thumb bkpt on the ARMv4T", V4, 0x0200_0000, T(0xBE12), "undefined/2"),
+        // what both have
+        ("umull: the high word in bits 19-16", ALL, 0x0200_0000, A(0xE081_0392), "umull/4 rd0 hi1 rm2 rs3"),
+        ("mul", ALL, 0x0200_0000, A(0xE000_0291), "mul/4 rd0 rm1 rs2"),
+        ("an empty list", ALL, 0x0200_0000, A(0xE8B1_0000), "undefined/4"),
+    ];
+
+    /// The rows that are not decoded as they say.
+    fn wrong<'a>(rows: impl IntoIterator<Item = &'a Row>) -> Vec<String> {
+        let mut out = Vec::new();
+        for (name, archs, pc, code, want) in rows {
+            for &a in *archs {
+                let got = said(&match *code {
+                    A(w) => decode_arm(w, *pc, a),
+                    T(h) => decode_thumb(h, *pc, None, a),
+                    TT(h, next) => decode_thumb(h, *pc, Some(next), a),
+                });
+                if got != *want {
+                    out.push(format!("{name} ({a:?}): {got}, not {want}"));
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn encodings_at_the_edges() {
+        assert_eq!(wrong(EDGES), Vec::<String>::new());
+    }
+
+    /// One target two bytes off: that row is named, and no other.
+    #[test]
+    fn a_wrong_target_is_named() {
+        let name = "thumb bl, the farthest on";
+        let mut n = 0;
+        let rows: Vec<Row> = EDGES
+            .iter()
+            .map(|&(row, archs, pc, code, want)| {
+                n += (row == name) as u32;
+                (row, archs, pc, code, if row == name { "bl/4 ->02400004" } else { want })
+            })
+            .collect();
+        assert_eq!(n, 1);
+        let red = wrong(&rows);
+        assert_eq!(red.len(), 2, "{red:?}"); // on both CPUs
+        assert!(red.iter().all(|r| r.starts_with(name) && r.contains("->02400002, not bl/4 ->02400004")), "{red:?}");
+    }
 }
