@@ -1,0 +1,76 @@
+# By hand, on the commit of a release: the full set, the Windows programs, the installer and its SHA-256. It publishes
+# nothing: the files are this run's artifact, and a release is made by its owner.
+name: release check
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      RUSTUP_TOOLCHAIN: "1.100.1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: one version everywhere
+        run: python3 tests/ci.py version
+      - name: tools
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          sudo apt-get update -q && sudo apt-get install -qy g++ cmake ninja-build binutils-mingw-w64-x86-64
+      - name: the programs, for Linux and Windows
+        run: bash core/build.sh
+      - name: checks
+        run: python3 tests/check.py --full --limit 5400 --out "$RUNNER_TEMP/checks" --json "$RUNNER_TEMP/checks/checks.json"
+      - name: summary
+        if: always()
+        run: python3 tests/ci.py summary "$RUNNER_TEMP/checks/checks.json"
+      - name: what may be uploaded
+        run: python3 tests/ci.py artifact windows "$RUNNER_TEMP/upload"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-programs
+          path: ${{ runner.temp }}/upload
+          retention-days: 3
+  installer:
+    needs: checks
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-programs
+          path: core/bin
+      - name: the programs are the ones built
+        run: python tests/ci.py sums core/bin
+      - name: Inno Setup
+        run: python tests/ci.py inno "$env:RUNNER_TEMP\inno"
+      - name: the installer
+        run: python tools/package.py --iscc "$env:RUNNER_TEMP\inno\inno\ISCC.exe"
+      - name: what may be uploaded
+        run: python tests/ci.py artifact release "$env:RUNNER_TEMP\upload"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer
+          path: ${{ runner.temp }}/upload
+          retention-days: 7
+  downloaded:
+    needs: installer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer
+          path: installer-files
+      - name: what a user would get has the sum it was made with
+        run: python3 tests/ci.py sums installer-files
