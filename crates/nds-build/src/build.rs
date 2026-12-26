@@ -917,6 +917,10 @@ mod tests {
         assert_eq!(got, ["a.cpp", "b.h", "c d.h", "$x.h"].map(PathBuf::from));
         assert_eq!(deps("C:/w/o.o: C:/w/a.cpp C:/w/h.h"), ["C:/w/a.cpp", "C:/w/h.h"].map(PathBuf::from));
         assert!(deps("o.o:").is_empty());
+        // the target alone on its line, in both kinds of line ends; a backslash or a $ that escapes nothing stays
+        assert_eq!(deps("o.o:\n a.h\n"), ["a.h"].map(PathBuf::from));
+        assert_eq!(deps("o.o:\r\n a.h\r\n"), ["a.h"].map(PathBuf::from));
+        assert_eq!(deps("o.o: a\\b.h $x.h"), ["a\\b.h", "$x.h"].map(PathBuf::from));
     }
 
     #[test]
@@ -946,6 +950,11 @@ mod tests {
         assert_eq!(link_inputs(&words), before);
         std::fs::write(&lib, "another lib").unwrap(); // (a library replaced: a relink)
         assert_ne!(link_inputs(&words), before);
+        // an object is known by its file; an option, a list (@) and a name with no file say nothing here
+        assert!(link_inputs(&[s(&out)]).contains("game.elf"));
+        for w in ["-O2", "@objects.rsp", "no-such-object.o"] {
+            assert_eq!(link_inputs(&[w.into()]), "", "{w}");
+        }
     }
 
     #[test]
@@ -963,6 +972,11 @@ mod tests {
         std::fs::create_dir_all(out.join("mine")).unwrap();
         std::fs::write(out.join("mine").join("mine.nro"), "x").unwrap();
         assert!(!free_for(&out.join("mine"), "mine", "AMCE"));
+        // one with neither is; one whose cartridge.txt cannot be read is not
+        std::fs::create_dir_all(out.join("bare")).unwrap();
+        assert!(free_for(&out.join("bare"), "bare", "AMCE"));
+        std::fs::write(out.join("bare").join("cartridge.txt"), [0xFF, 0xFE]).unwrap();
+        assert!(!free_for(&out.join("bare"), "bare", "AMCE"));
     }
 
     /// A compiler that writes the object and its .d (the source and h.h beside it) and counts its runs.

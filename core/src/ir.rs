@@ -927,6 +927,11 @@ pub(crate) mod tests {
 
     /// The same for one CPU, with these optimisations.
     pub fn lowered(words: &[u32], arch: Arch, opts: Opts) -> Body {
+        landed(words, arch, opts, &[])
+    }
+
+    /// ... and these places a saved context comes back to.
+    fn landed(words: &[u32], arch: Arch, opts: Opts, places: &[u32]) -> Body {
         let data = words.iter().flat_map(|w| w.to_le_bytes()).collect();
         let seg = Loaded::new(Segment { base: 0x0200_0000, data, overlay: None });
         let p = Program::new(&[seg], arch, &[0x0200_0000], None).run();
@@ -934,8 +939,12 @@ pub(crate) mod tests {
         keys.sort();
         let own = keys.iter().enumerate().map(|(i, &k)| (k, i)).collect();
         let volatile = p.volatile_literals();
+        let mut landings = p.landings.clone();
+        if !places.is_empty() {
+            landings.insert(0x0200_0000, places.to_vec());
+        }
         let a = Around {
-            mem: &p.mem, switches: &p.switches, landings: &p.landings, returns_twice: &p.returns_twice, volatile: &volatile, opts, promote: &Map::default(),
+            mem: &p.mem, switches: &p.switches, landings: &landings, returns_twice: &p.returns_twice, volatile: &volatile, opts, promote: &Map::default(),
             start: None, own: &own, program: None,
         };
         let f = p.functions().iter().find(|f| f.entry == 0x0200_0000).unwrap();
@@ -962,6 +971,61 @@ pub(crate) mod tests {
     fn a_store_further_on_in_a_loop_counts() {
         // l: ldr r0, =7; str r1, [r2]; subs r3, r3, #1; bne l; bx lr
         assert_eq!(checks(&[0xE59F_000C, STR, 0xE253_3001, 0x1AFF_FFFB, BX_LR, 7]), [0]);
+    }
+
+    #[test]
+    fn what_lets_something_else_run_counts_as_a_store() {
+        // the instruction, then ldr r0, =7: is the constant asked for again?
+        let again = |w: u32| checks(&[w, LDR_12, BX_LR, 7]) == [4];
+        assert!(again(0xEF00_0000), "swi 0: the BIOS may write anything");
+        assert!(again(0xE121_F000), "msr cpsr_c, r0: an interrupt may be let in");
+        assert!(!again(0xE128_F000), "msr cpsr_f, r0: the flags alone");
+        assert!(!again(0xE161_F000), "msr spsr_c, r0: nothing runs by it");
+        assert!(again(0xEE07_0F9A), "mcr p15, 0, r0, c7, c10, 4: the caches' kind");
+        assert!(!again(0xE1A0_0000), "mov r0, r0");
+        // a switch that may go back is a safe point (an interrupt); one that only goes on is none
+        let to = |poll| Act::Pc { value: PcValue::Val(Val::Reg(0)), interwork: false, then: Then::Switch { cases: vec![0], poll } };
+        assert!(to(true).may_change_memory() && !to(false).may_change_memory());
+    }
+
+    #[test]
+    fn staleness_goes_round_a_loop_and_on() {
+        // l: mov r0, r0; ldr r0, =7; str r1, [r2]; subs r3, r3, #1; bne l; bx lr: seen only on the second way round
+        assert_eq!(checks(&[0xE1A0_0000, 0xE59F_000C, STR, 0xE253_3001, 0x1AFF_FFFA, BX_LR, 7]), [4]);
+        // a saved context comes back at 4: who knows what ran meanwhile
+        let w = [0xE1A0_0000, LDR_12, BX_LR, 7];
+        let at = |places: &[u32]| landed(&w, Arch::V5TE, Opts::ALL, places).steps.iter().filter(|s| s.check).map(|s| s.pc & 0xFFF).collect::<Vec<_>>();
+        assert_eq!((at(&[]), at(&[0x0200_0004]), at(&[0x0200_0008])), (vec![], vec![4], vec![]));
+    }
+
+    #[test]
+    fn each_instruction_reads_and_writes_its_own_flags() {
+        // (the ARM ARM's descriptions: what is read, what is set when it runs)
+        let of = |w: u32| flags_of(&crate::arm::decode_arm(w, 0x0200_0000, Arch::V5TE));
+        for (w, want, what) in [
+            (0xE090_0001, (0, ALL), "adds"), (0xE080_0001, (0, 0), "add"), (0xE350_0000, (0, ALL), "cmp"), (0xE0B0_0001, (C, ALL), "adcs"),
+            (0xE110_0001, (0, N | Z), "tst r0, r1"), (0xE1B0_0001, (0, N | Z), "movs r0, r1"), (0xE1B0_0081, (0, N | Z | C), "movs r0, r1, lsl #1"),
+            (0xE1B0_0211, (C, N | Z | C), "movs r0, r1, lsl r2: an amount of 0 keeps C"), (0xE1B0_0061, (C, N | Z | C), "movs r0, r1, rrx"),
+            (0xE3B0_0001, (0, N | Z), "movs r0, #1"), (0xE3B0_04FF, (0, N | Z | C), "movs r0, #0xFF000000: a rotated one"),
+            (0xE010_0291, (0, N | Z), "muls"), (0xE000_0291, (0, 0), "mul"), (0xE091_0392, (0, N | Z), "umulls"), (0xE081_0392, (0, 0), "umull"),
+            (0xE10F_0000, (ALL, 0), "mrs r0, cpsr"), (0xE14F_0000, (0, 0), "mrs r0, spsr"),
+            (0xE128_F000, (0, ALL), "msr cpsr_f, r0"), (0xE121_F000, (0, 0), "msr cpsr_c, r0"), (0xE168_F000, (0, 0), "msr spsr_f, r0"),
+            (0xEE10_FF10, (0, ALL), "mrc p15, 0, r15, c0, c0, 0"), (0xEE10_0F10, (0, 0), "mrc p15, 0, r0, c0, c0, 0"),
+            (0xEF00_0000, (ALL, 0), "swi: the BIOS sees them"), (0x0080_0001, (Z, 0), "addeq"), (0x8080_0001, (C | Z, 0), "addhi"),
+            (0xC080_0001, (Z | N | V, 0), "addgt"), (0xE592_1000, (0, 0), "ldr"),
+        ] {
+            assert_eq!(of(w), want, "{what}");
+        }
+    }
+
+    #[test]
+    fn a_call_through_lr_reads_all_flags_and_a_loop_passes_them_round() {
+        // push; adds; mov lr, pc; bx r3; adds; pop: the callee may read what the first adds leaves
+        assert_eq!(flags(&[PUSH, ADDS, 0xE1A0_E00F, 0xE12F_FF13, ADDS, POP], Opts::ALL, 1), ALL);
+        // l: adc; adds; b l, for ever: the carry of each turn is the next one's
+        assert_eq!(flags(&[ADC, ADDS, 0xEAFF_FFFC], Opts::ALL, 1), C);
+        // adds; beq c; adc; cmp; bx lr; c: adc; cmp; bx lr: read on both ways, and still read
+        assert_eq!(flags(&[ADDS, 0x0A00_0002, ADC, CMP, BX_LR, ADC, CMP, BX_LR], Opts::ALL, 0), Z | C);
     }
 
     #[test]

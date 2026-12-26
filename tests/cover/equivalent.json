@@ -1,0 +1,7 @@
+{
+ "core/src/ir.rs: replace | with ^ in flags_of": "N, Z and C are different bits: together or in turn, the same",
+ "core/src/rom.rs: replace | with ^ in blz": "the first byte is moved up by 8: it has no bit of the second",
+ "core/src/recompile.rs: replace < with <= in Module::ranges": "one segment further than the instruction's end, and the end is cut to the instruction's again",
+ "crates/nds-build/src/nro.rs: replace < with <= in program": "an ELF of 0x40 bytes has no room for three segments, an error either way; a program is whole pages, never 0x80 bytes",
+ "crates/nds-build/src/build.rs: delete field jobs from struct Options expression in build": "how many threads work, not what they make (tests/repeat.py)"
+}

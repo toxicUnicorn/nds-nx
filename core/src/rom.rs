@@ -324,6 +324,14 @@ mod tests {
     }
 
     #[test]
+    fn blz_ends_where_its_data_does() {
+        // all of it packed, and nothing before its footer: as much room as it asks for, up to 64 MB, and no more
+        let asks = |extra: u32| [8u32 | 8 << 24, extra].iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
+        assert_eq!(blz(&asks(64 << 20)).unwrap().len(), 8 + (64 << 20));
+        assert!(blz(&asks((64 << 20) + 1)).is_err());
+    }
+
+    #[test]
     fn blz_leaves_plain_data_and_refuses_nonsense() {
         assert_eq!(blz(b"abc").unwrap(), b"abc");
         assert_eq!(blz(&[7; 4].iter().copied().chain(le(&[0, 0])).collect::<Vec<u8>>()).unwrap().len(), 12);

@@ -511,6 +511,21 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_is_ours_by_its_mark_or_empty() {
+        let d = scratch("owned");
+        assert!(owned(&d), "empty");
+        std::fs::write(d.join("someone.txt"), "").unwrap();
+        assert!(!owned(&d), "somebody's");
+        std::fs::write(d.join(MARK), "").unwrap();
+        assert!(owned(&d), "marked");
+        assert!(!owned(&d.join("not-there")));
+        std::fs::remove_dir_all(&d).unwrap();
+        let p = |x: &str| PathBuf::from(x);
+        assert_eq!((lexical(&p("a/./b/../c")), lexical(&p("/a/../../b"))), (p("a/c"), p("/b")));
+        assert_eq!(inside(&p("base"), "./a/./b"), Ok(p("base/a/b")));
+    }
+
+    #[test]
     fn an_archive_cut_short_is_an_error() {
         let d = scratch("cut");
         let (whole, cut) = (d.join("whole"), d.join("cut"));

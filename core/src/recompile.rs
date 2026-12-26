@@ -781,10 +781,88 @@ mod tests {
         assert_eq!(ranges(&far, true), [(0, 8), (12, 16)]);
         assert_eq!(ranges(&far, false), [(0, 8)]);
         assert_eq!(ranges(&[0xE59F_0000, 0xE12F_FF1E, 7], true), [(0, 12)]);
+        assert_eq!(ranges(&[0xE59F_0000, 0xE12F_FF1E, 7, 8], true), [(0, 12)], "the constant, not what is after it");
         // read across a word: no constant, so not among them
         assert_eq!(ranges(&[0xE59F_0001, 0xE12F_FF1E, 7, 8], true), [(0, 8)]);
         // an ldrd's: read as it runs
         assert_eq!(ranges(&[0xE1CF_00D0, 0xE12F_FF1E, 7, 8], true), [(0, 8)]);
+    }
+
+    #[test]
+    fn an_instruction_across_two_segments_is_in_both() {
+        // Thumb: push {lr}; bl +0; pop {pc}, the bl's halves in two segments that touch; and in one with nothing after it
+        let half = |at: u32, h: &[u16]| Loaded::new(Segment { base: at, data: h.iter().flat_map(|h| h.to_le_bytes()).collect(), overlay: None });
+        let segs = vec![half(0x0200_0000, &[0xB500, 0xF000]), half(0x0200_0004, &[0xF800, 0xBD00])];
+        let run = Program::new(&segs, Arch::V5TE, &[0x0200_0001], None).run();
+        let m = Module::new("ARM9".into(), Cpu::Arm9, segs, run, None);
+        assert_eq!(m.ranges(&m.funcs[0]), [(0x0200_0000, 0x0200_0008)]);
+    }
+
+    /// push {lr}; bl A; bl B; pop {pc} at 0, A (mov r0, #1; bx lr) at 0x10, B (mov r0, #2; bx lr) at 0x18.
+    const THREE: [u32; 8] = [0xE52D_E004, 0xEB00_0001, 0xEB00_0002, 0xE49D_F004, 0xE3A0_0001, 0xE12F_FF1E, 0xE3A0_0002, 0xE12F_FF1E];
+
+    #[test]
+    fn a_file_ends_once_it_has_its_instructions() {
+        let mut m = module(&THREE, true);
+        let files = |m: &Module, n: usize| -> Vec<(String, Vec<u32>)> {
+            m.files(n).into_iter().map(|(name, f)| (name, f.iter().map(|f| f.entry & 0xFF).collect())).collect()
+        };
+        let named = |n: u32, f: &[u32]| (format!("p_arm9_{n:03}.cpp"), f.to_vec());
+        // (4, 2 and 2 instructions)
+        assert_eq!(files(&m, 1), [named(0, &[0]), named(1, &[0x10]), named(2, &[0x18])]);
+        assert_eq!(files(&m, 4), [named(0, &[0]), named(1, &[0x10, 0x18])]);
+        assert_eq!(files(&m, 5), [named(0, &[0, 0x10]), named(1, &[0x18])]);
+        assert_eq!(files(&m, 6), [named(0, &[0, 0x10]), named(1, &[0x18])]);
+        assert_eq!(files(&m, 8), [named(0, &[0, 0x10, 0x18])]);
+        // the hot ones first, in files of their own
+        m.hot.insert(0x0200_0010);
+        assert_eq!(files(&m, 100), [("p_arm9_hot_000.cpp".into(), vec![0x10]), named(0, &[0, 0x18])]);
+    }
+
+    /// What `images` writes for THREE with these options: the names, and the text of each.
+    fn written(out: &Path, opt: &Options) -> BTreeMap<String, String> {
+        let data = THREE.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let image = Image { name: "ARM9".into(), cpu: Cpu::Arm9, base: 0x0200_0000, data, seeds: vec![0x0200_0000] };
+        images(vec![image], out, opt, &mut |_| {}).unwrap();
+        let read = |e: std::fs::DirEntry| (e.file_name().into_string().unwrap(), std::fs::read_to_string(e.path()).unwrap());
+        let mut all: BTreeMap<_, _> = std::fs::read_dir(out).unwrap().flatten().map(read).collect();
+        all.remove("report.txt"); // (it tells the time it took)
+        all
+    }
+
+    #[test]
+    fn what_a_build_leaves_in_its_folder() {
+        let out = std::env::temp_dir().join(format!("nds-core-written-{}", std::process::id()));
+        std::fs::create_dir_all(&out).unwrap();
+        // of another dump, or of a file with more functions: gone, as it would be compiled with the rest; the others stay
+        for name in ["p_arm9_007.cpp", "p_old_funcs.h", "p_notes.txt", "mine.cpp", "mine.h"] {
+            std::fs::write(out.join(name), "old").unwrap();
+        }
+        let plain = written(&out, &Options::default());
+        let names: Vec<&str> = plain.keys().map(|k| k.as_str()).collect();
+        assert_eq!(names, ["mine.cpp", "mine.h", "modules.cpp", "p_arm9_000.cpp", "p_arm9_funcs.h", "p_arm9_table.cpp", "p_notes.txt"]);
+        assert!(plain["modules.cpp"].contains("g_arm_nmodules = 1;") && plain["modules.cpp"].contains("&p_arm9::module,"));
+        let with = |change: &dyn Fn(&mut Options)| {
+            let mut opt = Options::default();
+            change(&mut opt);
+            written(&out, &opt)
+        };
+        // a profile's hot function: only of its CPU and its overlay (-1: the program)
+        let hot = |k: (u32, i32, u32)| with(&|o| { o.profile.hot.insert(k); });
+        assert!(hot((9, -1, 0x0200_0010)).contains_key("p_arm9_hot_000.cpp"));
+        assert_eq!(hot((7, -1, 0x0200_0010)), plain);
+        assert_eq!(hot((9, 0, 0x0200_0010)), plain);
+        // a place a context was loaded back to: the return address of a call there, and no other place
+        let landing = |cpu, at| with(&|o| o.profile.landings.push((cpu, at)));
+        assert_ne!(landing(Cpu::Arm9, 0x0200_0008), plain);
+        assert_ne!(landing(Cpu::Arm9, 0x0200_000C), landing(Cpu::Arm9, 0x0200_0008));
+        assert_eq!(landing(Cpu::Arm7, 0x0200_0008), plain);
+        assert_eq!(landing(Cpu::Arm9, 0x0200_0004), plain, "after the push: no call's");
+        assert_eq!(landing(Cpu::Arm9, 0x0200_000A), plain, "within an instruction");
+        // a function built with none of the optimisations
+        assert_ne!(with(&|o| o.plain.push(0x0200_0000)), plain);
+        assert_eq!(with(&|o| o.plain.push(0x0200_0100)), plain);
+        std::fs::remove_dir_all(&out).unwrap();
     }
 
     #[test]
@@ -874,6 +952,21 @@ mod profile_tests {
         e.clear();
         assert!(Profile::read(&format!("nds-profile 2\nframes 60\n{body}"), rom, &mut e).is_err());
         assert!(e.is_empty(), "nothing of a profile left out is used");
+    }
+
+    #[test]
+    fn a_profile_says_where_the_time_went() {
+        let read = |t: &str| Profile::lines(t, &mut Vec::new());
+        // the most first, until they hold 90% of it all, the interpreter's part of that included
+        let hot = |t: &str| { let mut v: Vec<u32> = read(t).hot.into_iter().map(|h| h.2).collect(); v.sort(); v };
+        assert_eq!(hot("sample 9 -1 10 5\nsample 9 -1 20 45\nsample 9 -1 30 50\n"), [0x20, 0x30]);
+        assert_eq!(hot("sample 9 -1 10 11\nsample 9 -1 20 44\nsample 9 -1 30 45\n"), [0x10, 0x20, 0x30]);
+        assert_eq!(hot("sample 9 -1 10 5\nsample 9 -1 20 45\nsample 9 -1 30 50\ninterp-sample 9 1 900\n"), [0x10, 0x20, 0x30]);
+        assert_eq!(read("sample 7 3 10 5\n").hot.into_iter().collect::<Vec<_>>(), [(7, 3, 0x10)]);
+        // a call nearly always to one function: 64 times at least, 9 of 10 at least
+        let one = |n: u32, others: u32| read(&format!("indirect 9 2000101 2000200 {n}\nindirect 9 2000101 2000300 {others}\n")).promote.get(&(9, 0x0200_0100)).copied();
+        assert_eq!((one(64, 7), one(64, 8), one(63, 0)), (Some(0x0200_0200), None, None));
+        assert_eq!(read("bad-return 7 37F8004 0 1\n").landings, [(Cpu::Arm7, 0x037F_8004)]);
     }
 
     #[test]

@@ -367,6 +367,45 @@ mod tests {
     }
 
     #[test]
+    fn the_tables_of_a_program_are_read_as_they_say() {
+        let good = good_elf();
+        let want = program(&good).unwrap();
+        let with = |edits: &[(usize, &[u8])]| { let mut b = good.clone(); for (at, v) in edits { b[*at..*at + v.len()].copy_from_slice(v); } b };
+        let (phoff, shoff) = (u64_at(&good, 0x20) as usize, u64_at(&good, 0x28) as usize);
+        // program headers of 64 bytes each (more than this version's 56), in a table at the end
+        let mut wide = with(&[(0x20, &(good.len() as u64).to_le_bytes()), (0x36, &64u16.to_le_bytes())]);
+        for k in 0..3 {
+            wide.extend(&good[phoff + 56 * k..phoff + 56 * (k + 1)]);
+            wide.extend([0xEE; 8]);
+        }
+        assert_eq!(program(&wide).unwrap(), want);
+        assert!(program(&wide[..wide.len() - 1]).is_err(), "the last of them cut");
+        assert!(program(&with(&[(0x36, &55u16.to_le_bytes())])).is_err());
+        // no sections: wherever their table is said to be; sections shorter than theirs are: an error
+        let none = program(&with(&[(0x28, &[0xFF; 8]), (0x3C, &[0, 0])])).unwrap();
+        assert_eq!((&none[..0x40], &none[0x40..0x60], &none[0x60..]), (&want[..0x40], &[0u8; 32][..], &want[0x60..]), "all but the build-id");
+        assert!(program(&with(&[(0x3A, &63u16.to_le_bytes())])).is_err());
+        // zeros up to the last page under 1 GB, and a byte more
+        let zeros = |end: u64| with(&[(phoff + 2 * 56 + 40, &(end - 0x2000).to_le_bytes())]);
+        assert_eq!(u32_at(&program(&zeros((1 << 30) - 0x1000)).unwrap(), 0x38), (1 << 30) - 0x1000 - 0x3000);
+        assert!(program(&zeros((1 << 30) - 0xFFF)).is_err());
+        // the build-id: of a note (7) of GNU's with 16 bytes at least and the type 3, whichever section it is
+        let id = |b: &[u8]| program(b).unwrap()[0x40..0x54].to_vec();
+        let note = u64_at(&good, shoff + 24) as usize;
+        let mut second = with(&[(0x3C, &2u16.to_le_bytes()), (0x28, &(good.len() as u64).to_le_bytes())]);
+        second.extend([0; 64]);
+        second.extend(&good[shoff..shoff + 64]);
+        assert_eq!(id(&second), [0xAB; 20]);
+        for (what, b) in [
+            ("no note", with(&[(shoff + 4, &[1])])), ("too short", with(&[(shoff + 32, &15u64.to_le_bytes())])),
+            ("another's", with(&[(note + 12, b"XXX\0")])), ("of another type", with(&[(note + 8, &[1])])),
+            ("outside the file", with(&[(shoff + 24, &(good.len() as u64 - 8).to_le_bytes())])),
+        ] {
+            assert_eq!(id(&b), [0; 20], "{what}");
+        }
+    }
+
+    #[test]
     fn a_spoilt_program_is_an_error_and_leaves_no_file() {
         let d = scratch("nro-elf");
         let (from, to) = (d.join("game.elf"), d.join("game.nro"));
