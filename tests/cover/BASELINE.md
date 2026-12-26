@@ -104,3 +104,4 @@ table of `tests/instructions_table.py` alone, whose expectations are written by 
 
 The rest of these files, and the files not named, have not been tried. Nothing of this says anything of the GPU's code or
 of the Switch.
+
