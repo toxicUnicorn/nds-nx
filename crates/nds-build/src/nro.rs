@@ -340,3 +340,107 @@ pub fn write(elf: &Path, out: &Path, title: &str, author: &str, version: &str, i
     }
     r
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{elf, good_elf, scratch, tree};
+
+    fn files(list: &[(&str, Source)]) -> BTreeMap<String, Source> {
+        let same = |s: &Source| match s { Source::Bytes(b) => Source::Bytes(b.clone()), Source::File(p) => Source::File(p.clone()) };
+        list.iter().map(|(n, s)| (n.to_string(), same(s))).collect()
+    }
+
+    #[test]
+    fn a_program_of_three_segments_is_laid_out() {
+        // by the NRO's header (switchbrew, "NRO"): its magic at 0x10, its size at 0x18, each segment's place and
+        // size (whole pages) from 0x20, the zeros after them at 0x38, the build-id at 0x40
+        let b = program(&good_elf()).unwrap();
+        assert_eq!((b.len(), &b[0x10..0x14], u32_at(&b, 0x18)), (0x3000, &b"NRO0"[..], 0x3000));
+        assert_eq!((0..7).map(|k| u32_at(&b, 0x20 + 4 * k)).collect::<Vec<_>>(), [0, 0x1000, 0x1000, 0x1000, 0x2000, 0x1000, 0]);
+        assert_eq!((&b[0x40..0x54], &b[0x54..0x60]), (&[0xAB; 20][..], &[0; 12][..]));
+        assert!(b[0x80..0x100].iter().all(|&x| x == 0xC0) && b[0x2000..0x2041].iter().all(|&x| x == 0xC2) && b[0x2041..].iter().all(|&x| x == 0));
+        // more zeros than the last page has room for: 0x2041 + 0x2000 ends in the page before 0x5000
+        let far = elf(&[(0, vec![1; 0x100], 0), (0x1000, vec![2; 4], 0), (0x2000, vec![3; 0x41], 0x2000)]);
+        assert_eq!(u32_at(&program(&far).unwrap(), 0x38), 0x2000);
+    }
+
+    #[test]
+    fn a_spoilt_program_is_an_error_and_leaves_no_file() {
+        let d = scratch("nro-elf");
+        let (from, to) = (d.join("game.elf"), d.join("game.nro"));
+        let pack = |b: &[u8]| {
+            std::fs::write(&from, b).unwrap();
+            write(&from, &to, "t", "nds-nx", "1", None, &BTreeMap::new())
+        };
+        let good = good_elf();
+        pack(&good).unwrap();
+        assert!(to.exists());
+        std::fs::remove_file(&to).unwrap();
+        // cut anywhere: in its header, its tables, a segment or the table of sections, which ends it
+        for n in 0..good.len() {
+            assert!(program(&good[..n]).is_err(), "cut at 0x{n:X}");
+        }
+        let seg = |va: u64, n: usize| (va, vec![1u8; n], 0u64);
+        let field = |at: usize, v: u64| { let mut b = good.clone(); b[at..at + 8].copy_from_slice(&v.to_le_bytes()); b };
+        let (one, two, three) = (0x40, 0x40 + 56, 0x40 + 112); // (the program headers; p_offset 8, p_filesz 32, p_memsz 40 in each)
+        let cases: Vec<(&str, Vec<u8>)> = vec![
+            ("cut in its header", good[..0x3F].to_vec()), ("cut in its tables", good[..0x60].to_vec()), ("cut in a segment", good[..0x120].to_vec()),
+            ("no ELF", vec![0; 0x400]), ("a 32-bit one", { let mut b = good.clone(); b[4] = 1; b }),
+            ("two segments", elf(&[seg(0, 0x100), seg(0x1000, 8)])), ("four", elf(&[seg(0, 0x100), seg(0x1000, 8), seg(0x2000, 8), seg(0x3000, 8)])),
+            ("the last two the other way round", elf(&[seg(0, 0x100), seg(0x2000, 8), seg(0x1000, 8)])),
+            ("the first not at 0", elf(&[seg(0x1000, 0x100), seg(0x2000, 8), seg(0x3000, 8)])),
+            ("one over another", elf(&[seg(0, 0x1001), seg(0x1000, 8), seg(0x2000, 8)])),
+            ("too small for the header", elf(&[seg(0, 0), seg(0, 0), seg(0, 0)])),
+            ("p_memsz past 1 GB", field(three + 40, 1 << 30)), ("p_memsz of all ones", field(three + 40, u64::MAX)),
+            ("p_memsz under p_filesz", field(three + 40, 1)), ("p_filesz of all ones", field(two + 32, u64::MAX)),
+            ("p_offset of all ones", field(one + 8, u64::MAX)), ("the tables' place of all ones", field(0x20, u64::MAX)),
+            ("the sections' place of all ones", field(0x28, u64::MAX)),
+        ];
+        for (what, b) in &cases {
+            let e = pack(b).expect_err(what);
+            assert_eq!(e.kind(), std::io::ErrorKind::InvalidData, "{what}: {e}");
+            assert_eq!(tree(&d).len(), 1, "{what}: only the ELF is there");
+        }
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_write_that_fails_leaves_everything_as_it_was() {
+        let d = scratch("nro-write");
+        std::fs::write(d.join("game.elf"), good_elf()).unwrap();
+        std::fs::write(d.join("a.bin"), "a file").unwrap();
+        std::fs::write(d.join("game.nro.1-2.part"), "another run's").unwrap();
+        for (n, f) in [("full.nro", Some("mine.txt")), ("empty.nro", None)] {
+            std::fs::create_dir(d.join(n)).unwrap();
+            f.map(|f| std::fs::write(d.join(n).join(f), "mine").unwrap());
+        }
+        let pack = |to: &str, icon: Option<&str>, list: &[(&str, Source)]| {
+            write(&d.join("game.elf"), &d.join(to), "t", "nds-nx", "1", icon.map(|i| d.join(i)).as_deref(), &files(list))
+        };
+        let a = || ("/a.bin", Source::File(d.join("a.bin")));
+        pack("game.nro", Some("a.bin"), &[a()]).unwrap();
+        let before = tree(&d);
+        assert!(before.iter().any(|f| f.0 == "game.nro") && before.iter().filter(|f| f.0.ends_with(".part")).count() == 1);
+        // the .nro's place is a folder: with something in it, and empty (which a rename may not take either)
+        assert!(pack("full.nro", None, &[a()]).is_err() && pack("empty.nro", None, &[a()]).is_err());
+        assert_eq!(tree(&d), before);
+        // a file of the romfs is not there, nor the icon
+        assert!(pack("game.nro", None, &[a(), ("/b.bin", Source::File(d.join("none")))]).is_err());
+        assert!(pack("game.nro", Some("none.jpg"), &[a()]).is_err());
+        assert_eq!(tree(&d), before);
+        // a file that is not as long as it was said to be, once half of the .nro is written (/proc says 0 of its own)
+        #[cfg(target_os = "linux")]
+        {
+            let e = pack("game.nro", None, &[a(), ("/b.bin", Source::File("/proc/self/status".into()))]).unwrap_err();
+            assert_eq!(e.to_string(), "a file changed while the .nro was being written");
+            assert_eq!(tree(&d), before);
+        }
+        // and one that goes well takes the old one's place, with nothing left beside it
+        pack("game.nro", None, &[a()]).unwrap();
+        let after = tree(&d);
+        assert_eq!(after.iter().zip(&before).filter(|(x, y)| x != y).map(|(x, _)| x.0.as_str()).collect::<Vec<_>>(), ["game.nro"]);
+        assert_eq!(after.len(), before.len());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+}

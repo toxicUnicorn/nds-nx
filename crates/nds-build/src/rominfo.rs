@@ -67,3 +67,43 @@ pub fn read(path: &Path) -> std::io::Result<RomInfo> {
     out.icon = Some(icon);
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{rom, scratch, BANNER};
+
+    #[test]
+    fn a_dump_cut_short_or_no_dump_is_told_apart() {
+        let d = scratch("rominfo");
+        let at = |b: &[u8]| {
+            let p = d.join("x.nds");
+            std::fs::write(&p, b).unwrap();
+            read(&p)
+        };
+        let good = rom();
+        let r = at(&good).unwrap();
+        assert_eq!((r.code.as_str(), r.title.as_str(), r.maker.as_str()), ("ABCE", "Synthetic", "nobody"));
+        // (colour 1 of its palette, 0x001F: red at its fullest)
+        assert!(r.icon.unwrap().chunks(4).all(|p| p == [255, 0, 0, 255]));
+
+        // a header alone is still one (its banner lies past the end); a byte less is none, nor is another checksum
+        assert_eq!(at(&good[..0x200]).unwrap().code, "ABCE");
+        let mut other = good.clone();
+        other[0x15C] ^= 1;
+        for bad in [&good[..0x1FF], &good[..0], &other[..]] {
+            assert_eq!(at(bad).err().unwrap().to_string(), "not a DS cartridge", "{} bytes", bad.len());
+        }
+
+        // the banner is read whole or not at all: the header's own title is left
+        assert!(at(&good[..BANNER + 0x840]).unwrap().icon.is_some());
+        for cut in [BANNER + 0x83F, BANNER + 0x220, BANNER + 1, BANNER] {
+            let r = at(&good[..cut]).unwrap();
+            assert_eq!((r.code.as_str(), r.title.as_str(), r.maker.as_str(), r.icon), ("ABCE", "SYNTH", "", None), "cut at 0x{cut:X}");
+        }
+        let mut far = good.clone();
+        far[0x68..0x6C].fill(0xFF);
+        assert!(at(&far).unwrap().icon.is_none(), "a banner said to be past the end");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+}

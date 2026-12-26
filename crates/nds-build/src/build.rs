@@ -798,6 +798,11 @@ pub fn prune_work(root: &Path, current: &Path, budget: u64) -> Vec<PathBuf> {
     gone
 }
 
+/// The whole of build(), step by step, with a compiler that is a script.
+#[cfg(all(test, unix))]
+#[path = "build_path_tests.rs"]
+mod path_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -367,4 +367,50 @@ mod tests {
         assert_eq!(s[1].data, le(&[0x1111_1111, 0x2222_2222]));
         assert_eq!(rom.segments(Cpu::Arm7).unwrap().len(), 1);
     }
+
+    /// cartridge() with one overlay for the ARM9: its table at 0x4100, the FAT at 0x4140, its file at 0x4180.
+    fn with_overlay() -> Vec<u8> {
+        let mut d = cartridge();
+        d[0x48..0x58].copy_from_slice(&le(&[0x4140, 8, 0x4100, 32]));
+        d[0x34..0x40].copy_from_slice(&le(&[0x0380_0000, 0x0380_0000, 0]));
+        d[0x4100..0x4120].copy_from_slice(&le(&[5, 0x0210_0000, 8, 0, 0, 0, 0, 0]));
+        d[0x4140..0x4148].copy_from_slice(&le(&[0x4180, 0x4188]));
+        d[0x4180..0x4188].copy_from_slice(b"overlay!");
+        d
+    }
+
+    #[test]
+    fn an_overlay_is_read_within_the_file_or_refused() {
+        // the first overlay of the cartridge with these words put in it
+        let with = |words: &[(usize, u32)], cut: usize| {
+            let mut d = with_overlay();
+            words.iter().for_each(|&(at, w)| d[at..at + 4].copy_from_slice(&w.to_le_bytes()));
+            d.truncate(cut);
+            let rom = Rom::new(d)?;
+            rom.overlay(rom.overlays9.first().ok_or(Error("none".into()))?)
+        };
+        let good = Segment { base: 0x0210_0000, data: b"overlay!".to_vec(), overlay: Some(5) };
+        assert_eq!(with(&[], 0x4200).unwrap(), good);
+        // each of these ends at the file's very end, and is whole there
+        assert_eq!(with(&[], 0x4188).unwrap(), good);
+        let why = |words: &[(usize, u32)], cut: usize| with(words, cut).unwrap_err().0;
+        for (what, words) in [
+            ("a table that begins past the end", [(0x50, 0x4201), (0x54, 32)]), ("one that ends a byte past it", [(0x50, 0x41E1), (0x54, 32)]),
+            ("one of 4 GB", [(0x50, 0x4100), (0x54, !31)]), ("one at the end of all", [(0x50, !0), (0x54, !0)]),
+        ] {
+            assert_eq!(why(&words, 0x4200), "the overlays' table lies outside the cartridge", "{what}");
+        }
+        for size in [1, 28, 31, 33, 63] {
+            assert!(why(&[(0x54, size)], 0x4200).ends_with("the cartridge is cut short"), "a table of {size} bytes, not of 32 each");
+        }
+        for (what, words) in [("a FAT past the end", (0x48, 0x4200)), ("one cut in its second word", (0x48, 0x41FC)), ("a file's number past the FAT", (0x4118, !0))] {
+            assert!(why(&[words], 0x4200).ends_with("the cartridge is cut short"), "{what}");
+        }
+        for (what, words, cut) in [
+            ("a file that ends past the end", vec![(0x4144, 0x4201)], 0x4200), ("one that begins there", vec![(0x4140, 0x4201), (0x4144, 0x4202)], 0x4200),
+            ("one that ends before it begins", vec![(0x4144, 0x417F)], 0x4200), ("the cartridge cut in it", vec![], 0x4187),
+        ] {
+            assert_eq!(why(&words, cut), "an overlay's file lies outside the cartridge", "{what}");
+        }
+    }
 }

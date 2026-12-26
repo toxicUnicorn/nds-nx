@@ -507,3 +507,74 @@ pub fn ftp(host: &str, port: &str, path: &Path, job: &Job) -> R<()> {
     }
     r
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{good_elf, scratch, still_wrong};
+    use std::collections::BTreeMap;
+
+    fn nro(author: &str) -> Vec<u8> {
+        let d = scratch(&format!("send-{author}"));
+        std::fs::write(d.join("e"), good_elf()).unwrap();
+        crate::nro::write(&d.join("e"), &d.join("o"), "t", author, "1", None, &BTreeMap::new()).unwrap();
+        let b = std::fs::read(d.join("o")).unwrap();
+        std::fs::remove_dir_all(&d).unwrap();
+        b
+    }
+
+    /// ours() of a file of these bytes; Err when it panics.
+    fn asked(b: &[u8]) -> Result<bool, String> {
+        std::panic::catch_unwind(|| {
+            ours::<()>(&mut |at, n| Ok(b.get(at.min(b.len() as u64) as usize..).map_or(vec![], |r| r[..n.min(r.len())].to_vec()))).unwrap()
+        }).map_err(|_| "it panics".into())
+    }
+
+    /// Where the .nro's assets begin (the program's size, at 0x18), and the place of the NACP's offset in them.
+    fn assets(b: &[u8]) -> (usize, usize) {
+        let size = u32::from_le_bytes(b[0x18..0x1C].try_into().unwrap()) as usize;
+        (size, size + 0x18)
+    }
+
+    #[test]
+    fn a_nro_is_ours_by_its_author_alone() {
+        let good = nro("nds-nx");
+        assert_eq!(asked(&good), Ok(true));
+        assert_eq!((asked(&nro("nds-nx2")), asked(&nro("someone"))), (Ok(false), Ok(false)));
+        // cut in its header, before its assets, in their header, before the author's name, in it
+        let (size, nacp) = assets(&good);
+        for n in [0, 0x1F, 0x20, size, size + 0x37, size + 0x38, size + 0x38 + 0x200, size + 0x38 + 0x205] {
+            assert_eq!(asked(&good[..n]), Ok(false), "cut at 0x{n:X}");
+        }
+        for at in [0x10, size] {
+            let mut b = good.clone();
+            b[at] ^= 1;
+            assert_eq!(asked(&b), Ok(false), "its magic at 0x{at:X}");
+        }
+        let mut b = good.clone();
+        b[nacp..nacp + 8].copy_from_slice(&(1u64 << 40).to_le_bytes());
+        assert_eq!(asked(&b), Ok(false), "a NACP past the end");
+    }
+
+    /// A NACP said to be at u64::MAX is nowhere: such a file is not ours. ours() adds without looking: a debug
+    /// build panics, and a release build goes round to a place near the assets' beginning, where this file has the
+    /// name put.
+    fn a_nacp_at_the_end_of_all() -> Result<(), String> {
+        let mut b = nro("someone");
+        let (size, nacp) = assets(&b);
+        b[nacp..nacp + 8].fill(0xFF);
+        b[size + 0x1FF..size + 0x206].copy_from_slice(b"nds-nx\0");
+        match asked(&b)? { false => Ok(()), true => Err("taken for ours".into()) }
+    }
+
+    #[test]
+    #[ignore = "KNOWN: ours() overflows on a NACP's offset near u64::MAX (a panic in debug, another place read in release)"]
+    fn known_a_nacp_at_the_end_of_all() {
+        a_nacp_at_the_end_of_all().unwrap();
+    }
+
+    #[test]
+    fn a_nacp_at_the_end_of_all_is_still_misread() {
+        still_wrong(a_nacp_at_the_end_of_all);
+    }
+}

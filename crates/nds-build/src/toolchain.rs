@@ -431,3 +431,134 @@ pub fn get(dest: &Path, only: Option<&str>, say: &dyn Fn(&str)) -> Result<(), St
     }
     r
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{scratch, tree};
+    use std::io::Write;
+
+    fn quiet() -> Progress<'static> {
+        Progress { total: 3, before: 0, said: -1, say: &|_| {} }
+    }
+
+    #[test]
+    fn a_download_is_taken_by_its_sum() {
+        assert!(curl().arg("--version").stdout(Stdio::null()).status().is_ok_and(|s| s.success()), "curl is needed here, as it is by the program");
+        let d = scratch("fetch");
+        std::fs::write(d.join("abc"), "abc").unwrap();
+        let url = |f: &str| {
+            let p = d.join(f).to_string_lossy().replace('\\', "/");
+            format!("file://{}{p}", if p.starts_with('/') { "" } else { "/" })
+        };
+        // SHA-256 of "abc": FIPS 180-2, appendix B.1
+        let sum = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        let get = |f: &str| fetch(&url(f), &[], &d.join("got"), sum, 3, &mut quiet());
+        get("abc").unwrap();
+        assert_eq!(std::fs::read(d.join("got")).unwrap(), b"abc");
+        for (f, bytes) in [("abd", &b"abd"[..]), ("ab", b"ab"), ("none", b"")] {
+            std::fs::write(d.join(f), bytes).unwrap();
+            assert_eq!(get(f).unwrap_err(), "the download came damaged: try again", "{f}");
+        }
+        assert!(get("not there").unwrap_err().starts_with("file://"), "what curl said, with the address");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A .tar.gz of these files, their names as given (tar's own writer refuses some of them).
+    fn packed(at: &Path, files: &[(&str, &[u8])]) {
+        let mut t = tar::Builder::new(flate2::write::GzEncoder::new(std::fs::File::create(at).unwrap(), flate2::Compression::none()));
+        for (name, data) in files {
+            let mut h = tar::Header::new_ustar();
+            h.as_old_mut().name[..name.len()].copy_from_slice(name.as_bytes());
+            h.set_size(data.len() as u64);
+            h.set_mode(0o644);
+            h.set_entry_type(tar::EntryType::Regular);
+            h.set_cksum();
+            t.append(&h, *data).unwrap();
+        }
+        t.into_inner().unwrap().finish().unwrap().flush().unwrap();
+    }
+
+    /// What `layer` holds written under `to`, each file where inside() puts it.
+    fn unpack(layer: &Path, to: &Path) -> Result<(), String> {
+        each_entry(layer, |name, e| {
+            let p = inside(to, name)?;
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::io::copy(e, &mut std::fs::File::create(p).unwrap()).map(|_| ()).map_err(|e| e.to_string())
+        })
+    }
+
+    #[test]
+    fn a_name_in_an_archive_does_not_leave_its_folder() {
+        let d = scratch("inside");
+        let layer = d.join("layer");
+        packed(&layer, &[("./a/b.txt", b"b"), ("c.txt", b"c")]);
+        unpack(&layer, &d.join("good/base")).unwrap();
+        assert_eq!(tree(&d.join("good")).into_iter().map(|f| f.0).collect::<Vec<_>>(), ["base/", "base/a/", "base/a/b.txt", "base/c.txt"]);
+        let out = d.join("outside.txt").to_string_lossy().to_string();
+        for (k, name) in ["../x", "a/../../x", "/x", &out, "C:/x", "C:x", "a\\x", "..\\x", "a:b"].iter().enumerate() {
+            let top = d.join(format!("bad{k}"));
+            std::fs::create_dir_all(top.join("base")).unwrap();
+            assert_eq!(inside(&top.join("base"), name).unwrap_err(), format!("a strange name in the archive: {name}"));
+            if name.len() < 100 {
+                packed(&layer, &[(name, b"x")]);
+                assert!(unpack(&layer, &top.join("base")).is_err(), "{name}");
+            }
+            assert_eq!(tree(&top).len(), 1, "{name}: nothing made in its folder nor above it");
+        }
+        assert!(!d.join("outside.txt").exists() && !d.join("x").exists());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn an_archive_cut_short_is_an_error() {
+        let d = scratch("cut");
+        let (whole, cut) = (d.join("whole"), d.join("cut"));
+        let big = vec![7u8; 3000];
+        packed(&whole, &[("a.bin", &big), ("b.bin", b"b")]);
+        unpack(&whole, &d.join("good")).unwrap();
+        assert_eq!(std::fs::read(d.join("good/a.bin")).unwrap(), big);
+        let b = std::fs::read(&whole).unwrap();
+        // nothing, in gzip's own header, in a file's, in its bytes, before the next file's header
+        for n in [0, 1, 9, 10, 100, 600, 2000, b.len() / 2, 512 + 3000 + 72] {
+            std::fs::write(&cut, &b[..n]).unwrap();
+            assert!(unpack(&cut, &d.join("bad")).is_err(), "cut at {n} of {}", b.len());
+        }
+        std::fs::write(&cut, vec![0x55; 1000]).unwrap();
+        assert!(unpack(&cut, &d.join("bad")).is_err(), "no gzip");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_run_that_was_stopped_is_cleaned_up_after() {
+        const PID: u32 = 4242;
+        let d = scratch("forget");
+        let put = |f: &str, text: &str| { let p = d.join(f); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(p, text).unwrap(); };
+        let have = |f: &str| d.join(f).exists();
+        // its new gcc never came to its place: the old one is put back; its libs did, whole: the old ones go
+        put("part-4242-0/made-by", RUN_TEXT);
+        put("part-4242-0/old-gcc/bin/g++", "old");
+        put("part-4242-0/old-libs/x", "old");
+        put("libs/nds-nx.txt", "");
+        put("libs/x", "new");
+        // not this run's: no mark, another's mark, another process's (one that begins alike too); and a file by such a name
+        for f in ["part-4242-1/mine.txt", "part-4242-2/made-by", "part-42421-0/made-by", "part-7-0/made-by", "part-4242-file"] {
+            put(f, if f.starts_with("part-4242-2") { "someone else" } else { RUN_TEXT });
+        }
+        let others = |t: Vec<(String, String)>| t.into_iter().filter(|f| f.0.starts_with("part-") && !f.0.starts_with("part-4242-0")).collect::<Vec<_>>();
+        let before = others(tree(&d));
+        forget_run(&d, PID);
+        assert_eq!(std::fs::read_to_string(d.join("gcc/bin/g++")).unwrap(), "old");
+        assert_eq!(std::fs::read_to_string(d.join("libs/x")).unwrap(), "new");
+        assert!(!have("part-4242-0"));
+        assert_eq!((others(tree(&d)), before.len()), (before, 9), "what is not its own stays");
+        // the only copy of something is kept: said so by the run, or a gcc in the way that is not known to be the new one
+        put("part-4242-0/made-by", RUN_TEXT);
+        put("part-4242-0/keep", "");
+        put("part-4242-3/made-by", RUN_TEXT);
+        put("part-4242-3/old-gcc/x", "older");
+        forget_run(&d, PID);
+        assert!(have("part-4242-0/keep") && have("part-4242-3/old-gcc/x") && have("gcc/bin/g++"));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+}

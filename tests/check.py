@@ -20,7 +20,8 @@ Each check says how many cases it ran ("cases: 23 run, 0 failed"; cargo's own co
 that ran none is EMPTY: not a failure where nothing has to be there (the kept cases of the fuzzing), and not a pass.
 Needs what the checks need (Linux or WSL: g++, CMake, Ninja, core/bin/nds-core, cargo for the Rust part; a check
 whose tool is missing fails, it is not left out). Whole games are checked elsewhere (tools/validate.py, with the
-cartridges, which are not in the repository). Each check's last lines are shown when it fails; exit 1 if any did."""
+cartridges, which are not in the repository), and the Windows installer on a machine to throw away
+(tests/installer.py, in GitHub's release check). Each check's last lines are shown when it fails; exit 1 if any did."""
 import argparse
 import concurrent.futures
 import json
@@ -65,6 +66,7 @@ def checks(full, out=None, seeds=None):
         ("display", "the Switch's renderer, without a GPU", [PY, "tests/display.py"]),
         ("scenes", "2D colours, 3D jobs and their pace", [PY, "tests/scenes.py", *to("scenes", "--out")]),
         ("harness", "the checks themselves", [PY, "tests/harness.py"]),
+        ("installer", "the package, and the installer's check itself", [PY, "tests/installer.py", "--self"]),
         ("compat", "compatibility list", [PY, "tools/compat.py", "--check"]),
     ]
     cargo = shutil.which("cargo") or os.path.expanduser("~/.cargo/bin/cargo")

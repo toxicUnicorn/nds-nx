@@ -7,3 +7,5 @@ pub mod report;
 pub mod rominfo;
 pub mod send;
 pub mod toolchain;
+#[cfg(test)]
+mod testing;
