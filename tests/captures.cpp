@@ -8,7 +8,7 @@
 //
 // NDS_KEEP=N (tests/keeps.py): a host that shows the 3D at N times the DS's size and keeps the captured pictures so
 // (gpu2d_keep). After each frame: "nx FRAME UPPER LOWER OF-IT-KEPT-UPPER KEPT-LOWER 1X VRAM", the first two checksums of the
-// screens as shown at that scale (5 bits a colour, all a capture has), then how many DS pixels came from a kept picture, then
+// screens as shown at that scale (6 bits a colour: a kept picture has them all, a capture 5), then how many DS pixels came from a kept picture, then
 // checksums of the screens at the DS's size and of VRAM. NDS_KEEP_OFF=1: at that scale too, but nothing kept. NDS_KEEP_SKIP=1:
 // the frames that were captured are not drawn, and nothing asked for them.
 #include "display.h"
@@ -109,14 +109,14 @@ void host3d_frame(int n) {
                     if (f >> 17 & 1) { if (p >> 18) own[0] = p & 0x3FFFF; }
                     else { own[0] = K.words[(size_t)(sy * 256 + sx) * 2]; own[1] = K.words[(size_t)(sy * 256 + sx) * 2 + 1] & 0xFFFFFF; }
                     const uint32_t rgb = gpu2d_compose(own, p);
-                    // (the capture's 5 bits a colour, then this screen's own brightness)
-                    const uint32_t cut[2] = {(rgb >> 19 & 31) << 1 | (rgb >> 11 & 31) << 7 | (rgb >> 3 & 31) << 13, w[1] & 0x7F000000};
-                    c = gpu2d_compose(cut, 0);
+                    // (then this screen's own brightness)
+                    const uint32_t all[2] = {(rgb >> 18 & 63) | (rgb >> 10 & 63) << 6 | (rgb >> 2 & 63) << 12, w[1] & 0x7F000000};
+                    c = gpu2d_compose(all, 0);
                     if (x % k == 0 && y % k == 0) ++from[s];
                 } else {
                     c = gpu2d_compose(w, live[(size_t)y * 256 * k + x]);
                 }
-                screen[s][(size_t)y * 256 * k + x] = c & 0xF8F8F8;
+                screen[s][(size_t)y * 256 * k + x] = c;
             }
         for (int y = 0; y < 192; ++y)
             for (int x = 0; x < 256; ++x) { const uint32_t c = gpu2d_compose(g_2d.px[e][y][x], 0); one = nds_crc32((const uint8_t*)&c, 4, one); }

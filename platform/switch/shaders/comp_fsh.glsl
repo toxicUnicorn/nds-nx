@@ -69,7 +69,8 @@ vec3 screen(int scr, vec2 ds) {
     uint c = w.x & 0x3FFFFu, mode = w.x >> 24 & 3u;
     uint c3 = 0u, a3 = 0u;
     if (mode == 3u) {
-        // a captured pixel: the same place in the picture it was captured from, and 5 bits a colour, all a capture has
+        // a captured pixel: the same place in the picture it was captured from, with all its 6 bits a colour. (A capture has
+        // 5: a screen shown live and captured in turn would be a step lighter and darker, 30 times a second)
         uint slot = w.y >> 16 & 1u;
         if ((u_kept >> slot & 1) != 0) {
             ivec2 at = ivec2(w.y & 255u, w.y >> 8 & 255u);
@@ -78,7 +79,6 @@ vec3 screen(int scr, vec2 ds) {
             c3 = sampled(slot == 0u ? texture(u_kept0, uv) : texture(u_kept1, uv), a3);
             if ((w.y & 0x20000u) != 0u) { if (a3 != 0u) c = c3; }      // the 3D alone was captured
             else c = composed(texelFetch(u_kept_words, at + ivec2(0, int(slot) * 192), 0).rg, c3, a3);
-            c &= 0x3EFBEu;
         }
     } else if (isA && mode != 0u) {
         c3 = sampled(texture(u_3d, vec2(ds.x / 256.0, 1.0 - ds.y / 192.0)), a3);

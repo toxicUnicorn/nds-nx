@@ -4,14 +4,15 @@
 
 A DS that draws 3D on both screens draws them in turn, and shows each the other frame as it was captured: at the DS's
 size. A host that draws the 3D larger showed the screen large and small in turn, and moved, for a corner lies on a whole
-pixel at the DS's size and between two at a larger one (KAN-433). Here a cartridge of tests/scenes.py's kind, no game's,
+pixel at the DS's size and between two at a larger one (KAN-433); and a step darker in turn, for a capture has 5 bits a
+colour where the 3D has 6 (KAN-488). Here a cartridge of tests/scenes.py's kind, no game's,
 captures and shows captures in the ways the DS has. tests/captures.cpp puts the screens together at 1, 2, 3, 5 and 6 times
 the size, as comp_fsh.glsl does.
 
 Held to: a screen does not change while what is on it does not, at any scale; VRAM and the screens at the DS's size are, bit
 for bit, as with nothing kept; a kept picture is shown where VRAM still has it, wherever it is mapped, and nowhere else: not
 where it was written over (the same value too), captured over, blended, turned or stretched. That the first would be seen:
-with nothing kept it fails, at each scale but 1.
+with nothing kept it fails, at each scale (at 1 by the colours' last bit alone, which the DS has so too).
 
 Not checked here: the shader itself, nor the GPU's time."""
 import argparse
@@ -239,7 +240,7 @@ def main():
                     same = [len({f[i] for f in x[j::2]}) == 1 for i in (0, 1) for j in (0, 1)]
                     n.check("%s, %dx, %s: a picture in two the same" % (s.name, k, "nothing kept" if off else "kept"), same, [True] * 4)
                     continue
-                n.check("%s, %dx, %s: the screens stay as they are" % (s.name, k, "nothing kept" if off else "kept"), same, [not off or k == 1] * 2)
+                n.check("%s, %dx, %s: the screens stay as they are" % (s.name, k, "nothing kept" if off else "kept"), same, [not off] * 2)
             shown = [tuple(map(int, f[2:4])) for f in got[s.name, k, False, "recompiled", 0][16:26]]
             n.check("%s, %dx: one screen of the two from what is kept" % (s.name, k), sorted(set(shown)), [(0, ALL), (ALL, 0)])
     for s, upper, lower in still:
