@@ -44,9 +44,11 @@ HOME = os.path.join(os.environ.get("LOCALAPPDATA", ""), "nds-nx") if WINDOWS els
 TOOLS = os.path.join(HOME, "toolchain")               # Arm's GCC in gcc/, devkitPro's libraries in libs/
 EXE = ".exe" if WINDOWS else ""
 VERSION = "1.0.4"
-SHADERS = {"full_vsh": "vert", "render_vsh": "vert", "render_fsh": "frag", "render_w_fsh": "frag", "render_s_fsh": "frag", "fog_fsh": "frag",
-           "comp_fsh": "frag", "ovl_fsh": "frag"}
-RENDER = {"render_w_fsh": "WBUFFER", "render_s_fsh": "SOLID"}      # render_fsh.glsl built again, with this defined
+SHADERS = {"full_vsh": "vert", "render_vsh": "vert", "render_fsh": "frag", "render_w_fsh": "frag", "render_s_fsh": "frag",
+           "clear_fsh": "frag", "fog_only_fsh": "frag", "edge_fsh": "frag", "edge_fog_fsh": "frag", "comp_fsh": "frag", "ovl_fsh": "frag"}
+# a source built with these defined
+MADE = {"render_w_fsh": ("render_fsh", "WBUFFER"), "render_s_fsh": ("render_fsh", "SOLID"), "clear_fsh": ("fog_fsh", "CLEAR"),
+        "fog_only_fsh": ("fog_fsh", "FOG"), "edge_fsh": ("fog_fsh", "EDGES"), "edge_fog_fsh": ("fog_fsh", "EDGES FOG")}
 RUNTIME = "core interp machine bios mmio system video gpu2d gx png cart spi sound input".split()
 PLATFORM = "main_switch display_dk menu audio_switch coro_a64".split()
 
@@ -186,10 +188,9 @@ def shaders(cc, work):
     """{romfs path: file}. Built already in shaders/dksh; whoever changes a shader has uam (devkitPro's)."""
     src, made = os.path.join(ROOT, "platform", "switch", "shaders"), {}
     h = hashlib.sha256()
-    for s in sorted(SHADERS):
-        if s not in RENDER:
-            with open(os.path.join(src, s + ".glsl"), encoding="utf-8") as f:
-                h.update(f.read().encode())
+    for s in sorted({MADE[s][0] if s in MADE else s for s in SHADERS}):
+        with open(os.path.join(src, s + ".glsl"), encoding="utf-8") as f:
+            h.update(f.read().encode())
     mark = os.path.join(src, "dksh", "sources.sha256")
     try:
         with open(mark) as f:
@@ -202,9 +203,9 @@ def shaders(cc, work):
             sys.exit("the shaders changed (or one is missing), and only devkitPro's uam can build them")
         for s, stage in SHADERS.items():
             f = os.path.join(src, s + ".glsl")
-            if s in RENDER:
-                with open(os.path.join(src, "render_fsh.glsl"), encoding="utf-8") as g:
-                    w = g.read().replace("#version 460", "#version 460\n#define %s 1" % RENDER[s])
+            if s in MADE:
+                with open(os.path.join(src, MADE[s][0] + ".glsl"), encoding="utf-8") as g:
+                    w = g.read().replace("#version 460", "#version 460" + "".join("\n#define %s 1" % x for x in MADE[s][1].split()))
                 f = os.path.join(work, s + ".glsl")
                 with open(f, "w", encoding="utf-8", newline="\n") as g:
                     g.write(w)

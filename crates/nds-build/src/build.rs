@@ -14,10 +14,11 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-const SHADERS: [(&str, &str); 8] = [("full_vsh", "vert"), ("render_vsh", "vert"), ("render_fsh", "frag"), ("render_w_fsh", "frag"), ("render_s_fsh", "frag"),
-                                    ("fog_fsh", "frag"), ("comp_fsh", "frag"), ("ovl_fsh", "frag")];
-/// render_fsh.glsl built again, with this defined.
-const RENDER: [(&str, &str); 2] = [("render_w_fsh", "WBUFFER"), ("render_s_fsh", "SOLID")];
+const SHADERS: [(&str, &str); 11] = [("full_vsh", "vert"), ("render_vsh", "vert"), ("render_fsh", "frag"), ("render_w_fsh", "frag"), ("render_s_fsh", "frag"),
+                                    ("clear_fsh", "frag"), ("fog_only_fsh", "frag"), ("edge_fsh", "frag"), ("edge_fog_fsh", "frag"), ("comp_fsh", "frag"), ("ovl_fsh", "frag")];
+/// A shader made of another's source with these defined.
+const MADE: [(&str, &str, &str); 6] = [("render_w_fsh", "render_fsh", "WBUFFER"), ("render_s_fsh", "render_fsh", "SOLID"), ("clear_fsh", "fog_fsh", "CLEAR"),
+                                       ("fog_only_fsh", "fog_fsh", "FOG"), ("edge_fsh", "fog_fsh", "EDGES"), ("edge_fog_fsh", "fog_fsh", "EDGES FOG")];
 const RUNTIME: &str = "core interp machine bios mmio system video gpu2d gx png cart spi sound input";
 const PLATFORM: &str = "main_switch display_dk menu audio_switch coro_a64";
 const EXE: &str = if cfg!(windows) { ".exe" } else { "" };
@@ -284,8 +285,9 @@ fn shaders(cc: &Compiler, root: &Path, work: &Path) -> Result<BTreeMap<String, n
     let src = root.join("platform").join("switch").join("shaders");
     let e = |x: std::io::Error| format!("the shaders: {x}");
     let mut h = Sha256::new();
-    let mut names: Vec<&str> = SHADERS.iter().map(|x| x.0).filter(|x| RENDER.iter().all(|r| r.0 != *x)).collect();
+    let mut names: Vec<&str> = SHADERS.iter().map(|x| MADE.iter().find(|m| m.0 == x.0).map_or(x.0, |m| m.1)).collect();
     names.sort();
+    names.dedup();
     for n in names {
         // (its lines' ends as Python's text mode reads them: a checkout with CRLF is the same shader)
         h.update(std::fs::read_to_string(src.join(format!("{n}.glsl"))).map_err(e)?.replace("\r\n", "\n").as_bytes());
@@ -299,12 +301,13 @@ fn shaders(cc: &Compiler, root: &Path, work: &Path) -> Result<BTreeMap<String, n
         if !uam.exists() {
             return Err("the shaders changed (or one is missing), and only devkitPro's uam can build them".into());
         }
-        let render = std::fs::read_to_string(src.join("render_fsh.glsl")).map_err(e)?;
         for (n, stage) in SHADERS {
             let mut f = src.join(format!("{n}.glsl"));
-            if let Some((_, with)) = RENDER.iter().find(|r| r.0 == n) {
+            if let Some((_, of, with)) = MADE.iter().find(|m| m.0 == n) {
+                let defines: String = with.split(' ').map(|x| format!("\n#define {x} 1")).collect();
+                let text = std::fs::read_to_string(src.join(format!("{of}.glsl"))).map_err(e)?;
                 f = work.join(format!("{n}.glsl"));
-                std::fs::write(&f, render.replace("#version 460", &format!("#version 460\n#define {with} 1"))).map_err(e)?;
+                std::fs::write(&f, text.replace("#version 460", &format!("#version 460{defines}"))).map_err(e)?;
             }
             let ok = Command::new(&uam).args(["-s", stage, "-o"]).arg(src.join("dksh").join(format!("{n}.dksh"))).arg(&f)
                 .status().map_err(e)?.success();
@@ -820,7 +823,8 @@ fn only_work(p: &Path) -> bool {
     let Ok(l) = std::fs::read_dir(p) else { return false };
     l.into_iter().all(|e| e.is_ok_and(|e| match e.file_name().to_str() {
         Some("recomp" | "build") => no_game(&e.path()),
-        Some(".lock" | ".built" | "icon.jpg" | "render_w_fsh.glsl" | "render_s_fsh.glsl") => e.file_type().is_ok_and(|t| t.is_file()),
+        Some(".lock" | ".built" | "icon.jpg") => e.file_type().is_ok_and(|t| t.is_file()),
+        Some(n) if MADE.iter().any(|m| n == format!("{}.glsl", m.0)) => e.file_type().is_ok_and(|t| t.is_file()),
         _ => false,
     }))
 }
@@ -943,7 +947,7 @@ mod tests {
             let d = root.join(n);
             std::fs::create_dir_all(d.join("recomp")).unwrap();
             std::fs::create_dir_all(d.join("build").join("game")).unwrap();
-            for f in [".lock", ".built", "icon.jpg", "render_w_fsh.glsl", "render_s_fsh.glsl", "build/game/a.o", "build/game.elf"] {
+            for f in [".lock", ".built", "icon.jpg", "render_w_fsh.glsl", "edge_fog_fsh.glsl", "build/game/a.o", "build/game.elf"] {
                 std::fs::write(d.join(f), [0u8; 10]).unwrap();
             }
             d

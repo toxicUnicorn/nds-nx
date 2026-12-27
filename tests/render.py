@@ -23,13 +23,15 @@ no window (Mesa's llvmpipe); without them it is "incomplete". No game is needed.
   stopped  the console stops the GPU (a page fault, say): told with the list that was not done, the display closed and its
            memory given back, with no call to deko3d that would end the program first
   measured "Measure the GPU": off, the GPU is given not one command for it; on, the same lists in the same order
+  compiled what uam made of the shaders: no jump by the GPU's stack, no table read as uam reads it wrong
   faults   a shader or a depth put wrong must be seen, and each block not given back
 
-Not checked: what uam makes of the shaders, the GPU's own rounding, its time (tests/gpu_loads.py, on the console)."""
+Not checked: what else uam makes of the shaders, the GPU's own rounding, its time (tests/gpu_loads.py, on the console)."""
 import argparse
 import concurrent.futures
 import os
 import random
+import re
 import shutil
 import struct
 import subprocess
@@ -548,6 +550,25 @@ def measured(n, exe):
         n.check("the GPU's time, %s: put off again, as it was before" % name, put_off, again)
 
 
+def compiled(n):
+    """What uam made for the Switch, which nothing here can run: no jump by the stack that a return from the middle of main()
+    becomes (PRET, RET), and no source that picks a vector's component by an index, which uam takes for its x."""
+    d = os.path.join(SHADERS, "dksh")
+    names = sorted(x for x in os.listdir(d) if x.endswith(".dksh"))
+    n.check("the Switch's shaders: each that the builder lists, no other", names, sorted(s + ".dksh" for s in build.SHADERS))
+    for name in names:
+        with open(os.path.join(d, name), "rb") as f:
+            b = f.read()
+        _, _, at, size, programs, _ = struct.unpack_from("<6I", b)
+        entry = struct.unpack_from("<2I", b, programs)[1]
+        words = [struct.unpack_from("<Q", b, at + k)[0] >> 52 for k in range(entry + 0x50 & ~7, size, 8) if (k - 0x80) % 32]
+        n.check("%s: it ends (EXIT is there), and has no PRET, no RET" % name, (0xE30 in words, 0xE27 in words, 0xE32 in words), (True, False, False))
+    for name in sorted(x for x in os.listdir(SHADERS) if x.endswith(".glsl")):
+        with open(os.path.join(SHADERS, name), encoding="utf-8") as f:
+            text = re.sub(r"//.*", "", f.read())
+        n.check("%s: no component of a vector by an index that is not a number" % name, re.findall(r"\]\s*\[[^\]]*[A-Za-z][^\]]*\]", text), [])
+
+
 def picture(n):
     return "the picture of VBlank %d at 2x" % n
 
@@ -595,6 +616,7 @@ def main():
         print(exe or why)
         return not exe
     n = scenes.Count()
+    compiled(n)
     with tempfile.TemporaryDirectory(prefix="nds-nx-render-") as out:
         exe, why = made(out)
         depths = depth_jobs(out) if exe else []

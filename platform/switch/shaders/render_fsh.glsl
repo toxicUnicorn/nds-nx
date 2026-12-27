@@ -22,7 +22,7 @@ layout(std140, binding = 0) uniform Params {
     uint u_alpharef;
     uint u_wbuf;
     uint u_pad;
-    uvec4 u_toon[8];                                // 32 entries, 4 per vector
+    uvec4 u_toon[32];                               // an entry in each vector's x (fog_fsh.glsl says why)
 };
 #ifdef SOLID
 layout(early_fragment_tests) in;
@@ -35,7 +35,7 @@ layout(location = 1) out vec4 o_attr;               // r: the fog flag
 // (a palette's place is under C000h and what is added under C000h too: taken off once is as good as the remainder)
 uint pal_word(uint i) { return pal_w[min(i, i - 0xC000u) >> 1]; }
 uint pal(uint i) { return pal_word(i) >> ((i & 1u) << 4); }          // (bits 0-14 are looked at)
-uint toon(uint i) { return u_toon[i >> 2][i & 3u]; }
+uint toon(uint i) { return u_toon[i].x; }
 // a 15-bit colour, 6 bits each: 0 is 0, c is 2 c + 1
 vec3 rgb6(uint c) {
     vec3 f = vec3(uvec3(c, c >> 5, c >> 10) & 31u);

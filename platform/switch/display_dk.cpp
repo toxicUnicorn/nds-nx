@@ -53,7 +53,7 @@ uint32_t out_w = kW, out_h = kH;                     // the picture's: 1920x1080
 const int kSlots = 2;
 const uint32_t kVtxBytes = 4u << 20, kTexBytes = 0x80000, kPalBytes = 0x18000, kWordBytes = 256 * 384 * 8, kKeepBytes = kWordBytes / 2;
 // (the command memory: a scene's runs of alternating polygon IDs and shadows cost a few draws each; see kMaxRuns)
-const uint32_t kUboBytes = 0x1000, kCmdBytes = 0x100000;
+const uint32_t kUboBytes = 0x2000, kCmdBytes = 0x100000;
 const size_t kMaxRuns = 3000;                        // past it, runs no longer split by polygon ID (~300 bytes a run)
 
 struct Vtx {
@@ -104,7 +104,7 @@ Block b_data, b_img, b_code, b_read, b_time;
 GpuFault gpu_fault;                                  // what the console said of it (gpu_fault.h), written by the two below
 
 struct Shader { DkShader sh; };
-Shader s_full, s_render_v, s_render_f, s_render_w, s_render_s, s_fog, s_comp, s_ovl;
+Shader s_full, s_render_v, s_render_f, s_render_w, s_render_s, s_clear, s_fog, s_edge, s_edge_fog, s_comp, s_ovl;
 
 // the descriptors: images and samplers
 enum { IMG_WORDS, IMG_WIN_COL, IMG_WIN_ATTR, IMG_WIN_DEPTH, IMG_WIN_OUT,
@@ -265,6 +265,8 @@ void make_target(Target& t, int scale, int first_id) {
 }
 
 DkResHandle tex(int id, uint32_t sampler = 0) { return dkMakeTextureHandle((uint32_t)id, sampler); }   // 0 nearest, 1 linear
+
+struct Entry { uint32_t x, pad[3]; };              // of a table in a uniform block (shaders/fog_fsh.glsl)
 
 void ubo(DkCmdBuf cmd, Slot& S, uint32_t at, const void* data, uint32_t size, DkStage stage) {
     uint32_t off = S.ubo + at;
@@ -480,10 +482,10 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     if (marks_edges) dkCmdBufBindVtxBuffer(cmd, 1, b_data.gpu(S.vtx) + bytes, (uint32_t)(held * sizeof(Side)));
     dkCmdBufBindStorageBuffer(cmd, DkStage_Fragment, 0, b_data.gpu(S.tex), kTexBytes);
     dkCmdBufBindStorageBuffer(cmd, DkStage_Fragment, 1, b_data.gpu(S.pal), kPalBytes);
-    struct { uint32_t disp, alpharef, wbuf, pad; uint32_t toon[32]; } u{};
+    struct { uint32_t disp, alpharef, wbuf, pad; Entry toon[32]; } u{};
     u.disp = disp; u.alpharef = J.alpha_ref; u.wbuf = J.wbuffer ? 1 : 0;
-    for (int i = 0; i < 32; ++i) u.toon[i] = J.toon[i];
-    ubo(cmd, S, &T == &t_one ? 0x200 : 0, &u, sizeof u, DkStage_Fragment);
+    for (int i = 0; i < 32; ++i) u.toon[i].x = J.toon[i];
+    ubo(cmd, S, &T == &t_one ? 0x400 : 0, &u, sizeof u, DkStage_Fragment);
 
     DkRasterizerState rs;
     dkRasterizerStateDefaults(&rs);
@@ -659,11 +661,11 @@ int render_draw(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     dkCmdBufClearColorFloat(cmd, 1, DkColorMask_RGBA, (cc & 0x8000) ? 1.0f : 0.0f, (float)(cc >> 24 & 63) / 63.0f, 0, 1);
     dkCmdBufClearDepthStencil(cmd, true, depth, 0xFF, 0);
     // the fog_fsh pass's uniforms; the clear image's offsets ride in fogoff's top half
-    struct { uint32_t disp, wbuf, fogcol, fogoff; uint32_t table[32]; uint32_t edge[8]; uint32_t clear_id; float clear_depth; int32_t scale; uint32_t mode; } u{};
+    struct { uint32_t disp, wbuf, fogcol, fogoff; Entry table[32]; Entry edge[8]; uint32_t clear_id; float clear_depth; int32_t scale; uint32_t pad; } u{};
     u.disp = J.disp3dcnt; u.wbuf = J.wbuffer ? 1 : 0; u.fogcol = J.fog_color;
     u.fogoff = (J.fog_offset & 0x7FFFu) | (uint32_t)J.clrimage_offset << 16;
-    for (int i = 0; i < 32; ++i) u.table[i] = J.fog_table[i] & 0x7F;
-    for (int i = 0; i < 8; ++i) u.edge[i] = J.edge[i];
+    for (int i = 0; i < 32; ++i) u.table[i].x = J.fog_table[i] & 0x7F;
+    for (int i = 0; i < 8; ++i) u.edge[i].x = J.edge[i];
     u.clear_id = cc >> 24 & 63;
     u.clear_depth = depth;
     u.scale = (int32_t)T.scale;
@@ -674,11 +676,9 @@ int render_draw(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
             std::memcpy(b_data.cpu(S.pal), J.texpal.data(), std::min<size_t>(J.texpal.size(), kPalBytes));
             S.tex_serial = J.tex_serial;
         }
-        const DkShader* shc[] = {&s_full.sh, &s_fog.sh};
+        const DkShader* shc[] = {&s_full.sh, &s_clear.sh};
         dkCmdBufBindShaders(cmd, DkStageFlag_GraphicsMask, shc, 2);
-        u.mode = 1;
-        ubo(cmd, S, &T == &t_one ? 0xE00 : 0xC00, &u, sizeof u, DkStage_Fragment);
-        u.mode = 0;
+        ubo(cmd, S, &T == &t_one ? 0x1C00 : 0x1800, &u, sizeof u, DkStage_Fragment);
         dkCmdBufBindStorageBuffer(cmd, DkStage_Fragment, 0, b_data.gpu(S.tex), kTexBytes);
         DkDepthStencilState ds;
         dkDepthStencilStateDefaults(&ds);
@@ -713,9 +713,10 @@ int render_draw(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     DkImageView vo = view(T.out);
     const DkImageView* ot[] = {&vo};
     dkCmdBufBindRenderTargets(cmd, ot, 1, nullptr);
-    const DkShader* sh[] = {&s_full.sh, &s_fog.sh};
+    const Shader& over = !(J.disp3dcnt & 0x20) ? s_fog : J.disp3dcnt & 0x80 ? s_edge_fog : s_edge;
+    const DkShader* sh[] = {&s_full.sh, &over.sh};
     dkCmdBufBindShaders(cmd, DkStageFlag_GraphicsMask, sh, 2);
-    ubo(cmd, S, &T == &t_one ? 0x600 : 0x400, &u, sizeof u, DkStage_Fragment);
+    ubo(cmd, S, &T == &t_one ? 0xC00 : 0x800, &u, sizeof u, DkStage_Fragment);
     DkResHandle hs[] = {tex(T.id_col), tex(T.id_attr), tex(T.id_depth)};
     dkCmdBufBindTextures(cmd, DkStage_Fragment, 0, hs, 3);
     dkCmdBufBindVtxAttribState(cmd, nullptr, 0);
@@ -1266,7 +1267,7 @@ void draw_frame() {
     u.kept = kept3d.have;
     bool show_cursor = !menu_on && g_set.stick_pointer && cursor_seen && armTicksToNs(armGetSystemTick() - cursor_seen) < 2000000000ull;
     u.cursor[0] = cursor_x + 0.5f; u.cursor[1] = cursor_y + 0.5f; u.cursor[2] = show_cursor ? 1.0f : 0.0f;
-    ubo(S.cmd, S, 0x800, &u, sizeof u, DkStage_Fragment);
+    ubo(S.cmd, S, 0x1000, &u, sizeof u, DkStage_Fragment);
     // (a slot with nothing in it is not read: any image stands there)
     auto kept = [&](int i) { return tex(kept3d.have >> i & 1 ? IMG_KEPT + i : pic); };
     DkResHandle hs[] = {tex(IMG_WORDS), tex(pic), tex(kept3d.have ? IMG_KEPT_WORDS : IMG_WORDS), kept(0), kept(1)};
@@ -1281,7 +1282,7 @@ void draw_frame() {
         const DkShader* so[] = {&s_full.sh, &s_ovl.sh};
         dkCmdBufBindShaders(S.cmd, DkStageFlag_GraphicsMask, so, 2);
         float oh[4] = {(float)out_w, (float)out_h, 0, 0};
-        ubo(S.cmd, S, 0xA00, oh, sizeof oh, DkStage_Fragment);
+        ubo(S.cmd, S, 0x1400, oh, sizeof oh, DkStage_Fragment);
         DkResHandle ho[] = {tex(IMG_OVL, 1)};
         dkCmdBufBindTextures(S.cmd, DkStage_Fragment, 0, ho, 1);
         DkBlendState bs;
@@ -1410,7 +1411,8 @@ bool display_open(bool vis) {
     if (!load_shader(s_full, "romfs:/shaders/full_vsh.dksh") || !load_shader(s_render_v, "romfs:/shaders/render_vsh.dksh") ||
         !load_shader(s_render_f, "romfs:/shaders/render_fsh.dksh") || !load_shader(s_render_w, "romfs:/shaders/render_w_fsh.dksh") ||
         !load_shader(s_render_s, "romfs:/shaders/render_s_fsh.dksh") ||
-        !load_shader(s_fog, "romfs:/shaders/fog_fsh.dksh") ||
+        !load_shader(s_clear, "romfs:/shaders/clear_fsh.dksh") || !load_shader(s_fog, "romfs:/shaders/fog_only_fsh.dksh") ||
+        !load_shader(s_edge, "romfs:/shaders/edge_fsh.dksh") || !load_shader(s_edge_fog, "romfs:/shaders/edge_fog_fsh.dksh") ||
         !load_shader(s_comp, "romfs:/shaders/comp_fsh.dksh") || !load_shader(s_ovl, "romfs:/shaders/ovl_fsh.dksh")) {
         nds_note("display: the shaders do not load");
         return false;

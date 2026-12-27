@@ -60,16 +60,8 @@ uint composed(uvec2 w, uint c3, uint a3) {
     return c;
 }
 
-void main() {
-    vec2 px = vec2(gl_FragCoord.x, u_height - gl_FragCoord.y);
-    int scr = -1;
-    vec2 ds;
-    for (int i = 0; i < 2; ++i) {
-        vec4 r = u_rect[i];
-        vec2 q = (px - r.xy) / r.zw;
-        if (q.x >= 0.0 && q.y >= 0.0 && q.x < 1.0 && q.y < 1.0) { scr = i; ds = q * vec2(256.0, 192.0); }
-    }
-    if (scr < 0) { o_col = vec4(0.0, 0.0, 0.0, 1.0); return; }
+// the pixel at `ds` of the upper (0) or the lower screen
+vec3 screen(int scr, vec2 ds) {
     bool upper = scr == 0;
     ivec2 p = ivec2(ds) + ivec2(0, upper ? 0 : 192);
     uvec2 w = texelFetch(u_words, p, 0).rg;
@@ -97,10 +89,26 @@ void main() {
     else if (mm == 2u) c = darker(c, mf);
     uvec3 rgb = uvec3(c & 63u, c >> 6 & 63u, c >> 12 & 63u);
     rgb = rgb << 2 | rgb >> 4;
-    o_col = vec4(vec3(rgb) / 255.0, 1.0);
+    vec3 seen = vec3(rgb) / 255.0;
     if (!upper && u_cursor.z > 0.0) {             // the pointer: a white ring with a dark edge
         float d = length(ds - u_cursor.xy);
-        if (d >= 2.5 && d < 4.5) o_col = vec4(1.0);
-        else if (d >= 4.5 && d < 5.5) o_col = vec4(0.0, 0.0, 0.0, 1.0);
+        if (d >= 2.5 && d < 4.5) seen = vec3(1.0);
+        else if (d >= 4.5 && d < 5.5) seen = vec3(0.0);
     }
+    return seen;
+}
+
+void main() {
+    vec2 px = vec2(gl_FragCoord.x, u_height - gl_FragCoord.y);
+    int scr = -1;
+    vec2 ds = vec2(0.0);
+    for (int i = 0; i < 2; ++i) {
+        vec4 r = u_rect[i];
+        vec2 q = (px - r.xy) / r.zw;
+        if (q.x >= 0.0 && q.y >= 0.0 && q.x < 1.0 && q.y < 1.0) { scr = i; ds = q * vec2(256.0, 192.0); }
+    }
+    // (no return from the middle: fog_fsh.glsl says why)
+    vec3 seen = vec3(0.0);
+    if (scr >= 0) seen = screen(scr, ds);
+    o_col = vec4(seen, 1.0);
 }
