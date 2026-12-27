@@ -555,6 +555,8 @@ static void push(Line& L, const uint32_t* px, uint32_t layer) {
 }
 
 static uint32_t g_cap;                              // DISPCAPCNT as the frame began with it enabled; 0: none
+static bool g_cap_to[192];                          // ... and, line by line, whether its bank was the LCDC's
+static int8_t g_cap_from[192];                      // ... and which bank source B was (-1: one that was not the LCDC's)
 // The capture's source A is engine A's graphics (BGs, OBJs, 3D) whatever its display
 // shows: on a line shown otherwise (VRAM or main memory display), they are composed here.
 static uint32_t g_capline[192][256][2];
@@ -852,6 +854,12 @@ void gpu2d_line(int y) {
         keep_any();
     }
     if (!g_2d_on && !g_cap) return;                 // a capture needs the lines even when nothing is shown
+    if (g_cap) {
+        // (a line that VCOUNT, written, leaves out: as the first one was)
+        const int b = reg32(0x04000000u) >> 18 & 3;
+        std::fill(g_cap_to + y, g_cap_to + (y ? y + 1 : 192), vram_lcdc(g_cap >> 16 & 3));
+        std::fill(g_cap_from + y, g_cap_from + (y ? y + 1 : 192), (int8_t)(vram_lcdc(b) ? b : -1));
+    }
     for (int e = 0; e < 2; ++e) {
         Colours* colours_now = colours(e);          // made here, before any thread looks at them
         uint32_t head = g_head.load(std::memory_order_relaxed);
@@ -881,9 +889,11 @@ void gpu2d_line(int y) {
 
 // ---- display capture --------------------------------------------------------------------------
 // The frame after DISPCAPCNT's enable bit is set (latched at its line 0) is captured at its end
-// into a VRAM bank (A-D, written directly whatever it is mapped to), from source A (engine A's
+// into a VRAM bank (A-D), line by line only where the bank was the LCDC's at that line: given to the ARM7 or to an engine it
+// keeps what it has. (The lines are written here, at the frame's end: a bank given away before it gets none, where the DS
+// would have written those up to then.) From source A (engine A's
 // graphics before the master brightness, whatever its display shows, or the 3D alone), source B (a VRAM bank, the one
-// DISPCNT's display block names, from the read offset) or the two blended by EVA and EVB;
+// DISPCNT's display block names, from the read offset; nothing where it is not the LCDC's) or the two blended by EVA and EVB;
 // 15-bit colour with the alpha bit, lines of the capture's width; then the enable bit clears.
 // The 3D comes from the renderer at the DS's resolution. Source B is VRAM or the main memory
 // display's FIFO (its pixels' bit 15 taken for alpha, as VRAM's).
@@ -911,17 +921,24 @@ void gpu2d_capture() {
     if (evb > 16) evb = 16;
     int src = cnt >> 29 & 3;
     bool only3d = cnt >> 24 & 1, fifo = cnt >> 25 & 1;
+    if (!vram_lcdc(cnt >> 16 & 3)) std::fill(g_cap_to, g_cap_to + 192, false);
+    if (std::none_of(g_cap_to, g_cap_to + h, [](bool to) { return to; })) {
+        io_set16(9, 0x04000066u, io_reg16(9, 0x04000066u) & 0x7FFF);
+        return;
+    }
     uint8_t* dst = vram_bank(cnt >> 16 & 3);
     uint32_t woff = (cnt >> 18 & 3) * 0x8000u;
-    uint8_t* srcb = vram_bank(reg32(0x04000000u) >> 18 & 3);
     uint32_t roff = (cnt >> 26 & 3) * 0x8000u;
     // what a kept picture had there is gone; this one may be kept in a slot this frame's lines do not name
     const uint32_t bank = (uint32_t)(dst - vram_bank(0));
     for (Keep& K : g_keep)
         if (K.live && K.bank == bank)
-            for (int y = 0; y < K.h; ++y) {         // (rows of the two that meet, the bank's end going on at its start)
-                const uint32_t a = (K.at + ((uint32_t)y << (K.shift + 1)) - woff) & 0x1FFFF, n = 2u << K.shift, all = (uint32_t)(w * h * 2);
-                if (a < all || a + n > 0x20000) K.gone[y] = true;
+            for (int y = 0; y < K.h; ++y) {         // (a row met by a line written, the bank's end going on at its start)
+                const uint32_t a = (K.at + ((uint32_t)y << (K.shift + 1)) - woff) & 0x1FFFF, n = 2u << K.shift, one = (uint32_t)w * 2;
+                for (uint32_t l = a / one; l <= (a + n - 1) / one; ++l) {
+                    const uint32_t line = l % (0x20000 / one);
+                    if (line < (uint32_t)h && g_cap_to[line]) K.gone[y] = true;
+                }
             }
     Keep* keep = nullptr;
     g_keep_now = -1;
@@ -948,7 +965,7 @@ void gpu2d_capture() {
                   reg32(0x04000000u), io_reg(9, 0x04000240u), io_reg16(9, 0x04000304u));
     auto t0 = std::chrono::steady_clock::now();
     for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) {
+        for (int x = 0; x < w && g_cap_to[y]; ++x) {
             uint16_t a = 0, b = 0;
             if (src != 1) {
                 uint32_t px = p3[y * 256 + x];
@@ -963,7 +980,8 @@ void gpu2d_capture() {
             }
             if (src != 0 && fifo) {
                 b = g_mmem[y][x];
-            } else if (src != 0) {
+            } else if (src != 0 && g_cap_from[y] >= 0) {
+                const uint8_t* srcb = vram_bank(g_cap_from[y]);
                 uint32_t o = (roff + (uint32_t)(y * 256 + x) * 2) & 0x1FFFF;
                 b = (uint16_t)(srcb[o] | srcb[o + 1] << 8);
             }
@@ -1000,7 +1018,7 @@ void gpu2d_capture() {
             keep->at = woff;
             keep->shift = w == 128 ? 7 : 8;
             keep->h = h;
-            std::fill(keep->gone, keep->gone + 192, false);
+            for (int y = 0; y < 192; ++y) keep->gone[y] = !g_cap_to[y];
             for (int i = 0; i < w * h; ++i) std::memcpy(&keep->px[i], dst + ((woff + (uint32_t)i * 2) & 0x1FFFF), 2);
             if (own)
                 for (int y = 0; y < 192; ++y) std::memcpy(g_keep_words[y], g_cap_own[y] ? g_capline[y] : g_2d.px[0][y], sizeof g_keep_words[y]);

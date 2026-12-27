@@ -4,7 +4,7 @@
 
 Written before anything about their speed is changed (KAN-420), so that a faster way that takes another picture is found. A
 cartridge of tests/scenes.py's kind captures the 3D alone and with the 2D, over a clear plane that lets through, blended with a
-bank, in the four sizes, at an offset, the 3D changed at each VBlank, the same 3D twice, and after a change of scene; its
+bank, in the four sizes, at an offset, into a bank that is not the LCDC's or stops being it for some lines, the 3D changed at each VBlank, the same 3D twice, and after a change of scene; its
 ARM9 reads VRAM back itself. The same cartridge runs in melonDS (tools/mdsrun), where that is built.
 
 The colours wanted are worked out by hand from GBATEK ("DS Video Display Capture"): 15 bits and an alpha bit; blended,
@@ -64,6 +64,9 @@ class Captured(scenes.Scene):
         self.w32(CAP, 1 << 31 | source << 29 | only3d << 24 | size << 20 | offset << 18 | bank << 16 | evb << 8 | eva)
         if wait:
             self.wait(CAP, 1 << 31, 0)
+
+    def line(self, y):
+        self.wait(0x04000004, 0x1FF << 16, y << 16)      # VCOUNT
 
     def at(self, bank, x, y, want, width=256, offset=0):
         """The word at x, y of a picture `width` wide that begins at offset * 32 KiB of a bank."""
@@ -133,6 +136,33 @@ def all_scenes():
     s.show(); s.vblanks(2); s.capture(bank=2)
     s.at(C, *INSIDE, RED | ALPHA)
     s.at(D, *INSIDE, OLD)
+    # A bank that is not the LCDC's is not written: the ARM7's code may lie there
+    s = new("into a bank the ARM7 has")
+    s.show(rect=(0, 0, 256, 192)); s.vblanks(2); s.w16(0x04000242, 0x8280); s.capture(); s.w16(0x04000242, 0x8080)
+    s.reads = 0                                         # (nothing to write: the 3D is not asked for)
+    s.at(D, *INSIDE, OLD)
+    s.at(D, 255, 191, OLD)
+    s = new("into a bank taken away for some lines")
+    s.show(rect=(0, 0, 256, 192)); s.vblanks(2); s.capture(wait=False)
+    s.line(60); s.w16(0x04000242, 0x8480); s.line(120); s.w16(0x04000242, 0x8080); s.wait(CAP, 1 << 31, 0)
+    for y, c in ((0, RED | ALPHA), (58, RED | ALPHA), (62, OLD), (118, OLD), (122, RED | ALPHA), (191, RED | ALPHA)):
+        s.at(D, 128, y, c)
+    s = new("blended with a bank that is not the LCDC's", clear=SOLID)
+    s.fill(0x06800000, (16 << 5 | ALPHA) * 0x10001, 0x8000)
+    s.w16(0x04000240, 0x8081)
+    s.show(rect=(64, 16, 192, 60)); s.vblanks(2); s.capture(source=2, eva=8, evb=8)
+    s.at(D, *INSIDE, mix(31, 8, 0, 8) | ALPHA)
+    s.at(D, *OUTSIDE, mix(8, 8, 0, 8) * 0x421 | ALPHA)
+    # The bank read is the one DISPCNT names at each line: A, then B, the LCDC's or not
+    for name, cnt, later in (("a bank alone, another from line 97 on", 0x8080, BLUE | ALPHA), ("a bank alone, from line 97 on one that is not the LCDC's", 0x8180, 0)):
+        s = new(name)
+        s.fill(0x06800000, (GREEN | ALPHA) * 0x10001, 0x8000)
+        s.fill(0x06820000, (BLUE | ALPHA) * 0x10001, 0x8000)
+        s.w16(0x04000240, cnt)
+        s.show(); s.vblanks(2); s.capture(source=1, eva=0, evb=16, wait=False)
+        s.line(96); s.w32(0x04000000, 0x00050108); s.wait(CAP, 1 << 31, 0)
+        for y, c in ((0, GREEN | ALPHA), (95, GREEN | ALPHA), (98, later), (191, later)):
+            s.at(D, 128, y, c)
     # Another picture at each VBlank, each captured into another quarter: what is drawn after VBlank v goes to the rendering
     # engine at the next, is shown after that one, and is captured by what is asked for then
     colours = [RED, GREEN, BLUE, RED | GREEN, GREEN | BLUE]

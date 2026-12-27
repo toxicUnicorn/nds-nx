@@ -154,6 +154,15 @@ def cases():
         s.vblanks(1)
         as_it_is(s)
 
+    def away(s):
+        # captured over from bank A, but for the lines 61 to 120, at which the bank is not the LCDC's
+        s.capture(source=1, eva=0, evb=16, wait=False)
+        s.line(60)
+        s.w16(0x04000242, 0x8480)
+        s.line(120)
+        s.w16(0x04000242, 0x8080)
+        s.wait(0x04000064, 1 << 31, 0)
+
     def a_third(s):
         s.capture(bank=2)                               # both slots in use, the first one on the screen
         s.w32(0x04000000, 0x000E0108)
@@ -185,6 +194,7 @@ def cases():
         (one("a bank captured over a third of it", then(again(1, 1, source=1), as_it_is)), 128 * 256, 0),
         (one("a third of it captured over, blended to the same colours",
              then(lambda s: s.capture(source=2, size=1, eva=16, evb=0), as_it_is)), 128 * 256, 0),
+        (one("captured over but for the lines at which the bank was away", then(away, as_it_is)), 60 * 256, 0),
         (one("captured again, over a third of it", then(again(1, 1), as_it_is)), ALL, 0),
         (one("256x128", as_it_is, size=2), 256 * 128, 0),
         (one("blended with a bank, 8/8", then(lambda s: s.capture(source=2, eva=8, evb=8), as_it_is)), 0, 0),

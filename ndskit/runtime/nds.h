@@ -214,6 +214,7 @@ void gpu2d_keeps_lost();                // the host has none of them any more (a
 const uint32_t* gpu2d_keep_words();     // engine A's words of that picture [192][256][2]; nullptr: those it shows
 extern bool g_keep_any;
 void gpu2d_keep_written(const uint8_t* p, int size);    // VRAM written there (when g_keep_any)
+bool vram_lcdc(int bank);               // whether a bank is the LCDC's now: a capture writes and reads no other
 uint8_t* vram_bank(int bank);           // a bank's own memory (A-I: 0-8), whatever it is mapped to
 // the 3D picture being shown at the DS's resolution (RGB666, alpha in bits 18-22), rows top
 // first; false without OpenGL (a headless run with no picture: no window, hidden or not)

@@ -183,6 +183,8 @@ void vram_cnt_write(int bank, uint8_t v) {
     rebuild();
 }
 
+bool vram_lcdc(int bank) { return (g_cnt[bank] & (bank <= 1 || bank >= 7 ? 0x83 : 0x87)) == 0x80; }
+
 uint8_t* vram_page(int cpu, uint32_t a, int which) {
     int area, pg;
     if (cpu == 7) {
