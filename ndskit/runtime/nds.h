@@ -219,8 +219,9 @@ uint8_t* vram_bank(int bank);           // a bank's own memory (A-I: 0-8), whate
 // first; false without OpenGL (a headless run with no picture: no window, hidden or not)
 bool display_read3d(uint32_t* px);
 // the coming frame's 3D will be read (a capture, at its line 192): the host may begin it now, the
-// picture being known from this frame's line 215, and have it done by then (nothing, where it cannot)
-void display_read3d_soon();
+// picture being known from this frame's line 215, and have it done by then (nothing, where it cannot).
+// Told at each line 215; false: none is expected
+void display_read3d_soon(bool soon);
 bool gpu2d_capture_soon();
 void gpu2d_abandon();                   // a crash: the 2D threads are not waited for again              // a capture of the 3D is likely in the coming frame
 

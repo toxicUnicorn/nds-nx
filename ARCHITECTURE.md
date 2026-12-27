@@ -161,6 +161,10 @@ made by the capture's registers and VRAM's contents alone. VRAM and what the gam
 anything in doubt is shown from VRAM: written over, blended, turned, stretched, or both slots in use. "Measure the GPU" shows
 the copies as `captured kept`.
 
+A capture needs its frame's 3D at the DS's size, known from line 215 and read at the next line 192. The GPU has one queue, so
+while a game captures, the last frame's large picture is sent at line 215 behind that small one, not at its own VBlank before
+it (`held` in `display_dk.cpp`): the capture no longer waits for the large picture, which is shown 23 lines later instead.
+
 ## Cores
 
 The game (both CPUs, 3D geometry, sound, deko3d graphics) runs on core 0, and the DS's two 2D engines on cores 1

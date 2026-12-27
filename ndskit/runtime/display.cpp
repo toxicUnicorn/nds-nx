@@ -313,7 +313,7 @@ bool display_frame() {
     return true;
 }
 
-void display_read3d_soon() {}
+void display_read3d_soon(bool) {}
 
 bool display_read3d(uint32_t* out) {
     if (!win) return false;

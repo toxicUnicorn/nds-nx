@@ -57,7 +57,7 @@ static void draw(const Render3dJob& J, uint32_t* out, int k = 1) {
     }
 }
 
-void display_read3d_soon() { g_begun = gx_job().serial; }
+void display_read3d_soon(bool soon) { if (soon) g_begun = gx_job().serial; }
 
 bool display_read3d(uint32_t* out) {
     static uint32_t now[256 * 192], before[256 * 192];

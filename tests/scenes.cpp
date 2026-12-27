@@ -8,7 +8,7 @@
 bool display_open(bool) { return true; }
 bool display_frame() { return true; }
 bool display_read3d(uint32_t*) { return false; }
-void display_read3d_soon() {}
+void display_read3d_soon(bool) {}
 void display_shot(const std::string&) {}
 
 int main(int argc, char** argv) {

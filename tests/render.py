@@ -11,6 +11,8 @@ no window (Mesa's llvmpipe); without them it is "incomplete". No game is needed.
            nearest worked out here; and the clear depth, near and far
   fog      in W: the clear plane, a clear image and a flat polygon a step past the fog's start
   textures each of the 7 formats, random texels and palettes: every pixel's colour, worked out here
+  order    a game that captures its 3D: the small picture for the capture is given to the GPU before the last frame's
+           large one, no picture is left out or shown twice, and nothing is waited for that the GPU has not been given
   faults   a shader or a depth put wrong must be seen
 
 Not checked: what uam makes of the shaders, the GPU's own rounding, its time (tests/gpu_loads.py, on the console)."""
@@ -322,6 +324,25 @@ FAULTS = {
     "the second pair of a 4x4 block's colours": ("render_fsh.glsl", "(second ? 2u : 0u)", "0u")}
 
 
+# ---- the order of the lists: steps (dk_gl.cpp) and what the GPU is given. o1: the 3D of job 1 for a capture, p1: its picture --
+ORDERS = {
+    "no captures: each picture at once": ("lvlvlv", "p1 p2 p3"),
+    "a capture in every frame": ("LrvLrvLrvLrv", "o1 o2 p1 o3 p2 o4 p3"),
+    "a capture expected, none made": ("LvLvLvL", "o1 o2 p1 o3 p2 o4 p3"),
+    "the captures stop": ("LrvLrvlvlv", "o1 o2 p1 p2 p3 p4"),
+    "two pictures with no line 215 between": ("LrvvvLrv", "o1 p1 p1 o2 p1"),
+    "a capture not expected": ("lvlrvlv", "p1 o2 p2 p3"),
+    "all done, with a picture not sent yet": ("LrvLrvx", "o1 o2 p1 p2")}
+
+
+def orders(n, exe):
+    for name, (steps, want) in ORDERS.items():
+        p = subprocess.run([exe, SHADERS, "order", steps], capture_output=True, text=True, timeout=60)
+        got = [x for x in p.stdout.splitlines() if not x.startswith("llvmpipe")]
+        said = " ".join(got).replace("one ", "o").replace("view ", "p")
+        n.check("the order, %s (%s)" % (name, steps), (p.returncode, said), (0, " ".join(w + " show" * (w[0] == "p") for w in want.split())))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 4))
@@ -345,6 +366,7 @@ def main():
         else:
             with concurrent.futures.ProcessPoolExecutor(a.jobs) as ex:
                 sure = list(ex.map(nearest, [d[2] for d in depths], [d[3] for d in depths]))
+            orders(n, exe)
             these = scene_jobs(out, a.jobs)
             scales = (1, 3)
 
@@ -375,7 +397,7 @@ def main():
                 n.check("the fault %r is seen" % name, scenes_right(n, these, px, scales, False) + sum(b for b, _ in depth_wrong(depths, dx, sure)) +
                         sum((p[1] * 63 + 127) // 255 != want for (_, _, want), p in zip(fogs, fx)) +
                         sum(texture_wrong(want, p) for (_, _, want), p in zip(images, tx)) > 0, True)
-            print("render: %d scenes at %s times the DS's size, %d jobs of depth, %d of fog, %d of textures, %d faults" % (len(these), " and ".join(map(str, scales)), len(depths), len(fogs), len(images), len(FAULTS)))
+            print("render: %d scenes at %s times the DS's size, %d jobs of depth, %d of fog, %d of textures, %d orders, %d faults" % (len(these), " and ".join(map(str, scales)), len(depths), len(fogs), len(images), len(ORDERS), len(FAULTS)))
     print("cases: %d run, %d failed, %d skipped, %d incomplete" % (n.run, n.failed, n.skipped, n.incomplete))
     return n.failed != 0
 

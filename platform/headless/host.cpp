@@ -30,7 +30,7 @@ bool display_open(bool) { return true; }
 bool display_frame() { return true; }
 #ifndef NDS_HOST_3D                                 // (tests/captures.cpp has a 3D of its own)
 bool display_read3d(uint32_t*) { return false; }
-void display_read3d_soon() {}
+void display_read3d_soon(bool) {}
 #else
 void host3d_frame(int n);                          // (after each frame)
 #endif

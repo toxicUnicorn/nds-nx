@@ -276,8 +276,6 @@ void list_begin(Slot& S, bool capture, int scale) {
     if (!g_set.gpu_time || menu_on) return;          // (a picture under the menu is no part of the game's)
     S.list.on = true;
     S.list.window = gpu_windows.number;
-    static uint64_t sent;
-    S.list.sent = ++sent;
     S.list.capture = capture;
     S.list.scale = scale;
     S.list.frame = nds_vblanks();
@@ -713,7 +711,9 @@ void keep_captured(Slot& S, int pic, bool atop) {
 }
 
 // ---- the frame's command buffer -----------------------------------------------------------
+void send_held();
 Slot& begin() {
+    send_held();                                    // (its turn was not taken: the slot may be its own)
     Slot& S = slots[cur];
     if (S.busy) {
         u64 t = armGetSystemTick();
@@ -728,10 +728,32 @@ Slot& begin() {
 // flush: the GPU's caches written out before the fence is signalled, for the CPU to read what it wrote (a 3D read
 // back); without it, parts of the last read could still be found there
 void submit(Slot& S, bool wait, bool flush = false) {
+    static uint64_t sent;
+    S.list.sent = ++sent;                           // (the queue's order, not the one they were written in)
     dkCmdBufSignalFence(S.cmd, &S.fence, flush);
     dkQueueSubmitCommands(queue, dkCmdBufFinishList(S.cmd));
     S.busy = true;
     if (wait) { dkQueueWaitIdle(queue); S.busy = false; }
+}
+
+// A frame's picture written and not sent yet. While a game captures its 3D, each frame's picture is sent only once the
+// next frame's 3D is known, at line 215, 23 lines later: behind that 3D's own small picture for the capture, which is
+// read at the next line 192. Sent at once, the large picture would be done first and the capture would wait for it: the
+// GPU has one queue, and leaves nothing half done. The whole of the next frame is left for the large one.
+struct { Slot* slot = nullptr; int image = 0; } held;
+bool capturing;                                     // the coming frame's 3D was asked for early, at the last line 215
+void send(Slot& S, int image) {
+    submit(S, false);
+    dkQueuePresentImage(queue, swapchain, image);
+}
+void send_held() {
+    if (Slot* S = held.slot) { held.slot = nullptr; send(*S, held.image); }
+}
+// All the GPU has been given, and what was still to be given, is done.
+void wait_all() {
+    send_held();
+    dkQueueWaitIdle(queue);
+    for (Slot& S : slots) S.busy = false;
 }
 
 // The 3D at the DS's size, read back: ndskit's 6-bit colour and 5-bit alpha words. A capture
@@ -992,8 +1014,7 @@ void apply_settings() {
     if (want != chosen || !g_set.auto_res) { chosen = want; res_cap = 6; scale_watch.reset(); }
     int res = std::min(want, res_cap);
     if (!t_win || t_win->scale != res) {
-        dkQueueWaitIdle(queue);                       // the targets' descriptors change under the frames in flight
-        for (Slot& S : slots) S.busy = false;
+        wait_all();                                   // the targets' descriptors change under the frames in flight
         make_target(t_view, res, IMG_WIN_COL);
         kept_drop();
         t_win = &t_view;
@@ -1001,8 +1022,7 @@ void apply_settings() {
         nds_note("display: 3D at %dx (%s)", res, docked() ? "docked" : "handheld");
     }
     if (!swapchain || out_h != (docked() ? 1080u : 720u)) {
-        dkQueueWaitIdle(queue);
-        for (Slot& S : slots) S.busy = false;
+        wait_all();
         if (swapchain) dkSwapchainDestroy(swapchain);
         bool tv = docked();
         out_w = tv ? 1920 : 1280;
@@ -1110,6 +1130,7 @@ void draw_frame() {
     dkCmdBufClear(S.cmd);
     dkCmdBufAddMemory(S.cmd, b_data.mem, S.ubo + kUboBytes, kCmdBytes);
     list_begin(S, false, t_win->scale);
+    const bool described = desc_dirty;              // (the GPU is told in this list: nothing goes before it)
     if (desc_dirty) {
         dkCmdBufBarrier(S.cmd, DkBarrier_None, DkInvalidateFlags_Descriptors);
         desc_dirty = false;
@@ -1184,8 +1205,8 @@ void draw_frame() {
     }
     pass_end(S, PASS_SCREEN);
     if (!menu_on) keep_captured(S, pic, atop);
-    submit(S, false);
-    dkQueuePresentImage(queue, swapchain, slot);
+    if (capturing && !menu_on && !described) held = {&S, slot};
+    else send(S, slot);
     cur = (cur + 1) % kSlots;
 }
 
@@ -1234,8 +1255,7 @@ bool run_menu(bool in_game) {
     if (!in_game && keep) {                          // the game loads under this picture
         menu_loading(canvas);
         draw_frame();
-        dkQueueWaitIdle(queue);
-        for (Slot& S : slots) S.busy = false;
+        wait_all();
     }
     menu_on = false;
     canvas.clear(0, 0, Canvas::W, Canvas::H);
@@ -1393,8 +1413,11 @@ bool display_frame() {
     return true;
 }
 
-void display_read3d_soon() {
-    if (dev) read3d_start();
+void display_read3d_soon(bool soon) {
+    if (!dev) return;
+    capturing = soon;
+    if (soon) read3d_start();
+    send_held();                                     // the last frame's picture, behind it (draw_frame)
 }
 
 bool display_read3d(uint32_t* out) {
@@ -1427,7 +1450,7 @@ void display_shot(const std::string& path) {
 void display_close() {
     gpu2d_threads(0);                                // no thread may outlive the program
     if (!dev) return;
-    dkQueueWaitIdle(queue);
+    wait_all();
     for (Slot& S : slots) list_done(S);              // (the ten seconds that ended last may still wait for theirs)
     if (swapchain) dkSwapchainDestroy(swapchain);
     swapchain = nullptr;

@@ -1,8 +1,15 @@
 // The Switch's renderer itself (platform/switch/display_dk.cpp, its shaders with it) run on the PC: the deko3d calls its 3D
 // makes, done with OpenGL 4.5 at once, in order, with no window (EGL's surfaceless platform; Mesa's llvmpipe will do).
 //   dk_gl SHADERS {JOB.3d SCALE OUT.rgba}...
+//   dk_gl SHADERS order STEPS
 // JOB.3d: a 3D job as gx_dump_job saves it. OUT.rgba: 256x192 times SCALE, 8 bits a component, top row first. For each:
 // "job N shaded S passed P": the fragments the shader ran for and those that passed (as this OpenGL counts them).
+//
+// STEPS: what a game's frames ask of the display, a letter each: v a picture for the screen (VBlank), l line 215 with no
+// capture expected, L with one, r the 3D read back (a capture). It says what the GPU is given, in order: "one N" the 3D of
+// step N's job at the DS's size, "view N" its picture for the screen, "show" that picture's present; "wait" where the CPU
+// waits for a list the GPU has not been given, which on the console would be for ever; "lost" a list written over before it
+// was given; "twice" one given again; "another" an image presented that is not the last list's, or again.
 //
 // Only what the 3D uses is here; the rest of display_dk.cpp is compiled and dropped by the linker. What this cannot show:
 // uam's shader code, barriers, memory, time. What it can: the vertices, the states, the passes and the shaders' maths.
@@ -14,6 +21,7 @@ static inline u64 armGetSystemTick() { return 0; }
 #define display_open dk_display_open
 #define display_frame dk_display_frame
 #define display_shot dk_display_shot
+#define display_read3d_soon dk_soon
 #include "../platform/switch/display_dk.cpp"
 #include <GL/glcorearb.h>
 #include <cstdarg>
@@ -309,8 +317,97 @@ static Render3dJob load(const char* path) {
     return J;
 }
 
+// ---- the order of the lists ---------------------------------------------------------------------------------------
+Gpu2dFrame g_2d;
+uint64_t g_2d_wait_ns, g_capture_ns;
+static Render3dJob g_now;
+const Render3dJob& gx_job() { return g_now; }
+bool gpu2d_top_is_a() { return true; }
+int gpu2d_keep() { return -1; }
+const uint32_t* gpu2d_keep_words() { return nullptr; }
+void gpu2d_kept(int) {}
+uint64_t nds_vblanks() { return 0; }
+// a slot's list as it is now: whose job, the screen's image it was given to draw into, and whether the GPU has it
+struct List { uint64_t job; int image = -1; bool given = false, shown = false; };
+static std::map<const DkFence*, List> g_lists;
+static const DkFence* g_signalled;                  // the list being written ends with this one
+static const DkFence* g_writing;
+static const DkFence* g_last;                       // ... and the last one given
+extern "C" {
+void dkCmdBufClear(DkCmdBuf c) {                    // (order() gives each slot itself for its command buffer)
+    g_writing = &((Slot*)c)->fence;
+    if (auto l = g_lists.find(g_writing); l != g_lists.end() && !l->second.given) std::printf("lost\n");
+    g_lists[g_writing] = {g_now.serial};
+}
+void dkCmdBufAddMemory(DkCmdBuf, DkMemBlock, uint32_t, uint32_t) {}
+void dkCmdBufCopyImageToBuffer(DkCmdBuf, DkImageView const*, DkImageRect const*, DkCopyBuf const*, uint32_t) {}
+void dkCmdBufCopyBufferToImage(DkCmdBuf, DkCopyBuf const*, DkImageView const*, DkImageRect const*, uint32_t) {}
+void dkCmdBufCopyImage(DkCmdBuf, DkImageView const*, DkImageRect const*, DkImageView const*, DkImageRect const*, uint32_t) {}
+void dkCmdBufSignalFence(DkCmdBuf, DkFence* f, bool) { g_signalled = f; }
+DkCmdList dkCmdBufFinishList(DkCmdBuf) { return 1; }
+void dkQueueSubmitCommands(DkQueue, DkCmdList) {
+    g_last = g_signalled;
+    List& l = g_lists.at(g_last);
+    std::printf("%s %llu\n", l.given ? "twice" : g_last == &slots[kSlots].fence ? "one" : "view", (unsigned long long)l.job);
+    l.given = true;
+}
+void dkQueueFlush(DkQueue) {}
+void dkQueueWaitIdle(DkQueue) {}
+void dkQueuePresentImage(DkQueue, DkSwapchain, int image) {
+    List& l = g_lists.at(g_last);
+    std::printf(l.image == image && !l.shown ? "show\n" : "another\n");
+    l.shown = true;
+}
+int dkQueueAcquireImage(DkQueue, DkSwapchain) { static int next; next = (next + 1) % kImages; return g_lists.at(g_writing).image = next; }
+DkResult dkFenceWait(DkFence* f, int64_t) {
+    if (!g_lists[f].given) std::printf("wait\n");
+    return DkResult_Success;
+}
+uint64_t dkDeviceGetCurrentTimestamp(DkDevice) { return 0; }
+}
+static int order(const char* steps) {
+    g_2d = {};
+    canvas.x0 = Canvas::W; canvas.y0 = Canvas::H;
+    b_read.create(dev, 256 * 192 * 4, 0);
+    b_img.create(dev, 1u << 20, 0);
+    dev = (DkDevice)&g_now;                         // (any that is one)
+    image(words_img, DkImageFormat_RG32_Uint, 256, 384, 0);
+    describe(IMG_WORDS, words_img);
+    for (DkImage& f : fb[0]) image(f, DkImageFormat_RGBA8_Unorm, 1280, 720, 0);
+    out_w = 1280; out_h = 720;
+    make_target(t_one, 1, IMG_ONE_COL);
+    make_target(t_view, 2, IMG_WIN_COL);
+    t_win = &t_view;
+    desc_dirty = false;
+    for (Slot& S : slots) {
+        S.cmd = (DkCmdBuf)&S;
+        S.vtx = b_data.take(kVtxBytes, 0x100); S.tex = b_data.take(kTexBytes, 0x100); S.pal = b_data.take(kPalBytes, 0x100);
+        S.words = b_data.take(kWordBytes, 0x100); S.ovl = b_data.take(0x1000, 0x100); S.ubo = b_data.take(kUboBytes, 0x100);
+    }
+    g_now.valid = true;
+    g_now.clear_color = 31 << 16;                   // (opaque: a picture the GPU has to make)
+    g_now.clear_depth = 0x7FFF;
+    g_now.tex.assign(0x80000, 0); g_now.texpal.assign(0x18000, 0);
+    std::vector<uint32_t> px(256 * 192);
+    for (const char* s = steps; *s; ++s) {
+        if (*s == 'v') {
+            draw_frame();
+        } else if (*s == 'l' || *s == 'L') {
+            ++g_now.serial;
+            g_now.tex_serial = 1;
+            dk_soon(*s == 'L');
+        } else if (*s == 'r') {
+            read3d(px.data());
+        } else if (*s == 'x') {
+            wait_all();
+        } else nds_fatal("a step not known: %c", *s);
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
-    if (argc < 5 || (argc - 2) % 3) { std::fprintf(stderr, "usage: %s SHADERS {JOB.3d SCALE OUT.rgba}...\n", argv[0]); return 2; }
+    const bool lists = argc == 4 && std::string(argv[2]) == "order";
+    if (!lists && (argc < 5 || (argc - 2) % 3)) { std::fprintf(stderr, "usage: %s SHADERS {JOB.3d SCALE OUT.rgba}...\n", argv[0]); return 2; }
     setenv("LIBGL_ALWAYS_SOFTWARE", "1", 0);
     if (!open_gl()) { std::printf("no OpenGL 4.5 here\n"); return 77; }
     std::printf("%s\n", (const char*)glGetString(GL_RENDERER));
@@ -319,13 +416,15 @@ int main(int argc, char** argv) {
                  {&s_render_v.sh, compiled(GL_VERTEX_SHADER, source(dir, "render_vsh"), "render_vsh")},
                  {&s_render_f.sh, compiled(GL_FRAGMENT_SHADER, source(dir, "render_fsh"), "render_fsh")},
                  {&s_render_w.sh, compiled(GL_FRAGMENT_SHADER, source(dir, "render_fsh", true), "render_fsh, WBUFFER")},
-                 {&s_fog.sh, compiled(GL_FRAGMENT_SHADER, source(dir, "fog_fsh"), "fog_fsh")}};
+                 {&s_fog.sh, compiled(GL_FRAGMENT_SHADER, source(dir, "fog_fsh"), "fog_fsh")},
+                 {&s_comp.sh, compiled(GL_FRAGMENT_SHADER, source(dir, "comp_fsh"), "comp_fsh")}};
     glCreateFramebuffers(1, &G.fbo);
     glCreateVertexArrays(1, &G.vao);
     glBindVertexArray(G.vao);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    b_data.create(dev, kVtxBytes + kTexBytes + kPalBytes + kUboBytes + 0x20000, 0);
+    b_data.create(dev, (kSlots + 1) * (kVtxBytes + kTexBytes + kPalBytes + kWordBytes + kUboBytes + 0x2000) + 0x20000, 0);
     desc_img_off = b_data.take(IMG_COUNT * sizeof(DkImageDescriptor), 0x100);
+    if (lists) return order(argv[3]);
     Slot& S = slots[0];
     S.vtx = b_data.take(kVtxBytes, 0x100); S.tex = b_data.take(kTexBytes, 0x100); S.pal = b_data.take(kPalBytes, 0x100); S.ubo = b_data.take(kUboBytes, 0x100);
     GLuint q[2];
