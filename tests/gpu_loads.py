@@ -6,6 +6,9 @@ captures. How many pixels each asks for is known beforehand, so a time of the GP
                                                      asks for what it says, and tools/gxwork.cpp counts it so, at 1x and 5x
     python3 tests/gpu_loads.py --rom loads.nds       the cartridge, for tools/build.py: %d loads of 21 s each, in the order
                                                      below, then again from the first. Nothing is to be pressed
+    python3 tests/gpu_loads.py --passes passes.nds   another cartridge: %d scenes of 10 s each that differ in what is worked
+                                                     out over the finished 3D (edge marking, fog, both). The log's VBlank / 600
+                                                     says the scene (from 0, then again from the first)
     python3 tests/gpu_loads.py --log LOG ...         what the console's logs of it say, by load (each a whole run)
     python3 tests/gpu_loads.py --base LOG ... --new LOG ...     two builds held to each other, at least 3 runs of each
 
@@ -44,9 +47,10 @@ FULL = (0, 0, 256, 192)
 SIDE = 128                                              # the textures' side
 CAPTURE = 0x80000000 | 1 << 24 | 3 << 20 | 3 << 16      # DISPCAPCNT: the 3D alone, 256x192, into bank D
 
-Quad = collections.namedtuple("Quad", "rect z w alpha id fmt", defaults=(FULL, 0, 0x1000, 31, 1, 0))
-# layers: covered, shaded, near, drawn, as tools/gxwork.py calls them; draws: how many; captures: every so many frames, 0 none
-Load = collections.namedtuple("Load", "name quads layers draws wbuffer captures", defaults=(1, False, 0))
+Quad = collections.namedtuple("Quad", "rect z w alpha id fmt fog", defaults=(FULL, 0, 0x1000, 31, 1, 0, False))
+# layers: covered, shaded, near, drawn, as tools/gxwork.py calls them; draws: how many; captures: every so many frames, 0 none;
+# disp: DISP3DCNT
+Load = collections.namedtuple("Load", "name quads layers draws wbuffer captures disp", defaults=(1, False, 0, 9))
 
 
 def loads():
@@ -74,7 +78,33 @@ def loads():
                   Load("4 layers, captured every frame", stack(4), (4, 4, 4, 4), 4, False, 1)]
 
 
-__doc__ = __doc__ % len(loads())
+PASS = 600                                              # VBlanks of one scene of passes()
+FOG_TABLE = bytes(min(127, i * 4) for i in range(32))   # (no two steps of one density: a table read wrong is another picture)
+EDGE_COLOURS = [0x001F, 0x03E0, 0x7C00, 0x03FF, 0x7C1F, 0x7FE0, 0x7FFF, 0x0010]
+
+
+def passes():
+    """48 patches of 48 polygon IDs at 8 depths, every other row of them apart, so that the clear plane is seen too; the fog
+    is on three of four."""
+    def patches(w):
+        out = []
+        for i in range(48):
+            x, y, n, deep = i % 8 * 32, i // 8 * 32, 24 if i // 8 % 2 else 32, i * 3 % 8
+            of = {"w": 0x600 + 0x700 * deep} if w else {"z": 0x400 * deep - 0xE00}
+            out.append(Quad(rect=(x, y, x + n, y + n), id=i * 5 % 48, fog=i % 4 != 0, **of))
+        return out
+    area = 24 * (32 * 32 + 24 * 24) / (256 * 192)
+    edges, fog, byw, byz = 0x20, 0x80, 10 << 8, 0
+    out = []
+    for name, w, disp, captures in (("neither, depth is w", True, 0, 0), ("edges, depth is w", True, edges, 0), ("fog, depth is w", True, fog, 0),
+                                    ("edges and fog, depth is z", False, edges | fog, 0), ("edges and fog, depth is w", True, edges | fog, 0),
+                                    ("edges and fog of the alpha alone, depth is w", True, edges | fog | 0x40, 0),
+                                    ("edges and fog, depth is w, captured every frame", True, edges | fog, 1)):
+        out.append(Load(name, patches(w), (area,) * 4, 1, w, captures, 9 | disp | (byw if w else byz)))
+    return out
+
+
+__doc__ = __doc__ % (len(loads()), len(passes()))
 
 
 # ---- the cartridge ---------------------------------------------------------------------------------------------------
@@ -105,7 +135,7 @@ PALETTE = struct.pack("<256H", *((i * 0x0843 + 0x1234) & 0x7FFF for i in range(2
 def polygon(q, at):
     """The words of a quad for GXFIFO, a command a word: facing the eye, its corners on whole pixels."""
     out = [0x10, 0, 0x16, 0x1000, 0, 0, 0, 0, 0x1000, 0, 0, 0, 0, 0x1000, 0, 0, 0, 0, q.w]
-    out += [0x29, 0xC0 | q.alpha << 16 | q.id << 24, 0x20, 0x7FFF]
+    out += [0x29, 0xC0 | q.fog << 15 | q.alpha << 16 | q.id << 24, 0x20, 0x7FFF]
     size = int(math.log2(SIDE)) - 3
     out += [0x2A, at[q.fmt] >> 3 | 3 << 16 | size << 20 | size << 23 | q.fmt << 26 if q.fmt else 0, 0x2B, 0, 0x40, 1]
     x0, y0, x1, y1 = q.rect
@@ -143,6 +173,12 @@ def program(these, period):
         a.put(0x04000440, mode)
         a.put(0x04000454, 0)
     a.put(0x04000000, 0x00010108)                       # DISPCNT: BG0, the 3D
+    for k in range(4):                                  # (for the scenes that have edges marked or fog)
+        a.put(0x04000330 + 4 * k, EDGE_COLOURS[2 * k] | EDGE_COLOURS[2 * k + 1] << 16)
+    a.put(0x04000358, 31 << 16 | 0x7F54)                # FOG_COLOR, FOG_OFFSET
+    a.put(0x0400035C, 0)
+    for k in range(8):
+        a.put(0x04000360 + 4 * k, struct.unpack_from("<I", FOG_TABLE, 4 * k)[0])
     a.dp("mov", 8, imm=0)                               # r8: the frame, r9: the load, r10: what is left of it
     a.dp("mov", 9, imm=0)
     a.li(10, period)
@@ -163,12 +199,12 @@ def program(these, period):
     a.label("same")
     a.li(4, "loads")
     a.dp("add", 4, 4, rm=9, shift="lsl", amount=4)
-    a.ldm(True, 4, [5, 6, 7, 11])                       # r5: the words, r6: how many, r7: SWAP_BUFFERS', r11: the captures
+    a.ldm(True, 4, [5, 6, 7, 11])                       # r5: the words, r6: how many, r7: SWAP_BUFFERS' and, above, DISP3DCNT, r11: the captures
     a.li(0, 0x04000060)
-    a.dp("mov", 1, imm=9)                               # DISP3DCNT: textures, blending
+    a.dp("mov", 1, rm=7, shift="lsr", amount=16)
     a.strh(1, 0)
     a.li(0, 0x04000350)                                 # the clear colour another each frame: a picture that is the same
-    a.li(1, 0x3F1F0000)                                 # would not be drawn again
+    a.li(1, 0x3F1F8000)                                 # would not be drawn again
     a.dp("and", 2, 8, imm=1)
     a.dp("orr", 1, 1, rm=2)
     a.str_(1, 0)
@@ -204,7 +240,7 @@ def program(these, period):
     for k, x in enumerate(these):
         a.word(lambda L, pc, k=k: L["list %d" % k])
         a.word(len(lists[k]))
-        a.word(1 | x.wbuffer << 1)
+        a.word(1 | x.wbuffer << 1 | x.disp << 16)
         a.word(x.captures)
     for k, words in enumerate(lists):
         a.label("list %d" % k)
@@ -402,6 +438,24 @@ def console_log(ms, clocks="1020/307/1331", scale=5, compiler="runtime contract 
     return "\n".join(out) + "\n[%d:192 -] exit: NORMAL_EXIT\n" % v
 
 
+def finished(check, jobs):
+    """passes(): each scene asks for what it says (its colours are looked at on the console)."""
+    these, period = passes(), 8
+    with tempfile.TemporaryDirectory(prefix="nds-nx-passes-") as out:
+        exe, rom = played(out, "passes", jobs, period, these)
+        shots = [k * period + 6 for k in range(len(these))]
+        subprocess.run([exe, rom, str(shots[-1] + period)], stdout=subprocess.DEVNULL, check=True, timeout=120,
+                       env=runenv.clean(NDS_OUT=out, NDS_SHOTS=",".join(map(str, shots)), NDS_DUMP_3D=1, NDS_2D_THREADS=0))
+        count = gxwork.counter()
+        try:
+            got = gxwork.count(count, 1, [os.path.join(out, "%d.3d" % s) for s in shots])
+        finally:
+            shutil.rmtree(os.path.dirname(count))
+        for x, j in zip(these, got):
+            check("%s: DISP3DCNT, the depth, the polygons" % x.name, (j.disp, j.wbuffer, len(j.polys)), (x.disp, x.wbuffer, len(x.quads)))
+            check("%s: layers" % x.name, round(sum(p.shaded for p in j.polys) / j.pixels, 4), round(x.layers[1], 4))
+
+
 def rules(check):
     names = [x.name for x in loads()]
     how, of, wrong = read(console_log(lambda k: 2 + k))
@@ -437,16 +491,18 @@ def rules(check):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--rom")
+    ap.add_argument("--passes")
     ap.add_argument("--log", nargs="+")
     ap.add_argument("--base", nargs="+")
     ap.add_argument("--new", nargs="+")
     ap.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 4))
     a = ap.parse_args()
-    if a.rom:
-        with open(a.rom, "wb") as f:
-            f.write(cartridge(loads(), PERIOD))
-        for k, x in enumerate(loads()):
-            print("%3d s  %s" % (k * PERIOD // 60, x.name))
+    if a.rom or a.passes:
+        these, period = (loads(), PERIOD) if a.rom else (passes(), PASS)
+        with open(a.rom or a.passes, "wb") as f:
+            f.write(cartridge(these, period))
+        for k, x in enumerate(these):
+            print("%3d s  %s" % (k * period // 60, x.name))
         return 0
     if a.log:
         bad = False
@@ -469,6 +525,7 @@ def main():
     check = Checks()
     rules(check)
     counts(check, a.jobs)
+    finished(check, a.jobs)
     print("cases: %d run, %d failed" % (check.run, check.failed))
     print("gpu_loads: %s" % ("FAILED" if check.failed else "each load is what it says"))
     return check.failed != 0
