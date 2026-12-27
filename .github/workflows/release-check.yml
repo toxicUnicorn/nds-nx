@@ -50,7 +50,10 @@ jobs:
       - name: the programs are the ones built
         run: python tests/ci.py sums core/bin
       - name: the compiler that players get
-        run: core\bin\nds-nx.exe toolchain
+        # (a program with a window: PowerShell goes on without waiting for it unless told to)
+        run: |
+          $p = Start-Process core\bin\nds-nx.exe -ArgumentList toolchain -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -ne 0) { throw "nds-nx toolchain: exit code $($p.ExitCode)" }
       - name: no thread_local in the Switch's code, by that compiler
         run: python tests/tls.py --must
       - name: Inno Setup
