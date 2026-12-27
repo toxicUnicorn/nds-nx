@@ -22,6 +22,7 @@ no window (Mesa's llvmpipe); without them it is "incomplete". No game is needed.
            memory is given back, once, and not while the GPU may be at work (one left keeps the loader from the next .nro)
   stopped  the console stops the GPU (a page fault, say): told with the list that was not done, the display closed and its
            memory given back, with no call to deko3d that would end the program first
+  measured "Measure the GPU": off, the GPU is given not one command for it; on, the same lists in the same order
   faults   a shader or a depth put wrong must be seen, and each block not given back
 
 Not checked: what uam makes of the shaders, the GPU's own rounding, its time (tests/gpu_loads.py, on the console)."""
@@ -523,6 +524,30 @@ def closed(n, exe):
 
 
 # ---- the GPU stopped by the console: steps, and what is told as not done --
+def measured(n, exe):
+    """"Measure the GPU" off: not one command more; on: the times asked for and one barrier after a capture's copy, no other list or order."""
+    def said(steps):
+        """Up to each "#": (the counters asked for, the barriers), and what was given and shown."""
+        p = subprocess.run([exe, SHADERS, "order", steps], capture_output=True, text=True, timeout=60)
+        parts, seen = [], []
+        for x in p.stdout.splitlines():
+            if x.startswith("asked"):
+                parts.append((int(x.split()[1]), int(x.split()[3]), seen))
+                seen = []
+            elif not x.startswith("llvmpipe"):
+                seen.append(x)
+        n.check("the GPU's time, %s: done to its end" % steps, (p.returncode, len(parts), seen), (0, steps.count("#"), []))
+        return parts
+    # (a list: its beginning, each of its passes, and four counts round the 3D's draws)
+    for name, steps, asked, copies, barriers, once in ("no captures", "lvlvlv", 3 * 8, 0, 3 * 3, 0), ("a capture in every frame", "LrvLrvLrv", 3 * 8 + 3 * 7, 3, 3 * 3 + 3 * 2, 0), ("fog, and pictures kept", "glklkLrklv", 4 * 9 + 3 + 8, 1, 4 * 4 + 3 * 2 + 3, 1):
+        off, again = said("x#" + steps + "x#" + steps + "x#")[1:]       # (the first time and once more: what stays bound or is made once)
+        on, put_off = said("xm#" + steps + "xM#" + steps + "x#")[1:]
+        n.check("the GPU's time, %s: off, the GPU is asked for nothing, and has the barriers the pictures want" % name, (off[:2], again[:2]), ((0, barriers + once), (0, barriers)))
+        n.check("the GPU's time, %s: on, it is asked at each pass, and waits after each capture's copy" % name, (on[0], on[1] - off[1]), (asked, copies))
+        n.check("the GPU's time, %s: the lists the same on and off" % name, on[2], off[2])
+        n.check("the GPU's time, %s: put off again, as it was before" % name, put_off, again)
+
+
 def picture(n):
     return "the picture of VBlank %d at 2x" % n
 
@@ -585,6 +610,7 @@ def main():
             orders(n, exe)
             closed(n, exe)
             stopped(n, exe)
+            measured(n, exe)
             looks = kinds(n, exe, out)
             these = scene_jobs(out, a.jobs)
             scales = (1, 3)

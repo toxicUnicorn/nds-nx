@@ -180,8 +180,9 @@ void dkImageInitialize(DkImage* i, DkImageLayout const* l, DkMemBlock, uint32_t)
 void dkImageDescriptorInitialize(DkImageDescriptor* d, DkImageView const* v, bool, bool) {
     g_described[(uint32_t)(((uint8_t*)d - (uint8_t*)b_data.cpu(desc_img_off)) / sizeof(DkImageDescriptor))] = of(v->pImage).tex;
 }
-void dkCmdBufBarrier(DkCmdBuf, DkBarrier, uint32_t) {}
-void dkCmdBufReportCounter(DkCmdBuf, DkCounter, DkGpuAddr) {}
+static int g_reports, g_barriers;
+void dkCmdBufBarrier(DkCmdBuf, DkBarrier, uint32_t) { ++g_barriers;}
+void dkCmdBufReportCounter(DkCmdBuf, DkCounter, DkGpuAddr) { ++g_reports; }
 void dkCmdBufBindRenderTargets(DkCmdBuf, DkImageView const* const* c, uint32_t n, DkImageView const* d) {
     GLenum to[4];
     for (uint32_t i = 0; i < 4; ++i) {
@@ -486,6 +487,13 @@ static int order(const char* steps) {
             g_stops = *s;
         } else if (*s == 'c') {
             display_close();
+        } else if (*s == 'm' || *s == 'M') {
+            g_set.gpu_time = *s == 'm';
+        } else if (*s == '#') {
+            std::printf("asked %d barriers %d\n", g_reports, g_barriers);
+            g_reports = g_barriers = 0;
+        } else if (*s == 'g') {
+            g_now.disp3dcnt = 0x80;                 // fog: one more pass
         } else nds_fatal("a step not known: %c", *s);
     }
     return 0;
