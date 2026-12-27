@@ -609,21 +609,25 @@
     "game_code": "ARRE",
     "region": "USA/EUR",
     "revision": 0,
-    "build": "v1.0.4",
+    "build": "v1.0.4, 19924c11a388",
     "tested_at": "2026-12-27",
     "status": "playable",
     "fps_average": null,
     "fps_1_percent_low": null,
-    "resolution": null,
+    "resolution": "handheld (2x)",
     "overclock": false,
     "graphics": null,
     "audio": null,
     "save": null,
     "issues": [
-      "Community report, not checked by the project: Darkman361985 on GBAtemp (post #21) says that the USA, Europe version runs at full speed and that everything seems to work. The report gives no measured FPS, settings, cartridge revision or build ID."
+      "Community report, not checked by the project: Darkman361985 on GBAtemp (post #21) says that the USA, Europe version runs at full speed and that everything seems to work. The version of nds-nx is the one the player names.",
+      "The player's log (post #24), of cartridge revision 0 and a build at -O2, handheld at 2x with automatic lowering of the resolution on: all 118 samples of 10 s are at 2x and stock clocks (1020/307/1331 MHz). Their mean is 59.98 FPS: 57.76 in the first, 59.94 to 60.06 in the others. The log has no summary of the session, so the table gives no average and no 1% low.",
+      "The game wrote its save 4 times in that log. Whether it loads after a restart is not shown."
     ],
     "issues_uk": [
-      "Повідомлення спільноти, проєкт його не перевіряв: Darkman361985 на GBAtemp (допис #21) пише, що версія USA, Europe працює на повній швидкості й що, схоже, усе працює. Виміряного FPS, налаштувань, ревізії картриджа та ID збірки в повідомленні немає."
+      "Повідомлення спільноти, проєкт його не перевіряв: Darkman361985 на GBAtemp (допис #21) пише, що версія USA, Europe працює на повній швидкості й що, схоже, усе працює. Версію nds-nx названо зі слів гравця.",
+      "Лог гравця (допис #24), ревізія картриджа 0, збірка з -O2, портативно на 2x з увімкненим автоматичним зниженням роздільності: усі 118 вимірів по 10 с зроблено на 2x і штатних частотах (1020/307/1331 МГц). Їхнє середнє — 59.98 FPS: 57.76 у першому, 59.94–60.06 у решті. Підсумку сеансу в лозі немає, тому середнього та 1% low у таблиці не вказано.",
+      "За даними лога гра 4 рази записала збереження. Чи завантажується воно після перезапуску, лог не показує."
     ]
   },
   {

@@ -16,7 +16,7 @@ Only the games listed here were tested; nothing is said of the rest of the DS li
 | Kirby Super Star Ultra | YKWE USA | 🟢 Playable | 60 (1% low 44.7) | — | — | — | max, docked (6x) | `v1.0.1, 00a3bff1cc0c` | 2026-12-23 |
 | Mario & Luigi: Bowser's Inside Story | CLJE USA | 🟢 Playable | 60 (1% low 44.1) | — | — | — | max, docked (6x) | `v1.0.1, 96fbddb25dde` | 2026-12-23 |
 | Metal Slug 7 | YM7E USA | 🟢 Playable | 60 (1% low 36.1) | — | — | — | max, docked (6x) | `v1.0.1, e21e346329ce` | 2026-12-23 |
-| Ridge Racer DS | ARRE USA/EUR | 🟢 Playable | — | — | — | — | — | `v1.0.4` | 2026-12-27 |
+| Ridge Racer DS | ARRE USA/EUR | 🟢 Playable | — | — | — | — | handheld (2x) | `v1.0.4, 19924c11a388` | 2026-12-27 |
 | Yoshi's Island DS | AYWE USA rev 1 | 🟢 Playable | 60.1 (1% low 44.7) | — | — | — | max, docked (6x) | `v1.0.1, ff40ff358352` | 2026-12-23 |
 | Ōkamiden | BOOE USA | 🟢 Playable | 59.4 (1% low 21.7) | — | — | — | max, docked (6x) | `v1.0.1, 3e290cc5ba12` | 2026-12-23 |
 | Animal Crossing: Wild World | ADME USA rev 1 | 🟡 Minor issues | 59.8 (1% low 26.1) | — | — | — | handheld (4x → 2x), mixed clocks | `v1.0.1, 93276c75c4a6` | 2026-12-23 |
@@ -79,7 +79,9 @@ Only the games listed here were tested; nothing is said of the rest of the DS li
 - Seen with an earlier build: v0.5.0, max, docked (6x), Minor issues: FPS drops in the menus (screen captures take most of the frame); fine in play. Before that: FPS drops (Dec 2026).
 
 **Ridge Racer DS**
-- Community report, not checked by the project: Darkman361985 on GBAtemp (post #21) says that the USA, Europe version runs at full speed and that everything seems to work. The report gives no measured FPS, settings, cartridge revision or build ID.
+- Community report, not checked by the project: Darkman361985 on GBAtemp (post #21) says that the USA, Europe version runs at full speed and that everything seems to work. The version of nds-nx is the one the player names.
+- The player's log (post #24), of cartridge revision 0 and a build at -O2, handheld at 2x with automatic lowering of the resolution on: all 118 samples of 10 s are at 2x and stock clocks (1020/307/1331 MHz). Their mean is 59.98 FPS: 57.76 in the first, 59.94 to 60.06 in the others. The log has no summary of the session, so the table gives no average and no 1% low.
+- The game wrote its save 4 times in that log. Whether it loads after a restart is not shown.
 
 **Yoshi's Island DS**
 - 60 FPS at the fixed maximum.
