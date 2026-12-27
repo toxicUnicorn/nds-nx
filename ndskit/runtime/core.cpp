@@ -163,7 +163,7 @@ static int find_func(const ArmModule* m, uint32_t key) {
 // The contract between the generated code and this runtime (arm.h), by its version: modules.cpp points at the
 // symbol of the one it was made for (core/src/recompile.rs ABI). Code made for another does not link here. Raise the
 // number in both with every change of arm.h older code cannot live with.
-extern const int nds_runtime_abi_1 = 1;
+extern const int nds_runtime_abi_2 = 2;
 extern const int* const g_arm_abi;
 int g_arm_abi_seen = *g_arm_abi;        // (read here, in every build of the runtime: code without it does not link)
 // ---- which functions are in memory as built ----------------------------------------------
@@ -281,6 +281,8 @@ void make_lists() {
     g_lists_made = true;
     for (int ci = 0; ci < 2; ++ci) {
         List& A = g_list[ci];
+        A.fns.clear();
+        A.twins.clear();
         for (int k = 0; k < g_arm_nmodules; ++k) {
             const ArmModule* m = g_arm_modules[k];
             if (m->cpu != (ci ? 7 : 9) || m->overlay < 0) continue;
@@ -355,12 +357,89 @@ bool is_there(const ArmModule* m, uint32_t i) {
 }
 }  // namespace
 
+// ---- code that is copied elsewhere before it runs (ArmModule::moved) -------------------------
+// Looked for when nothing else holds an address that is called: is one of its functions there, byte for byte? Then the
+// module is told so, and from there on it is an overlay like the others, its functions checked before each runs.
+namespace {
+// the bytes of function i, were the module `by` further on; false when some are not memory held here
+bool bytes_moved(const ArmModule* m, uint32_t i, uint32_t by) {
+    uint32_t crc = 0;
+    for (uint32_t r = m->first[i]; r < m->first[i + 1]; ++r)
+        for (uint32_t a = m->ranges[r].base + by, end = a + m->ranges[r].size; a != end;) {
+            const uint32_t n = std::min(end - a, 0x100u - (a & 0xFFu));
+            const uint8_t* p = fetched(m->cpu, a);
+            if (!p) return false;
+            crc = nds_crc32(p, n, crc);
+            a += n;
+        }
+    return crc == m->crcs[i];
+}
+
+void move_to(const ArmModule* m, uint32_t by) {
+    for (uint32_t i = 0; i < m->nfuncs; ++i) set_state(m, i, ARM_UNKNOWN);      // (watched no more where it was)
+    *m->moved += by;
+    // (the arrays of moving code are no constants: core/src/recompile.rs, table)
+    for (uint32_t k = 0; k < m->nsegs; ++k) const_cast<ArmSegment&>(m->segs[k]).base += by;
+    for (uint32_t k = 0; k < m->nfuncs; ++k) const_cast<ArmFuncEntry&>(m->funcs[k]).key += by;
+    for (uint32_t k = 0; k < m->nlandings; ++k) const_cast<uint32_t&>(m->landings[k]) += by;
+    for (uint32_t k = 0; k < m->first[m->nfuncs]; ++k) const_cast<ArmRange&>(m->ranges[k]).base += by;
+    List& A = g_list[m->cpu == 9 ? 0 : 1];
+    A.found.erase(std::remove(A.found.begin(), A.found.end(), m), A.found.end());
+    make_lists();
+}
+
+const OvFn* moved_fn(int cpu, uint32_t key) {
+    static std::vector<const ArmModule*> all[2];
+    // a key looked for in vain: what lay there, and how many calls until it is looked for again (what comes after those
+    // bytes may have been written since), twice as many each time: code the game writes itself is called for ever
+    struct Miss { uint32_t there, left, wait; };
+    static std::unordered_map<uint32_t, Miss> not_there[2];
+    static bool made;
+    if (!made) {
+        made = true;
+        for (int k = 0; k < g_arm_nmodules; ++k)
+            if (g_arm_modules[k]->moved) all[g_arm_modules[k]->cpu == 9 ? 0 : 1].push_back(g_arm_modules[k]);
+    }
+    const int ci = cpu == 9 ? 0 : 1;
+    if (all[ci].empty() || g_arm_interp_only) return nullptr;
+    const uint32_t at = key & ~1u;
+    const uint8_t *p = fetched(cpu, at), *q = fetched(cpu, at + 15);
+    if (!p || q != p + 15) return nullptr;
+    const uint32_t there = nds_crc32(p, 16);
+    const auto old = not_there[ci].find(key);
+    const bool again = old != not_there[ci].end() && old->second.there == there;
+    if (again && old->second.left) { --old->second.left; return nullptr; }
+    const uint32_t wait = again ? std::min(old->second.wait * 2, 8192u) : 64;
+    const ArmModule* best = nullptr;
+    uint32_t by = 0, most = 0;
+    for (const ArmModule* m : all[ci])
+        for (uint32_t i = 0; i < m->nfuncs; ++i) {
+            const uint32_t d = key - m->funcs[i].key;
+            if (d & 3u || !d || !bytes_moved(m, i, d)) continue;
+            // (small functions are alike: the place where most of the module is)
+            uint32_t n = std::min<uint32_t>(48, m->nfuncs), hits = 0;
+            for (uint32_t k = 0; k < n; ++k) hits += bytes_moved(m, (uint32_t)((uint64_t)k * m->nfuncs / n), d);
+            if (hits * 2 < n) continue;             // (one function that is alike is not the module)
+            hits = hits * 1024 / n;
+            if (!best || hits > most) { best = m; by = d; most = hits; }
+        }
+    if (!best) {
+        if (not_there[ci].size() > 4096) not_there[ci].clear();
+        not_there[ci][key] = {there, wait - 1, wait};
+        return nullptr;
+    }
+    move_to(best, by);
+    return overlay_fn(cpu, key);
+}
+}  // namespace
+
 ArmFunc arm_lookup(int cpu, uint32_t key) {
     const ArmModule* m = g_active[cpu == 9 ? 0 : 1];
     if (!m) return nullptr;
     int i = find_func(m, key);
     if (i >= 0 && is_there(m, (uint32_t)i)) return m->funcs[i].fn;
     const OvFn* f = overlay_fn(cpu, key);
+    if (!f) f = moved_fn(cpu, key);
     return f ? f->m->funcs[f->i].fn : nullptr;
 }
 
@@ -376,15 +455,15 @@ static const ArmModule& module_of(const ArmContext& c, uint32_t which) {
     return *m;
 }
 
-// What lies in function i's place, from `key` on.
-static void interpret_there(ArmContext& c, const ArmModule& m, uint32_t i, uint32_t key) {
+// What lies in function i's place, from `key` on. by: how far that is from where the module is now.
+static void interpret_there(ArmContext& c, const ArmModule& m, uint32_t i, uint32_t key, uint32_t by = 0) {
     arm_stale(c, key);
     uint32_t lo = ~0u, hi = 0;
     for (uint32_t r = m.first[i]; r < m.first[i + 1]; ++r) {
         lo = std::min(lo, m.ranges[r].base);
         hi = std::max(hi, m.ranges[r].base + m.ranges[r].size);
     }
-    arm_interpret_in(c, key, lo, hi);
+    arm_interpret_in(c, key, lo + by, hi + by);
 }
 
 // The guard of a function: other code took its place, or its bytes changed.
@@ -411,6 +490,12 @@ bool arm_resumed(ArmContext& c, uint32_t which, uint32_t key) {
 }
 
 bool arm_returned(ArmContext& c, uint32_t which) { return arm_resumed(c, which, c.pc); }
+
+bool arm_moved_on(ArmContext& c, uint32_t which, uint32_t key, uint32_t began) {
+    const ArmModule& m = module_of(c, which);
+    interpret_there(c, m, which & kPlace, key, began - *m.moved);
+    return true;
+}
 
 // ---- recompiled against interpreted (NDS_CHECKED) -----------------------------------------
 #ifdef NDS_CHECKED

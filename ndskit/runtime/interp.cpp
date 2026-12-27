@@ -681,11 +681,15 @@ template <int CPU> struct Interp {
             if (!g_arm_interp_only) {
                 if (ArmFunc f = arm_lookup(CPU, k)) {
                     uint32_t ret = c.r[14];
+                    const bool waits = c.budget <= 0;
                     ARM_POLL(c);
+                    // (others ran meanwhile: what lies there may be something else, or known elsewhere)
+                    if (waits) f = arm_lookup(CPU, k);
                     {
                         PerfIn native(CPU == 9 ? PERF_ARM9 : PERF_ARM7);
                         ++g_perf_count[1];
-                        f(c);
+                        if (f) f(c);
+                        else arm_interpret(c, k);
                     }
                     if (link && c.pc == ret) {                       // back from the call: go on here
                         if (arm_is_landing(CPU, ret)) arm_context_saved(c);

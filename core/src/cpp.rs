@@ -7,6 +7,31 @@ use crate::ir::*;
 pub struct Cpp<'a> {
     /// The namespace of the program's module, for an overlay's calls into it.
     pub program: &'a str,
+    /// The address its code was looked at, for code that is found elsewhere as the game runs (`recompile::Moving`):
+    /// every address of its own is then written as that one plus `M_`, how far the code has moved.
+    pub moves: Option<u32>,
+}
+
+thread_local! {
+    /// `Cpp::moves` of the function being written.
+    static MOVES: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+}
+
+/// How far a branch reaches (ARM: 32 MiB): an address no further than this from moving code is said from there.
+pub const REACH: u32 = 0x0200_0000;
+
+/// An address of code: one that moves with it, or one the program itself has (a function elsewhere).
+fn place(v: u32) -> String {
+    match MOVES.get() {
+        Some(at) if v.wrapping_sub(at.wrapping_sub(REACH)) < 2 * REACH + 0x2_0000 => // (and the block's own length)
+            format!("(M_ + {})", hex(v)),
+        _ => hex(v),
+    }
+}
+
+/// What a switch over addresses looks at: its cases are constants, the code's addresses before it moved.
+fn unmoved(x: &str) -> String {
+    if MOVES.get().is_some() { format!("{x} - M_") } else { x.into() }
 }
 
 /// Emits `$fmt` at the end of a String.
@@ -38,6 +63,7 @@ fn val(v: Val) -> String {
     match v {
         Val::Reg(r) => reg(r),
         Val::Const(k) => hex(k),
+        Val::Pc(k) => place(k),
     }
 }
 
@@ -233,7 +259,7 @@ impl Cpp<'_> {
         if b.own_returns.is_empty() {
             return "return;".into();
         }
-        format!("switch (c.pc) {{ {} }} return;", self.cases(b, &b.own_returns))
+        format!("switch ({}) {{ {} }} return;", unmoved("c.pc"), self.cases(b, &b.own_returns))
     }
 
     fn cases(&self, b: &Body, to: &[u32]) -> String {
@@ -243,14 +269,20 @@ impl Cpp<'_> {
 
     fn leave(&self, b: &Body, to: Target) -> String {
         match (self.function(to), to) {
-            (Some(f), _) => format!("{f}(c); {}", self.back(b)),
-            (None, Target::Own(k) | Target::Program(k) | Target::Unknown(k)) => format!("arm_jump(c, {}); {}", hex(k), self.back(b)),
+            (Some(f), Target::Own(k) | Target::Program(k) | Target::Unknown(k)) => format!("{} {}", self.direct(&f, k), self.back(b)),
+            (None, Target::Own(k) | Target::Program(k) | Target::Unknown(k)) => format!("arm_jump(c, {}); {}", place(k), self.back(b)),
         }
+    }
+
+    /// A function called by its name. In moving code only while the module is still where this call of it began: the
+    /// runtime may have found it elsewhere since, and the function would take itself to be there.
+    fn direct(&self, f: &str, k: u32) -> String {
+        if self.moves.is_some() { format!("{{ if (moved == M_) {f}(c); else arm_call(c, {}); }}", place(k)) } else { format!("{f}(c);") }
     }
 
     fn goto(&self, b: &Body, to: u32, poll: bool) -> String {
         if poll {
-            return format!("ARM_LOOP(c, {}, {}); goto L_{to:08X};", b.index, hex(to | b.thumb as u32));
+            return format!("ARM_LOOP(c, {}, {}); goto L_{to:08X};", b.index, place(to | b.thumb as u32));
         }
         format!("goto L_{to:08X};")
     }
@@ -258,7 +290,7 @@ impl Cpp<'_> {
     /// A call and the check of its return, in a function a loaded context may come back to: by an ArmUnwind thrown, or,
     /// nearly always, through this very call, seen here without a throw.
     fn call(&self, b: &Body, call: &str, back: u32) -> String {
-        let ret = format!("ARM_RET(c, {}, {});", hex(back), b.index);
+        let ret = format!("ARM_RET(c, {}, {});", place(back), b.index);
         if b.landings.is_empty() {
             return format!("{call} {ret}");
         }
@@ -266,14 +298,15 @@ impl Cpp<'_> {
         // (a landing past the function's end, where it goes on in another: left for there)
         let own = |t: u32| b.steps.iter().any(|s| s.pc == t && s.label);
         let to = |what: &str, t: u32| {
-            if own(t) { format!("if ({what}) goto L_{t:08X}; ") } else { format!("if ({what}) {{ arm_jump(c, {}); {} }} ", hex(t | bit), self.back(b)) }
+            if own(t) { format!("if ({what}) goto L_{t:08X}; ") } else { format!("if ({what}) {{ arm_jump(c, {}); {} }} ", place(t | bit), self.back(b)) }
         };
         let others = b.landings.iter().filter(|&&t| t | bit != back);
-        let here: String = others.map(|&t| to(&format!("ARM_UNLIKELY(c.pc == {})", hex(t | bit)), t)).collect();
-        let thrown: String = b.landings.iter().map(|&t| to(&format!("u.pc == {}", hex(t | bit)), t)).collect();
-        let list: Vec<String> = b.landings.iter().map(|&t| hex(t | bit)).collect();
+        let here: String = others.map(|&t| to(&format!("ARM_UNLIKELY(c.pc == {})", place(t | bit)), t)).collect();
+        let thrown: String = b.landings.iter().map(|&t| to(&format!("u.pc == {}", place(t | bit)), t)).collect();
+        let list: Vec<String> = b.landings.iter().map(|&t| place(t | bit)).collect();
         format!(
-            "try {{ static const uint32_t land_[] = {{{}}}; ArmLanding held_(c, land_, {}); {call} {here}{ret} }} catch (const ArmUnwind& u) {{ {thrown}throw; }}",
+            "try {{ {}const uint32_t land_[] = {{{}}}; ArmLanding held_(c, land_, {}); {call} {here}{ret} }} catch (const ArmUnwind& u) {{ {thrown}throw; }}",
+            if MOVES.get().is_some() { "" } else { "static " },
             list.join(", "),
             list.len()
         )
@@ -344,16 +377,20 @@ impl Cpp<'_> {
             Then::Exception => put!(o, "arm_exception_return(c, {v}); return; }}"),
             Then::Return if b.own_returns.is_empty() => put!(o, "c.pc = {key}; return; }}"),
             Then::Return => {
-                put!(o, "const uint32_t x = {key}; switch (x) {{ {} }} c.pc = x; return; }}", self.cases(b, &b.own_returns));
+                put!(o, "const uint32_t x = {key}; switch ({}) {{ {} }} c.pc = x; return; }}", unmoved("x"), self.cases(b, &b.own_returns));
             }
             Then::Switch { cases, poll } => {
-                let poll = if *poll { "ARM_POLL(c); " } else { "" };
-                put!(o, "const uint32_t x = {key}; {poll}switch (x) {{ {} default: arm_jump(c, x); {} }} }}", self.cases(b, cases), self.back(b));
+                let poll = match poll {
+                    true if self.moves.is_some() => format!("ARM_POLL(c); ARM_STILL(c, {}, x); ", b.index),
+                    true => "ARM_POLL(c); ".into(),
+                    false => String::new(),
+                };
+                put!(o, "const uint32_t x = {key}; {poll}switch ({}) {{ {} default: arm_jump(c, x); {} }} }}", unmoved("x"), self.cases(b, cases), self.back(b));
             }
             Then::Goto { to, poll } => put!(o, "{} }}", self.goto(b, *to, *poll)),
             Then::Jump(t) => match t.and_then(|t| self.function(t).zip(Some(t))) {
                 Some((f, Target::Own(k) | Target::Program(k) | Target::Unknown(k))) => {
-                    put!(o, "const uint32_t x = {key}; if (x == {}) {f}(c); else arm_jump(c, x); {} }}", hex(k), self.back(b));
+                    put!(o, "const uint32_t x = {key}; if (x == {}) {} else arm_jump(c, x); {} }}", place(k), self.direct(&f, k), self.back(b));
                 }
                 None => put!(o, "arm_jump(c, {key}); {} }}", self.back(b)),
             },
@@ -361,14 +398,14 @@ impl Cpp<'_> {
                 let mut call = match expect.and_then(|t| self.function(t).zip(Some(t))) {
                     _ if *fresh => "arm_interpret(c, x);".to_string(),
                     Some((f, Target::Own(k) | Target::Program(k) | Target::Unknown(k))) => {
-                        format!("if (x == {}) {f}(c); else arm_call(c, x);", hex(k))
+                        format!("if (x == {}) {} else arm_call(c, x);", place(k), self.direct(&f, k))
                     }
                     None => "arm_call(c, x);".to_string(),
                 };
                 if *by_hand {
                     call.push_str(" ARM_LEFT(c);");
                 }
-                let lr = if *lr { format!("{} = {}; ", reg(14), hex(*back)) } else { String::new() };
+                let lr = if *lr { format!("{} = {}; ", reg(14), place(*back)) } else { String::new() };
                 put!(o, "const uint32_t x = {key}; {lr}ARM_POLL(c); {}", self.call(b, &call, *back));
                 match after {
                     After::Next => {}
@@ -384,7 +421,7 @@ impl Cpp<'_> {
         let fast = b.blocks;
         let lr_first = |o: &mut String, lr: &Option<u32>| {
             if let Some(v) = lr {
-                put!(o, "{} = {}; ", reg(14), hex(*v));
+                put!(o, "{} = {}; ", reg(14), place(*v));
             }
         };
         match &s.act {
@@ -501,7 +538,7 @@ impl Cpp<'_> {
                     .map(|v| match v {
                         Stored::Reg(r) => reg(*r),
                         Stored::User(r) => format!("arm_user_reg(c, {r})"),
-                        Stored::Const(v) => hex(*v),
+                        Stored::Const(v) => place(*v),
                         Stored::Moved => format!("({moved})"),
                     })
                     .collect();
@@ -534,11 +571,11 @@ impl Cpp<'_> {
             Act::WriteCp15 { value, at: [op1, n, m, op2], still } => {
                 put!(o, "arm_cp15_write(c, {op1}, {n}, {m}, {op2}, {});", val(*value));
                 if let Some(a) = still {
-                    put!(o, " ARM_STILL(c, {}, {});", b.index, hex(*a));
+                    put!(o, " ARM_STILL(c, {}, {});", b.index, place(*a));
                 }
             }
-            Act::Swi { number, back } => put!(o, "arm_swi(c, {number}, {});", hex(*back)),
-            Act::Undefined => put!(o, "arm_undefined(c, {});", hex(s.pc | b.thumb as u32)),
+            Act::Swi { number, back } => put!(o, "arm_swi(c, {number}, {});", place(*back)),
+            Act::Undefined => put!(o, "arm_undefined(c, {});", place(s.pc | b.thumb as u32)),
             Act::Goto { lr, to, poll } => {
                 lr_first(o, lr);
                 o.push_str(&self.goto(b, *to, *poll));
@@ -549,10 +586,10 @@ impl Cpp<'_> {
             }
             Act::Call { to, back, saves } => {
                 let call = match (self.function(*to), to) {
-                    (Some(f), _) => format!("{f}(c);"),
-                    (None, Target::Own(k) | Target::Program(k) | Target::Unknown(k)) => format!("arm_call(c, {});", hex(*k)),
+                    (Some(f), Target::Own(k) | Target::Program(k) | Target::Unknown(k)) => self.direct(&f, *k),
+                    (None, Target::Own(k) | Target::Program(k) | Target::Unknown(k)) => format!("arm_call(c, {});", place(*k)),
                 };
-                put!(o, "{} = {}; ARM_POLL(c); {}", reg(14), hex(*back), self.call(b, &call, *back));
+                put!(o, "{} = {}; ARM_POLL(c); {}", reg(14), place(*back), self.call(b, &call, *back));
                 o.push_str(if *saves { " arm_context_saved(c);" } else { "" });
             }
             Act::Pc { value, interwork, then } => self.pc(o, b, value, *interwork, then),
@@ -569,10 +606,22 @@ impl Cpp<'_> {
         }
     }
 
+    /// A function's first lines. In moving code, how far it is moved as this call of it begins, kept: the runtime may
+    /// find it elsewhere while the call waits for another to return (arm.h, `ArmMoved`).
+    fn begin(&self, o: &mut String, key: u32) {
+        MOVES.set(self.moves);
+        if self.moves.is_some() {
+            o.push_str("    const uint32_t M_ = moved; const ArmMoved valid{here_valid, moved, M_};\n    const ArmResumed arm_resumed{moved, M_}; const ArmReturned arm_returned{moved, M_};\n");
+        }
+        put!(o, "    ARM_ENTER(c, {});\n", place(key));
+    }
+
     /// The whole function.
     pub fn emit(&self, o: &mut String, b: &Body) {
         let key = b.entry | b.thumb as u32;
-        put!(o, "void {}(ArmContext& c) {{\n    ARM_ENTER(c, {});\n    ARM_GUARD(c, {});\n", name(key), hex(key), b.index);
+        put!(o, "void {}(ArmContext& c) {{\n", name(key));
+        self.begin(o, key);
+        put!(o, "    ARM_GUARD(c, {});\n", b.index);
         if b.steps[0].pc != b.entry {
             put!(o, "    goto L_{:08X};\n", b.entry);
         }
@@ -582,7 +631,7 @@ impl Cpp<'_> {
                 put!(o, "L_{:08X}:\n", s.pc);
             }
             if s.check {
-                put!(o, "    ARM_STILL(c, {}, {});\n", b.index, hex(s.pc | b.thumb as u32));
+                put!(o, "    ARM_STILL(c, {}, {});\n", b.index, place(s.pc | b.thumb as u32));
             }
             act.clear();
             self.act(&mut act, b, s);
@@ -606,7 +655,8 @@ impl Cpp<'_> {
     /// A function left to the interpreter: it runs whatever is there when it is called.
     pub fn interpreted(&self, o: &mut String, key: u32, why: &str) {
         put!(o, "// {}: interpreted ({why})\nvoid {}(ArmContext& c) {{\n", name(key), name(key));
-        put!(o, "    ARM_ENTER(c, {});\n    arm_interpret(c, {});\n}}", hex(key), hex(key));
+        self.begin(o, key);
+        put!(o, "    arm_interpret(c, {});\n}}", place(key));
     }
 }
 
@@ -617,7 +667,7 @@ mod tests {
 
     fn text(words: &[u32], fold: bool) -> String {
         let mut o = String::new();
-        Cpp { program: "p" }.emit(&mut o, &body(words, fold));
+        Cpp { program: "p", moves: None }.emit(&mut o, &body(words, fold));
         o
     }
 
@@ -645,6 +695,27 @@ mod tests {
     }
 
     #[test]
+    fn code_that_moves_says_its_own_addresses_from_where_it_is() {
+        let moving = |words: &[u32]| {
+            let mut o = String::new();
+            Cpp { program: "p", moves: Some(0x0200_0000) }.emit(&mut o, &body(words, true));
+            o
+        };
+        // l: subs r0, r0, #1; bne l; add r1, pc, #4; mov r2, pc; ldr r3, =; bx lr; the constant is an address like its own
+        let w = [0xE250_0001, 0x1AFF_FFFD, 0xE28F_1004, 0xE1A0_200F, 0xE59F_3000, 0xE12F_FF1E, 0x0200_0000];
+        let t = moving(&w);
+        for want in ["const uint32_t M_ = moved;", "ARM_LOOP(c, 0, (M_ + 0x02000000u))", "c.r[1] = (M_ + 0x02000010u) + 0x4u;", "c.r[2] = (M_ + 0x02000014u);", "c.r[3] = 0x02000000u;"] {
+            assert!(t.contains(want), "{want}: {t}");
+        }
+        assert!(!text(&w, true).contains("(M_ "));
+        // add pc, pc, r0, lsl #2 with its cases, and a call out of it and on to its return
+        let t = moving(&[0xE350_0001, 0x908F_F100, 0xEA00_0001, 0xEA00_0001, 0xEA00_0001, 0xE12F_FF1E, 0xE12F_FF1E, 0xE12F_FF1E]);
+        assert!(t.contains("switch (x - M_) { case 0x02000008u: goto L_02000008;"), "{t}");
+        let t = moving(&[0xE92D_4000, 0xEB00_1000, 0xE8BD_8000]);
+        assert!(t.contains("c.r[14] = (M_ + 0x02000008u); ARM_POLL(c); arm_call(c, (M_ + 0x0200400Cu)); ARM_RET(c, (M_ + 0x02000008u), 0);"), "{t}");
+    }
+
+    #[test]
     fn names() {
         assert_eq!((name(0x0200_0001).as_str(), name(0x0200_0000).as_str()), ("t_02000000", "f_02000000"));
         assert_eq!((hex(0xFFFF), hex(0x10000)), ("0xFFFFu".into(), "0x00010000u".into()));
@@ -654,7 +725,7 @@ mod tests {
     fn without(words: &[u32], names: &str) -> String {
         let mut o = String::new();
         let b = crate::ir::tests::lowered(words, crate::arm::Arch::V5TE, Opts::ALL.without(names).unwrap());
-        Cpp { program: "p" }.emit(&mut o, &b);
+        Cpp { program: "p", moves: None }.emit(&mut o, &b);
         o
     }
 

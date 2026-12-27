@@ -15,6 +15,13 @@ fail at the case it names, and passes only then.
   unaligned       ldr, ldrh and ldrsh across their alignment, from the code and from data
   code_copy       a function written over by a copy of another one, then put back
   dma_code        the same by DMA
+  code_moved      a block of code copied into the ITCM, to a place worked out as the program runs, and run there, then to
+                  another place and to main RAM: recompiled at each (its own addresses are those of where it is, its
+                  variable too), and nothing of it interpreted
+  moved_changed   the same with an instruction of the copy changed, the block's own copy put back, and another block in
+                  its place and back: what runs is what lies there
+  moved_within    such a block calls the program, which runs a copy of it elsewhere and changes an instruction of the first
+                  meanwhile: the first goes on where it is, as it is now
   cache_flush     an instruction written, the instruction cache invalidated, the function called
   timer_irq       a timer's interrupts counted by a handler of the program's own
   intr_wait       the same, each waited for with the BIOS's IntrWait
@@ -147,6 +154,183 @@ def code_copy():
         a.label(name)
         a.word(ret(n))
         a.bx(14)
+    return a, idle7()
+
+
+def moved_block(a, n):
+    """Code that can be anywhere, from label B to B_end: r0 = 21104 + n (hexadecimal), r1 = its own address. It uses all
+    that knows where it is: a call and a jump table in it, a table read and a variable written from pc."""
+    def adr(rd, to):                                    # add rd, pc, #...
+        a.word(lambda L, pc: 0xE28F0000 | rd << 12 | L[to] - pc - 8 if L[to] >= pc + 8 else 0xE24F0000 | rd << 12 | pc + 8 - L[to])
+    B = "B%d" % n
+    a.label(B)
+    a.push([4, 14])
+    a.dp("mov", 4, 0, imm=0)
+    a.b(B + "in", link=True)
+    a.dp("add", 4, 4, rm=0)                             # n
+    a.dp("mov", 1, 0, imm=3)
+    a.label(B + "loop")
+    a.dp("add", 4, 4, imm=1)
+    a.dp("sub", 1, 1, imm=1, s=True)
+    a.b(B + "loop", cond=NE)                            # + 3
+    adr(2, B + "tab")
+    a.ldr(3, 2, 4)
+    a.dp("add", 4, 4, rm=3)                             # + 100
+    adr(2, B + "var")
+    a.ldr(3, 2)
+    a.dp("add", 3, 3, imm=1)
+    a.str_(3, 2)
+    a.dp("add", 4, 4, rm=3)                             # + 1001, the first time in each place
+    a.dp("mov", 0, 0, imm=1)
+    a.dp("cmp", 0, 0, imm=1)
+    a.word(0x908FF100)                                  # addls pc, pc, r0, lsl #2
+    a.b(B + "out")
+    a.b(B + "c0")
+    a.b(B + "c1")
+    a.label(B + "c0")
+    a.dp("add", 4, 4, imm=0x10000)
+    a.b(B + "out")
+    a.label(B + "c1")
+    a.dp("add", 4, 4, imm=0x20000)
+    a.label(B + "out")
+    adr(1, B)
+    a.dp("mov", 0, 0, rm=4)
+    a.pop([4, 15])
+    a.label(B + "in")
+    a.word(ret(n))
+    a.bx(14)
+    a.label(B + "tab")
+    a.word(0x7FFF)
+    a.word(0x100)
+    a.label(B + "var")
+    a.word(0x1000)
+    a.label(B + "end")
+
+
+def moved_to(a, n, place, into):
+    """Block n copied to the place the word at SHARED + 4 * place says, and called: what it gives, and how far its own
+    address is from there, into two registers."""
+    a.li(3, SHARED + 4 * place)
+    a.li(0, "B%d" % n)
+    a.ldr(1, 3)
+    a.dp("mov", 2, 0, imm=0x84)                         # (its size: what the recompiler goes by, with the source)
+    call(a, "copy")
+    run_at(a, place, into)
+
+
+def run_at(a, place, into):
+    a.li(3, SHARED + 4 * place)
+    a.ldr(3, 3)
+    a.bx(3, link=True)
+    a.li(3, SHARED + 4 * place)
+    a.ldr(3, 3)
+    a.dp("mov", into, 0, rm=0)
+    a.dp("sub", into + 1, 1, rm=3)
+
+
+def moved_end(a, checks, blocks):
+    a.finish(checks)
+    a.label("copy")                                     # r0 from, r1 to, r2 bytes
+    a.dp("sub", 2, 2, imm=4, s=True)
+    a.word(0xA4903004)                                  # ldrge r3, [r0], #4
+    a.word(0xA4813004)                                  # strge r3, [r1], #4
+    a.b("copy", cond=GE)
+    a.bx(14)
+    for n in blocks:
+        moved_block(a, n)
+        a.word(lambda L, pc, n=n: 0 if L["B%dend" % n] - L["B%d" % n] == 0x84 else 1 // 0)
+
+
+def code_moved():
+    a = Prog(BASE9)
+    for k, at in enumerate((0x01FF9234, 0x01FFA008, 0x02200010)):
+        a.put(SHARED + 4 * k, at)
+    moved_to(a, 1, 0, 4)
+    moved_to(a, 1, 1, 6)
+    moved_to(a, 1, 2, 8)
+    run_at(a, 2, 9)                                     # (its variable is one more there now)
+    moved_end(a, [(4, 0x21105, "eq"), (5, 0, "eq"), (6, 0x21105, "eq"), (7, 0, "eq"), (8, 0x21105, "eq"), (9, 0x21106, "eq"), (10, 0, "eq")], [1])
+    return a, idle7(), {"log_not": r"interpreted \(lr"}
+
+
+def moved_changed():
+    a = Prog(BASE9)
+    a.put(SHARED, 0x01FF9234)
+    moved_to(a, 1, 0, 4)
+    a.li(1, SHARED)                                     # its mov r0, #1, in the copy, made mov r0, #7
+    a.ldr(1, 1)
+    a.li(2, ret(7))
+    a.str_(2, 1, 0x70)
+    run_at(a, 0, 5)
+    moved_to(a, 1, 0, 6)
+    moved_to(a, 2, 0, 7)
+    moved_to(a, 1, 0, 8)
+    moved_end(a, [(4, 0x21105, "eq"), (5, 0x2110C, "eq"), (6, 0x21105, "eq"), (7, 0x21106, "eq"), (8, 0x21105, "eq"), (9, 0, "eq")], [1, 2])
+    return a, idle7()
+
+
+def moved_within():
+    a = Prog(BASE9)
+    for k, at in enumerate((0x01FF9234, 0x01FFA008)):
+        a.put(SHARED + 4 * k, at)
+    for k in (0, 1):
+        a.li(3, SHARED + 4 * k)
+        a.li(0, "N")
+        a.ldr(1, 3)
+        a.dp("mov", 2, 0, imm=0x84)
+        call(a, "copy")
+    a.li(0, "meanwhile")                                # the first copy, given this to call
+    a.li(3, SHARED)
+    a.ldr(3, 3)
+    a.bx(3, link=True)
+    a.li(3, SHARED)
+    a.ldr(3, 3)
+    a.dp("mov", 4, 0, rm=0)
+    a.dp("sub", 5, 1, rm=3)
+    a.li(3, SHARED + 4)
+    a.ldr(3, 3)
+    a.dp("sub", 6, 6, rm=3)
+    moved_end(a, [(4, 61, "eq"), (5, 0, "eq"), (6, 0, "eq")], [])
+    a.label("meanwhile")                                # the second copy, given nothing to call; its address in r6
+    a.push([4, 14])
+    a.dp("mov", 0, 0, imm=0)
+    a.li(3, SHARED + 4)
+    a.ldr(3, 3)
+    a.bx(3, link=True)
+    a.dp("mov", 6, 0, rm=1)
+    a.li(3, SHARED)                                     # the first copy's add r4, r4, #35 made #36
+    a.ldr(3, 3)
+    a.li(2, 0xE2844024)
+    a.str_(2, 3, 0x70)
+    a.pop([4, 15])
+    a.pool()
+    a.label("N")                                        # r0: what to call half way, or 0. Gives 60 and its own address
+    a.push([4, 14])
+    a.dp("mov", 4, 0, imm=0)
+    for _ in range(13):
+        a.dp("add", 4, 4, imm=1)
+    a.dp("cmp", 0, 0, imm=0)
+    a.b("Nnone", cond=EQ)
+    a.bx(0, link=True)
+    a.label("Nnone")
+    a.dp("mov", 0, 0, imm=12)
+    a.label("Nloop")                                    # (a loop, a jump table, and its address: each from where it is)
+    a.dp("add", 4, 4, imm=1)
+    a.dp("sub", 0, 0, imm=1, s=True)
+    a.b("Nloop", cond=NE)
+    a.dp("mov", 0, 0, imm=1)
+    a.dp("cmp", 0, 0, imm=1)
+    a.word(0x908FF100)                                  # addls pc, pc, r0, lsl #2
+    a.b("Nout")
+    a.b("Nout")
+    a.b("Nc1")
+    a.label("Nc1")
+    a.dp("add", 4, 4, imm=35)
+    a.label("Nout")
+    a.word(lambda L, pc: 0xE24F1000 | pc + 8 - L["N"])  # sub r1, pc, #...
+    a.dp("mov", 0, 0, rm=4)
+    a.pop([4, 15])
+    a.word(lambda L, pc: 0 if pc - L["N"] == 0x80 else 1 // 0)
     return a, idle7()
 
 
@@ -849,7 +1033,7 @@ def long_branch():
     return a, idle7()
 
 
-TESTS = {f.__name__: f for f in (literal_write, unaligned, code_copy, dma_code, cache_flush, timer_irq, intr_wait,
+TESTS = {f.__name__: f for f in (literal_write, unaligned, code_copy, dma_code, code_moved, moved_changed, moved_within, cache_flush, timer_irq, intr_wait,
                                  ipc_sync, ipc_fifo, shared_ram, dma_vblank, timer_cascade, gx_matrix, dma_display,
                                  mmem_capture, card_dma, card_dma_other, card_owner, vcount_write, vcount_irq,
                                  timer_dma_fifo, thread_reuse, long_branch, roms_threads.own_switch, roms_threads.own_context,

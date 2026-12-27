@@ -68,6 +68,19 @@ struct ArmModule {
     const uint32_t* first;
     const uint32_t* crcs;
     uint8_t* valid;
+    // Code the program copies elsewhere before it runs it, to a place it chooses as it runs: how far that is from where
+    // the code was looked at; its addresses above (segs, funcs, landings, ranges) are kept where it is now by the
+    // runtime (core.cpp, move_to). Null: the code is where it was built for.
+    uint32_t* moved;
+};
+// In such code, what the guards below ask instead of `valid` and call instead of arm_resumed and arm_returned (they are
+// names of each function's own there): a call that began before the code was found elsewhere is no longer where the
+// module says, and goes on from what lies where it is.
+struct ArmMoved {
+    const uint8_t* valid;
+    const uint32_t& moved;
+    uint32_t began;
+    uint8_t operator[](uint32_t i) const { return moved == began ? valid[i] : (uint8_t)ARM_UNKNOWN; }
 };
 
 // A return that went to a landing of the active module, not to the call's
@@ -388,6 +401,15 @@ void nds_prof_bad_return(int cpu, uint32_t pc, uint32_t expected);
 // After a call: the callee's return must have come back here, and here must still be this function.
 bool arm_resumed(ArmContext& c, uint32_t which, uint32_t key);
 bool arm_returned(ArmContext& c, uint32_t which);        // ... at c.pc
+bool arm_moved_on(ArmContext& c, uint32_t which, uint32_t key, uint32_t began);     // moving code, its call begun with `moved` so
+struct ArmResumed {
+    const uint32_t &moved, &began;
+    bool operator()(ArmContext& c, uint32_t which, uint32_t key) const { return moved == began ? arm_resumed(c, which, key) : arm_moved_on(c, which, key, began); }
+};
+struct ArmReturned {
+    const uint32_t &moved, &began;
+    bool operator()(ArmContext& c, uint32_t which) const { return moved == began ? arm_returned(c, which) : arm_moved_on(c, which, c.pc, began); }
+};
 #define ARM_STILL(c, i, key) do { if (ARM_UNLIKELY(valid[i] != ARM_THERE) && arm_resumed(c, here | (i), key)) return; } while (0)
 #define ARM_RET(c, a, i) do { ARM_PROF_BACK(c, i); if (ARM_UNLIKELY((c).pc != (a))) arm_bad_return(c, a); if (ARM_UNLIKELY(valid[i] != ARM_THERE) && arm_returned(c, here | (i))) return; } while (0)
 // A jump back to `key`, a safe point: a loop may be written over while it runs.

@@ -21,6 +21,8 @@ const READS: [u8; 16] = [Z, Z, C, C, N, N, V, V, C | Z, C | Z, N | V, N | V, Z |
 pub enum Val {
     Reg(u8),
     Const(u32),
+    /// What pc reads as: an address in the code itself, which moves with it.
+    Pc(u32),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -541,12 +543,12 @@ impl Lower<'_> {
         if r != 15 {
             return Val::Reg(r);
         }
-        Val::Const(i.pc.wrapping_add(if i.thumb { 4 } else if late { 12 } else { 8 }))
+        Val::Pc(i.pc.wrapping_add(if i.thumb { 4 } else if late { 12 } else { 8 }))
     }
 
     fn base(&self, i: &Insn) -> Val {
         match i.rn {
-            Some(15) if i.thumb && i.imm.is_some() => Val::Const(i.pc.wrapping_add(4) & !3), // adr, a literal
+            Some(15) if i.thumb && i.imm.is_some() => Val::Pc(i.pc.wrapping_add(4) & !3), // adr, a literal
             r => self.reg(i, r.unwrap_or(0), i.rs.is_some()),
         }
     }

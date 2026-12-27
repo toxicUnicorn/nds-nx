@@ -4,8 +4,11 @@
 //! calls the program's directly. The program's module holds every function of its own that some run found.
 //! What an overlay's code reaches in another overlay is looked for there, again and again until nothing new is
 //! found: a call may lead from one overlay to the next, and from there to a third.
-use crate::arm::Arch;
-use crate::cpp::{name as function_name, Cpp};
+//!
+//! Code a program copies elsewhere before it runs it (into the ITCM, for speed), to a place it chooses as it runs, gets
+//! a module of its own that can be anywhere (`moving`): the runtime finds it by its bytes and tells it where it is.
+use crate::arm::{Arch, Insn, Op, Shift, AL};
+use crate::cpp::{name as function_name, Cpp, REACH};
 use crate::discover::{Function, Program};
 use crate::ir::{self, Around};
 use crate::memory::{Loaded, Map, Memory, Set};
@@ -38,7 +41,7 @@ pub struct Options {
 
 /// The version of the contract between the generated code and the runtime (ndskit/runtime/arm.h): raised with
 /// every change of arm.h that code made before cannot live with, together with core.cpp's nds_runtime_abi_N.
-pub const ABI: u32 = 1;
+pub const ABI: u32 = 2;
 
 /// What a run of the game showed (tools/profile.py): it only adds to what the analysis finds.
 #[derive(Default)]
@@ -228,6 +231,8 @@ struct Module {
     promote: Map<u32, u32>,
     hot: Set<u32>,
     start: Option<u32>,
+    /// Its code may be anywhere in memory: what it is built at is only where it was looked at.
+    moves: bool,
     /// For an overlay: its program's functions.
     program: Option<Arc<(String, Set<u32>)>>,
 }
@@ -264,6 +269,7 @@ impl Module {
             segs,
             stored: None,
             funcs,
+            moves: false,
             program: None,
         }
     }
@@ -315,7 +321,8 @@ impl Module {
     }
 
     fn source(&self, funcs: &[Arc<Function>]) -> (String, Vec<(u32, &'static str)>) {
-        let cpp = Cpp { program: self.program.as_ref().map_or("", |p| &p.0) };
+        let moves = self.overlay.as_ref().filter(|_| self.moves).map(|o| o.1.seg.base);
+        let cpp = Cpp { program: self.program.as_ref().map_or("", |p| &p.0), moves };
         let (ns, mut left) = (self.ns(), Vec::new());
         let mut o = format!("#include \"{ns}_funcs.h\"\n\nnamespace {ns} {{\nusing namespace nds{};\n\n", number(self.cpu));
         for (k, f) in funcs.iter().enumerate() {
@@ -393,13 +400,18 @@ impl Module {
         }
         // (arm.h: what `ARM_GUARD` and the like tell the runtime this module by)
         let here = self.overlay.as_ref().map_or(0, |o| o.0 + 1) << 20;
+        if self.moves {
+            o.push_str("extern uint32_t moved;\nextern uint8_t valid[];\nstatic const uint8_t* const here_valid = valid;\n");
+        }
         let _ = write!(o, "extern const ArmModule module;\nextern uint8_t valid[];\nenum : uint32_t {{ here = 0x{here:08X}u }};\n}}  // namespace {ns}\n");
         o
     }
 
     fn table(&self) -> String {
         let ns = self.ns();
-        let mut o = format!("#include \"{ns}_funcs.h\"\n\nnamespace {ns} {{\n\nstatic const ArmSegment segs[] = {{\n");
+        // (what says where moving code is, the runtime writes)
+        let kept = if self.moves { "static" } else { "static const" };
+        let mut o = format!("#include \"{ns}_funcs.h\"\n\nnamespace {ns} {{\n\n{kept} ArmSegment segs[] = {{\n");
         let mut segments = 0;
         let mut segment = |o: &mut String, base: u32, data: &[u8], kind: u32| {
             let _ = writeln!(o, "    {{0x{base:08X}u, 0x{:X}u, 0x{:08X}u, {kind}}},", data.len(), crc32(data));
@@ -412,7 +424,7 @@ impl Module {
         if let Some((base, data)) = &self.stored {
             segment(&mut o, *base, data, 3);
         }
-        o.push_str("};\n\nstatic const ArmFuncEntry funcs[] = {\n");
+        let _ = write!(o, "}};\n\n{kept} ArmFuncEntry funcs[] = {{\n");
         for f in &self.funcs {
             let _ = writeln!(o, "    {{0x{:08X}u, {}}},", f.key(), function_name(f.key()));
         }
@@ -424,7 +436,7 @@ impl Module {
         let list = |v: Vec<String>| v.join(", ");
         if !land.is_empty() {
             let land = list(land.iter().map(|t| format!("0x{t:08X}u")).collect());
-            let _ = write!(o, "static const uint32_t landings[] = {{{land}}};\n\n");
+            let _ = write!(o, "{kept} uint32_t landings[] = {{{land}}};\n\n");
         }
         let (mut ranges, mut first, mut crcs) = (String::new(), vec![0], String::new());
         let mut bytes = Vec::new();
@@ -439,19 +451,23 @@ impl Module {
             let _ = writeln!(crcs, "    0x{:08X}u,", crc32(&bytes));
         }
         let first = list(first.iter().map(|n| n.to_string()).collect());
-        let _ = write!(o, "static const ArmRange ranges[] = {{\n{ranges}    {{0, 0}}}};\n\n");
+        let _ = write!(o, "{kept} ArmRange ranges[] = {{\n{ranges}    {{0, 0}}}};\n\n");
         let _ = write!(o, "static const uint32_t first[] = {{{first}}};\n\n");
         let _ = write!(o, "static const uint32_t crcs[] = {{\n{crcs}    0}};\n\n");
         let _ = write!(o, "uint8_t valid[{}];\n\n", self.funcs.len().max(1));
+        if self.moves {
+            o.push_str("uint32_t moved;\n\n");
+        }
         let _ = writeln!(
             o,
-            "extern const ArmModule module = {{\"{}\", {}, segs, {segments}, funcs, {}, {}, {}, {}, ranges, first, crcs, valid}};",
+            "extern const ArmModule module = {{\"{}\", {}, segs, {segments}, funcs, {}, {}, {}, {}, ranges, first, crcs, valid, {}}};",
             self.name,
             number(self.cpu),
             self.funcs.len(),
             if land.is_empty() { "nullptr" } else { "landings" },
             land.len(),
             self.overlay.as_ref().map_or(-1, |o| o.0 as i64),
+            if self.moves { "&moved" } else { "nullptr" },
         );
         let _ = write!(o, "\n}}  // namespace {ns}\n");
         o
@@ -657,9 +673,143 @@ fn programs(rom: &Rom, opt: &Options, log: &mut dyn FnMut(String)) -> Result<Vec
                 whole.seeds.push(key);
             }
         }
-        out.extend(whole.modules(opt, log));
+        let found = whole.modules(opt, log);
+        // (numbered after a profile's; its own, where they were seen to run, are looked for first)
+        let first = FIRST_COPY + COPIES as u32;
+        let free = rom.overlays(cpu).iter().all(|o| o.id < FIRST_COPY);
+        let copied = if free { moving(&found, cpu, first, log) } else { Vec::new() };
+        for m in &copied {
+            let bytes = m.overlay.as_ref().map_or(0, |o| o.1.seg.data.len());
+            log(format!("{}: {bytes} bytes the program copies to run them elsewhere: {} functions", m.name, m.funcs.len()));
+        }
+        out.extend(found);
+        out.extend(copied);
     }
     Ok(out)
+}
+
+/// What r0-r3 hold at each call of a function, where the instructions right before it say so alone.
+fn call_arguments(m: &Module, f: &Function) -> Vec<[Option<u32>; 4]> {
+    let mut out = Vec::new();
+    let mut r: [Option<u32>; 16] = [None; 16];
+    let mut next = f.entry;
+    for &a in &f.code {
+        let Some(i) = m.mem.insn(a, f.thumb) else { break };
+        if a != next {
+            r = [None; 16];
+        }
+        next = a + i.size as u32;
+        if i.is_call() {
+            out.push([r[0], r[1], r[2], r[3]]);
+            [0, 1, 2, 3, 12, 14].iter().for_each(|&k| r[k] = None);
+            continue;
+        }
+        let v = value(m, &i, &r).filter(|_| i.cond == AL);
+        let writes = !i.op.is_store() && !i.op.is_compare() && i.op != Op::Stm;
+        for k in [i.rd, i.rd2].into_iter().flatten().filter(|_| writes) {
+            r[k as usize] = None;
+        }
+        if i.op == Op::Ldm {
+            (0..16).filter(|k| i.reglist >> k & 1 != 0).for_each(|k| r[k] = None);
+        }
+        if let Some(n) = i.rn.filter(|_| i.writeback) {
+            r[n as usize] = None;
+        }
+        if let (Some(d), Some(v)) = (i.rd, v) {
+            r[d as usize] = Some(v);
+        }
+    }
+    out
+}
+
+/// The constant an instruction puts in its register: a literal, an immediate, or simple sums and shifts of them (as
+/// compilers put numbers together).
+fn value(m: &Module, i: &Insn, r: &[Option<u32>; 16]) -> Option<u32> {
+    if i.op == Op::Ldr {
+        return i.target.filter(|_| i.literal_size().is_some()).and_then(|t| m.mem.u32(t));
+    }
+    let of = |k: Option<u8>| if k == Some(15) { None } else { r[k? as usize] };
+    let b = match (i.imm, i.rs) {
+        (Some(v), _) => v,
+        (None, None) => match i.shift {
+            Shift::None => of(i.rm)?,
+            Shift::Lsl if i.shift_imm < 32 => of(i.rm)? << i.shift_imm,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    match i.op {
+        Op::Mov => Some(b),
+        Op::Mvn => Some(!b),
+        Op::Add if i.rn == Some(15) => i.target,
+        Op::Add => Some(of(i.rn)?.wrapping_add(b)),
+        Op::Sub if i.rn != Some(15) => Some(of(i.rn)?.wrapping_sub(b)),
+        _ => None,
+    }
+}
+
+/// The code a program copies elsewhere to run it there, each as a module that can be anywhere. A call is taken for a
+/// copy by its arguments, as the SDK's copies and C's have them: source, destination, size; destination, source, size;
+/// or a DMA channel first; the source an address of the program's own (or the overlay's), the size a number, and what lies
+/// there code from its first instruction on. Where it goes is mostly not to be known: a game puts it where the ITCM has
+/// room as it runs. Nothing is risked by a wrong guess: a function of these runs only where its very bytes are found.
+fn moving(modules: &[Module], cpu: Cpu, first: u32, log: &mut dyn FnMut(String)) -> Vec<Module> {
+    const SIZES: std::ops::RangeInclusive<u32> = 0x80..=0x10000;
+    let mut seen: BTreeSet<Vec<u8>> = BTreeSet::new();
+    let mut out: Vec<Module> = Vec::new();
+    let mut left = 0;
+    for m in modules {
+        for args in m.funcs.iter().flat_map(|f| call_arguments(m, f)) {
+            let channel = args[0].is_some_and(|n| n < 4);
+            for (from, size) in [(0, 2), (1, 2), (1, 3)].into_iter().filter_map(|(s, n)| Some((args[s]?, args[n]?)).filter(|_| n == 2 || channel)) {
+                if from % 4 != 0 || size % 4 != 0 || !SIZES.contains(&size) || !m.mem.inside(from, size) {
+                    continue;
+                }
+                let mut data = Vec::with_capacity(size as usize);
+                m.mem.slice(from, from + size, &mut data);
+                if !seen.insert(data.clone()) {
+                    continue;
+                }
+                let id = first + out.len() as u32;
+                match movable(data, cpu, id) {
+                    Some(_) if out.len() == COPIES => left += 1,
+                    found => out.extend(found),
+                }
+            }
+        }
+    }
+    if left > 0 {
+        log(format!("ARM{}: {left} more blocks of code are copied: left to the interpreter, more than {COPIES}", number(cpu)));
+    }
+    out
+}
+
+/// Bytes as moving code, when they are code: what is reached from the first one is, all of it.
+fn movable(data: Vec<u8>, cpu: Cpu, id: u32) -> Option<Module> {
+    // looked at far from every address of the DS's; and no number in it lies near there, to be taken for one of its own
+    let words: Vec<u32> = data.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b)).collect();
+    let near = |at: u32| words.iter().any(|w| w.wrapping_sub(at - REACH) < 2 * REACH + 0x2_0000);
+    let at = [0x4000_0000, 0x5000_0000, 0x6000_0000, 0x7000_0000, 0x9000_0000u32].into_iter().find(|&at| !near(at))?;
+    let seg = Loaded::new(Segment { base: at, data, overlay: Some(id) });
+    let segs = vec![seg.clone()];
+    // ARM code, or Thumb when it begins as a compiler's function does (nearly anything reads as Thumb): push {..., lr}
+    let thumb = words.first().is_some_and(|w| w >> 8 & 0xFF == 0xB5);
+    let key = at | thumb as u32;
+    let run = Program::new(&segs, arch(cpu), &[key], None).run();
+    let mut m = Module::new(format!("ARM{}_OV{id}", number(cpu)), cpu, segs, run, Some(seg));
+    // (one that saves a context, for another place to load: such a call waits at an address that is known, not at one
+    // that moves)
+    if !m.landings.is_empty() || !m.returns_twice.is_empty() {
+        return None;
+    }
+    let start = m.funcs.iter().find(|f| f.key() == key)?;
+    let instructions: usize = m.funcs.iter().filter(|f| !f.conflict).map(|f| f.code.len()).sum();
+    let plain = |f: &Function| !f.conflict && !ir::is_not_code(&m.mem, f) && ir::lower(&m.around(m.opts), f).is_ok();
+    if !plain(start) || instructions < 16 {
+        return None;
+    }
+    m.moves = true;
+    Some(m)
 }
 
 /// Written only when it changes: a build after a small change compiles only what that touched.
