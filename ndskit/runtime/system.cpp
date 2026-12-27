@@ -112,6 +112,24 @@ static uint32_t dma_count(int cpu, int ch, uint16_t ctl) {
     return n ? n : maxn;
 }
 
+// The ARM9's memory as its bus has it, where the DMA is: the ITCM and the DTCM are the CPU core's own, and not there
+// (GBATEK, "DS Memory Control - Cache and TCM"). Main RAM goes on under the DTCM; below it nothing answers: a read gives
+// 0, a write is lost. (A game that hands a null pointer to its copy routine would else lose the interrupt handler, which
+// lies where the ITCM begins.)
+static uint8_t* bus9_main(uint32_t a) { return a >> 24 == 0x02 ? g_main + (a & 0x3FFFFFu) : nullptr; }
+template <class T> static T bus9_ld(uint32_t a) {
+    T v = 0;
+    if (const uint8_t* p = bus9_main(a)) std::memcpy(&v, p, sizeof v);
+    else if (a >= 0x02000000u) v = (T)nds_io_read(9, a, sizeof v);
+    return v;
+}
+template <class T> static void bus9_st(uint32_t a, T v) {
+    [[maybe_unused]] const uint32_t more = sizeof v - 1;     // (a watch on any byte of it; 32 bits, as the addresses are)
+    NDS_WATCH(a - g_watch_lo + more < g_watch_len + more, 9, a, v, (int)sizeof v);
+    if (uint8_t* p = bus9_main(a)) { NDS_JOURNAL(p, sizeof v); std::memcpy(p, &v, sizeof v); nds_stored(p, sizeof v); }
+    else if (a >= 0x02000000u) nds_io_write(9, a, v, sizeof v);
+}
+
 static void dma_run(int cpu, int ch) {
     Dma& d = g_dma[ci(cpu)][ch];
     // to the geometry engine: all of it the 3D's time, not one look at the clock a word
@@ -123,25 +141,25 @@ static void dma_run(int cpu, int ch) {
     int32_t ds = dctl == 1 ? -(int32_t)unit : dctl == 2 ? 0 : (int32_t)unit;
     int32_t ss = sctl == 1 ? -(int32_t)unit : sctl == 2 ? 0 : (int32_t)unit;
     uint32_t s = d.src, t = d.dst;
-    // (only where the slow path would reach gx_write: GXFIFO itself, no DTCM over it, nothing counting or watching)
+    // (only where the slow path would reach gx_write: GXFIFO itself, nothing counting or watching)
     bool watched = false;
 #ifndef NDS_NO_DEBUG
     watched = g_watch_lo != 0 || g_watch_len != 0;   // any watch at all (a 32-bit store looks 3 bytes ahead)
 #endif
     if (cpu == 9 && unit == 4 && (t & 0xFFFFFFC0u) == 0x04000400u && (ds == 0 || (ds > 0 && (t & 0x3Fu) + 4 * d.count <= 0x40)) &&
-        !g_count_io && !watched && !nds_fast<9>(t)) {
+        !g_count_io && !watched) {
         // to GXFIFO (most of a 3D game's DMA): each word straight to the geometry engine
-        for (uint32_t i = 0; i < d.count; ++i, s += ss) { GXT(gxt_dma_at(cpu, ch, s);) gx_fifo(nds9::ld32(s & ~3u)); }
+        for (uint32_t i = 0; i < d.count; ++i, s += ss) { GXT(gxt_dma_at(cpu, ch, s);) gx_fifo(bus9_ld<uint32_t>(s & ~3u)); }
         t += (uint32_t)(ds * (int32_t)d.count);
     } else
     for (uint32_t i = 0; i < d.count; ++i) {
         GXT(gxt_dma_at(cpu, ch, s);)
         if (unit == 4) {
-            uint32_t v = cpu == 9 ? nds9::ld32(s & ~3u) : nds7::ld32(s & ~3u);
-            cpu == 9 ? nds9::st32(t & ~3u, v) : nds7::st32(t & ~3u, v);
+            uint32_t v = cpu == 9 ? bus9_ld<uint32_t>(s & ~3u) : nds7::ld32(s & ~3u);
+            cpu == 9 ? bus9_st<uint32_t>(t & ~3u, v) : nds7::st32(t & ~3u, v);
         } else {
-            uint32_t v = cpu == 9 ? nds9::ld16(s & ~1u) : nds7::ld16(s & ~1u);
-            cpu == 9 ? nds9::st16(t & ~1u, v) : nds7::st16(t & ~1u, v);
+            uint32_t v = cpu == 9 ? bus9_ld<uint16_t>(s & ~1u) : nds7::ld16(s & ~1u);
+            cpu == 9 ? bus9_st<uint16_t>(t & ~1u, (uint16_t)v) : nds7::st16(t & ~1u, v);
         }
         s += ss; t += ds;
     }

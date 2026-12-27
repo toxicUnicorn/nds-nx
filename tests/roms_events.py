@@ -254,6 +254,54 @@ def units(cpu, wrong):
     return p
 
 
+def dma_tcm(wrong=False):
+    """The ARM9's DMA and the TCMs, which are the core's own and not on its bus (GBATEK, "Cache and TCM"; melonDS reads 0
+    where only the ITCM is): a DMA into the ITCM (a null pointer among them) changes nothing there and ends as any other,
+    one out of it gives 0; under the DTCM it finds main RAM. The CPU's own stores do reach both. wrong: the ITCM's word is
+    taken to be the DMA's."""
+    p, moved = Cases(9, "DMA"), 0x02320000
+    out, one = 0x02310000, WORDS[0]
+    p.data("src", WORDS)
+    p.data("ones", (0x17C00001,) * 4)
+    p.data("none", (0,) * 4)
+    for ch in range(4):
+        for bits, control in ((32, 0xC4000004), (16, 0xC0000008)):
+            for place in (0, 0x00002000, 0x01FF8100):
+                how = "channel %d, %d bits, %08X" % (ch, bits, place)
+                p.fill(place, 0x17C00001, 4)
+                p.st(IF, 0xF00)
+                dma(p, ch, "src", place, control)
+                p.same(place, "src" if wrong and not (ch or place) and bits == 32 else "ones", 4, how + ": the ITCM as the CPU left it", width=bits)
+                p.mem_is(0x040000B8 + 12 * ch, control & 0x7FFFFFFF, how + ": the DMA over", 0)
+                p.ld(4, IF)
+                p.mask(4, 0xF00)
+                p.check(4, 0x100 << ch, how + ": its interrupt", 0, "IF")
+        p.fill(out, GUARD, 4)
+        dma(p, ch, 0x00002000, out, 0x84000004)
+        p.same(out, "none", 4, "channel %d out of the ITCM: 0" % ch, width=32)
+    # main RAM with the DTCM over it, as the DMA and as the CPU have it (no call while it is moved: words one by one)
+    p.st(moved + 0x100, 0x3A130001)
+    p.st(moved + 0x104, 0x3A130002)
+    p.word(0xEE198F11)                                  # mrc p15, 0, r8, c9, c1, 0: where it is
+    p.li(0, moved | 0x0A)
+    p.word(0xEE090F11)                                  # mcr p15, 0, r0, c9, c1, 0
+    p.st(moved + 0x100, 0x0D7C0001)
+    p.st(moved + 0x104, 0x0D7C0002)
+    dma(p, 3, moved + 0x100, out, 0x84000001)
+    dma(p, 3, "src", moved + 0x104, 0x84000001)
+    p.mem_is(out, 0x3A130001, "a DMA out of main RAM under the DTCM")
+    p.mem_is(moved + 0x104, 0x0D7C0002, "a DMA there: the DTCM as it was", where="DTCM")
+    p.word(0xEE098F11)                                  # back
+    p.mem_is(moved + 0x104, one, "a DMA there: main RAM has it")
+    p.mem_is(moved + 0x100, 0x3A130001, "main RAM under the CPU's store")
+    p.st(0x03000100, 0x0D7C0003)                        # (where the BIOS leaves the DTCM, over the shared WRAM)
+    dma(p, 3, "src", 0x03000100, 0x84000001)
+    p.mem_is(0x03000100, 0x0D7C0003, "a DMA to 03000100 under the DTCM: the DTCM as it was", where="DTCM")
+    p.st(0x00002000, 0x0C900001)
+    p.mem_is(0x01FFA000, 0x0C900001, "the CPU's store into the ITCM", where="ITCM")
+    return cartridge_of(p, idle7(), 82, **({"fails": (9, "channel 0, 32 bits, 00000000: the ITCM as the CPU left it")} if wrong else {}))
+
+
 def dma_modes(wrong=False):
     """DMA that waits for something, and a count of 0. ARM9: HBlank (lines 0-191 only: "paused during V-Blank"), with
     repeat and without, stopped before the first; GXFIFO; the GBA slot, which is not there. ARM7: a count of 0 is 4000h
