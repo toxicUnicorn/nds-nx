@@ -32,6 +32,7 @@ static inline u64 armGetSystemTick() { return 0; }
 #define display_read3d_soon dk_soon
 #include "../platform/switch/display_dk.cpp"
 #include <GL/glcorearb.h>
+#include <array>
 #include <cstdarg>
 #include <cstdlib>
 #include <dlfcn.h>
@@ -40,7 +41,7 @@ static inline u64 armGetSystemTick() { return 0; }
 #include <sstream>
 
 Settings g_set;
-const char* const kGpuTests[] = {"", "", "", ""};
+const char* const kGpuTests[] = {"", "", "", "", ""};
 void nds_note(const char* f, ...) { va_list a; va_start(a, f); std::vfprintf(stderr, f, a); va_end(a); std::fputc('\n', stderr); }
 void nds_once(const char*, uint32_t, const char* f, ...) { va_list a; va_start(a, f); std::vfprintf(stderr, f, a); va_end(a); std::fputc('\n', stderr); }
 static void (*g_fatal)();                           // what is done of the game's end (ndskit's g_exit_hook)
@@ -68,7 +69,8 @@ void nds_fatal(const char* f, ...) { va_list a; va_start(a, f); std::vfprintf(st
     X(PFNGLNAMEDFRAMEBUFFERDRAWBUFFERSPROC, glNamedFramebufferDrawBuffers) X(PFNGLBINDFRAMEBUFFERPROC, glBindFramebuffer)     \
     X(PFNGLCHECKNAMEDFRAMEBUFFERSTATUSPROC, glCheckNamedFramebufferStatus) X(PFNGLCLEARNAMEDFRAMEBUFFERFVPROC, glClearNamedFramebufferfv) \
     X(PFNGLCLEARNAMEDFRAMEBUFFERIVPROC, glClearNamedFramebufferiv) X(PFNGLGENQUERIESPROC, glGenQueries) X(PFNGLBEGINQUERYPROC, glBeginQuery) \
-    X(PFNGLENDQUERYPROC, glEndQuery) X(PFNGLGETQUERYOBJECTUI64VPROC, glGetQueryObjectui64v) X(PFNGLPIXELSTOREIPROC, glPixelStorei)
+    X(PFNGLENDQUERYPROC, glEndQuery) X(PFNGLGETQUERYOBJECTUI64VPROC, glGetQueryObjectui64v) X(PFNGLPIXELSTOREIPROC, glPixelStorei) \
+    X(PFNGLPOLYGONOFFSETPROC, glPolygonOffset) X(PFNGLDELETEQUERIESPROC, glDeleteQueries)
 #define X(T, n) static T n;
 GL_ALL(X)
 #undef X
@@ -125,6 +127,7 @@ static Img& of(const DkImage* i) { return *(Img*)i; }
 struct Lay { DkImageFormat format; uint32_t w, h; };
 static struct {
     GLuint fbo, vao, program;
+    bool depth_alone = false;                         // no fragment shader bound
     DkDepthStencilState ds = [] { DkDepthStencilState s; dkDepthStencilStateDefaults(&s); return s; }();
     uint32_t write = 0xFF, ref = 0, mask = 0xFF;
     DkGpuAddr corners = 0;                          // buffer 0: each vertex begins with its place on the screen
@@ -214,13 +217,14 @@ void dkCmdBufClearDepthStencil(DkCmdBuf, bool depth, float d, uint8_t mask, uint
     const GLint v = s;
     if (mask) glClearNamedFramebufferiv(G.fbo, GL_STENCIL, 0, &v);
 }
-void dkCmdBufBindShaders(DkCmdBuf, uint32_t, DkShader const* const s[], uint32_t) {
+void dkCmdBufBindShaders(DkCmdBuf, uint32_t, DkShader const* const s[], uint32_t n) {
     static std::map<std::pair<GLuint, GLuint>, GLuint> made;
-    GLuint& p = made[{g_shaders.at(s[0]), g_shaders.at(s[1])}];
+    const GLuint f = n > 1 ? g_shaders.at(s[1]) : 0;     // (none: the depth alone)
+    GLuint& p = made[{g_shaders.at(s[0]), f}];
     if (!p) {
         p = glCreateProgram();
         glAttachShader(p, g_shaders.at(s[0]));
-        glAttachShader(p, g_shaders.at(s[1]));
+        if (f) glAttachShader(p, f);
         glLinkProgram(p);
         GLint ok = 0;
         glGetProgramiv(p, GL_LINK_STATUS, &ok);
@@ -229,6 +233,7 @@ void dkCmdBufBindShaders(DkCmdBuf, uint32_t, DkShader const* const s[], uint32_t
         if (!ok) nds_fatal("the shaders do not link: %s", log);
     }
     glUseProgram(p);
+    G.depth_alone = !f;
 }
 void dkCmdBufBindUniformBuffers(DkCmdBuf, DkStage, uint32_t first, DkBufExtents const b[], uint32_t n) {
     for (uint32_t i = 0; i < n; ++i) glBindBufferBase(GL_UNIFORM_BUFFER, first + i, buffer(b[i].addr, b[i].size));
@@ -243,7 +248,9 @@ void dkCmdBufBindRasterizerState(DkCmdBuf, DkRasterizerState const* r) {
     if (r->cullMode != DkFace_None) nds_fatal("culling: not known here");
     glDisable(GL_CULL_FACE);
     on(GL_DEPTH_CLAMP, r->depthClampEnable);
+    on(GL_POLYGON_OFFSET_FILL, r->depthBiasEnableMask & DkPolygonFlag_Fill);
 }
+void dkCmdBufSetDepthBias(DkCmdBuf, float constant, float, float slope) { glPolygonOffset(slope, constant); }
 void dkCmdBufBindDepthStencilState(DkCmdBuf, DkDepthStencilState const* s) { G.ds = *s; }
 void dkCmdBufSetStencil(DkCmdBuf, DkFace, uint8_t write, uint8_t ref, uint8_t mask) { G.write = write; G.ref = ref; G.mask = mask; }
 void dkCmdBufBindColorState(DkCmdBuf, DkColorState const* c) {
@@ -270,6 +277,24 @@ void dkCmdBufBindVtxBuffers(DkCmdBuf, uint32_t first, DkBufExtents const b[], ui
     }
 }
 static uint64_t g_drawn;                            // vertices
+// The two counts of a job, stopped for a draw with no fragment shader and taken up again.
+static std::vector<std::array<GLuint, 2>> g_counts;
+static bool g_counting;
+static void count_on(bool on) {
+    static const GLenum what[2] = {GL_FRAGMENT_SHADER_INVOCATIONS, GL_SAMPLES_PASSED};
+    if (on == g_counting) return;
+    g_counting = on;
+    if (on) { g_counts.push_back({}); glGenQueries(2, g_counts.back().data()); }
+    for (int i = 0; i < 2; ++i) if (on) glBeginQuery(what[i], g_counts.back()[(size_t)i]); else glEndQuery(what[i]);
+}
+static std::array<uint64_t, 2> counted() {
+    std::array<uint64_t, 2> n{};
+    count_on(false);
+    for (auto& q : g_counts) for (size_t i = 0; i < 2; ++i) { uint64_t c = 0; glGetQueryObjectui64v(q[i], GL_QUERY_RESULT, &c); n[i] += c; }
+    for (auto& q : g_counts) glDeleteQueries(2, q.data());
+    g_counts.clear();
+    return n;
+}
 static double g_covered;
 void dkCmdBufDraw(DkCmdBuf, DkPrimitive prim, uint32_t count, uint32_t, uint32_t first, uint32_t) {
     g_drawn += count;
@@ -299,6 +324,7 @@ void dkCmdBufDraw(DkCmdBuf, DkPrimitive prim, uint32_t count, uint32_t, uint32_t
     glStencilFuncSeparate(GL_BACK, compare(s.stencilBackCompareOp), (GLint)G.ref, G.mask);
     glStencilOpSeparate(GL_FRONT, stencil_op(s.stencilFrontFailOp), stencil_op(s.stencilFrontDepthFailOp), stencil_op(s.stencilFrontPassOp));
     glStencilOpSeparate(GL_BACK, stencil_op(s.stencilBackFailOp), stencil_op(s.stencilBackDepthFailOp), stencil_op(s.stencilBackPassOp));
+    count_on(!G.depth_alone);                      // (with no fragment shader none is run, whatever this OpenGL counts)
     glDrawArrays((GLenum)prim, (GLint)first, (GLsizei)count);
 }
 }
@@ -526,23 +552,17 @@ int main(int argc, char** argv) {
     if (lists) return order(argv[3]);
     Slot& S = slots[0];
     S.vtx = b_data.take(kVtxBytes, 0x100); S.tex = b_data.take(kTexBytes, 0x100); S.pal = b_data.take(kPalBytes, 0x100); S.ubo = b_data.take(kUboBytes, 0x100);
-    GLuint q[2];
-    glGenQueries(2, q);
     for (int k = 2, n = 1; k < argc; k += 3, ++n) {
         Render3dJob J = load(argv[k]);
         J.serial = J.tex_serial = (uint64_t)n;
         const int scale = std::atoi(argv[k + 1]);
         Target& T = scale == 1 ? t_one : t_view;
         if (T.scale != scale) make_target(T, scale, scale == 1 ? IMG_ONE_COL : IMG_WIN_COL);
-        glBeginQuery(GL_FRAGMENT_SHADER_INVOCATIONS, q[0]);
-        glBeginQuery(GL_SAMPLES_PASSED, q[1]);
+        count_on(true);
         g_drawn = 0;
         g_covered = 0;
         const int id = render_draw(nullptr, S, J, T);
-        glEndQuery(GL_FRAGMENT_SHADER_INVOCATIONS);
-        glEndQuery(GL_SAMPLES_PASSED);
-        GLuint64 c[2] = {};
-        for (int i = 0; i < 2; ++i) glGetQueryObjectui64v(q[i], GL_QUERY_RESULT, &c[i]);
+        const std::array<uint64_t, 2> c = counted();
         const size_t W = 256 * (size_t)scale, H = 192 * (size_t)scale;
         std::vector<uint8_t> px(W * H * 4);
         glGetTextureImage(of(&image_of(T, id)).tex, 0, GL_RGBA, GL_UNSIGNED_BYTE, (GLsizei)px.size(), px.data());

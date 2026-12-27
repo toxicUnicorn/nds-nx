@@ -163,15 +163,15 @@ def scenes_right(n, these, pictures, scales, say=True):
 
 # ---- depth: jobs made here ------------------------------------------------------------------------------------
 def job_file(path, tris, clear_depth=0x7FFF, wbuffer=True, disp=0, clear=31 << 16, fog=(0, 0, bytes(32)), tex=bytes(0x80000), pal=bytes(0x18000), of=(0, 0, 0), attr=0x001F80C0, ref=0, each=None, st=lambda x, y: (x, y), toon=(0,) * 32):
-    """tris: [((ix, iy, w) * 3, 15-bit colour)], opaque. Each corner's z is its w (a Z frame does not come here).
+    """tris: [((ix, iy, w) * 3, 15-bit colour)], opaque. A corner may have a z behind its w; it is 0 else.
     of: the polygons' texture, its palette and whether they are translucent; a texel for each pixel of the DS.
     each: (attributes, texture, translucent) of each polygon, in place of attr and of. st: the texel at a corner."""
     verts, polys = [], []
     for k, (corners, colour) in enumerate(tris):
-        for x, y, w in corners:
+        for x, y, w, *z in corners:
             # (well inside a step of the shader's 6 bits; 63, the brightest, under a texture: it is left as it is)
             c = [(colour >> 5 * i & 31) + (.75 if of[0] else .25) for i in range(3)]
-            verts.append(scenes.VERTEX.pack(round((x / 128 - 1) * w), round((1 - y / 96) * w), 0, w, x, y, *c, *st(x, y)))
+            verts.append(scenes.VERTEX.pack(round((x / 128 - 1) * w), round((1 - y / 96) * w), z[0] if z else 0, w, x, y, *c, *st(x, y)))
         polys.append(scenes.POLY.pack(3 * k, 3, each[k][0], each[k][1], 0, each[k][2], 1) if each else scenes.POLY.pack(3 * k, 3, attr | (k % 63 + 1) << 24, *of, 1))
     head = scenes.HEAD.pack(b"NDS3D2\0\0", len(verts), len(polys), disp, wbuffer, clear, clear_depth, 0, ref, *[0] * 8, *fog, *toon)
     with open(path, "wb") as f:
@@ -407,6 +407,47 @@ def kinds(n, exe, out):
         n.check("behind a polygon of format %d, texels %s: colours of another" % (fmt, of), bad, 0)
         if of == "f":
             n.check("behind a polygon of format %d, all of it seen: nothing hidden is worked out" % fmt, int(p.stdout.split("shaded ")[1].split()[0]), 256 * 192)
+    def rect(x0, y0, x1, y1, w):
+        return [((x0, y0, w), (x1, y0, w), (x1, y1, w)), ((x0, y0, w), (x1, y1, w), (x0, y1, w))]
+    # opaque polygons in any order, whole and with holes, slanting from the eye to far away, in one plane, of the test
+    # "equal", wireframes, then translucent ones and shadows, with and without edges and fog: their depth goes ahead of them
+    # (display_dk.cpp, ahead). The picture is that of a frame where it does not: one that begins with a translucent polygon
+    # (here of no pixel), which no game's does
+    q = random.Random(5)
+    whole_tex = texels_of(q, 6, "c")
+    for i in range(65536):                              # (format 4: a third of it clear)
+        whole_tex[i] = 0 if (i // 256 // 24 + i % 256 // 24) % 3 == 0 else i % 255 + 1
+    same = less = more = 0
+    for k in range(80):
+        byw, polys = k % 2 > 0, []
+        for _ in range(q.choice((3, 8, 20))):
+            near, far = q.choice(((0xE00, 0xE00), (0xF00, 0xF00), (0x1000, 0x1000), (0x20, 0x200000), (0x800, 0x3000)))
+            x, y, sx, sy = q.randrange(-40, 180), q.randrange(-40, 120), q.randrange(40, 300), q.randrange(40, 240)
+            alpha = q.choice((31,) * 9 + (0,))
+            attr = q.choice((0xC0,) * 5 + (0x40C0,)) | q.randrange(1, 6) << 24 | alpha << 16
+            holes = q.random() < .3
+            # (Z, of w: the near plane, a hair from it, between, a hair from the far one; each end its own)
+            zn, zf = ((round(v * w) for v, w in ((q.choice((-1, -1, -.999, -.5, 0, 0, .5, .999)), near), (q.choice((-1, -.999, 0, 0, .5, .999, 1)), far))))
+            polys += [(t, q.choice((0x7FFF, 0x001F, 0x7C1F, 0x03E0, 0x7C00)), attr, 3 << 16 | 5 << 20 | 5 << 23 | 4 << 26 | 1 << 29 if holes else 0, 0)
+                      for t in (((x, y, far, zf), (x + sx, y, far, zf), (x + sx, y + sy, near, zn)), ((x, y, far, zf), (x + sx, y + sy, near, zn), (x, y + sy, near, zn)))]
+        for _ in range(q.randrange(4)):
+            x, y, w = q.randrange(0, 150), q.randrange(0, 100), q.choice((0xD00, 0xF00, 0x1800))
+            attr = q.choice((0xC0 | 12 << 16 | 1 << 24, 0x8C0 | 20 << 16 | 2 << 24, 0xF0 | 15 << 16, 0xF0 | 15 << 16 | 3 << 24))
+            polys += [(t, 0x7FE0, attr, 0, 1) for t in rect(x, y, x + 90, y + 80, w)]
+        first = (((0, 0, 0x1000),) * 3, 0, 0xC0 | 12 << 16, 0, 1)
+        seen = []
+        for these_polys in (polys, [first] + polys):
+            path = os.path.join(out, "ahead%d-%d.3d" % (k, len(seen)))
+            job_file(path, [p[:2] for p in these_polys], disp=9 | (0, 0x20, 0xA0, 0x80)[k // 4 % 4] | 10 << 8, tex=whole_tex, pal=pal, wbuffer=byw, fog=(0x1234, 0, bytes(range(0, 128, 4))),
+                     clear=0x3F1F8000, each=[(a, x, tr) for _, _, a, x, tr in these_polys])
+            p = subprocess.run([exe, SHADERS, path, "3", path + ".rgba"], capture_output=True, text=True, timeout=60)
+            with open(path + ".rgba", "rb") as f:
+                seen.append((f.read(), int(p.stdout.split("shaded ")[1].split()[0])))
+        same += seen[0][0] == seen[1][0]
+        less += seen[0][1] < .9 * seen[1][1]
+        more += seen[0][1] > seen[1][1]
+    n.check("the depth ahead: the pictures without it", same, 80)
+    n.check("the depth ahead: more worked out for none, a tenth less for a fifth", (more, less >= 16), (0, True))
     # a mask of a shadow, a polygon of which nothing is seen, another mask: the first one's marks are gone
     tri = lambda x0, x1: [((x0, 0, 0x1100), (x1, 0, 0x1100), (x1, 192, 0x1100)), ((x0, 0, 0x1100), (x1, 192, 0x1100), (x0, 192, 0x1100))]      # noqa: E731
     near = lambda q: [tuple((x, y, 0xE00) for x, y, _ in t) for t in q]                                                                        # noqa: E731
@@ -423,8 +464,6 @@ def kinds(n, exe, out):
     n.check("a mask and a shadow of alpha 15, none under 16: no shadow", [px[4 * (96 * 256 + x)] > 200 for x in (64, 192)], [True, True])
     # shadows under many figures, one after another: each mask begins with no marks (one that was not taken away would show
     # in the last shadow, which lies over all), and to take them away costs no layer over the screen
-    def rect(x0, y0, x1, y1, w):
-        return [((x0, y0, w), (x1, y0, w), (x1, y1, w)), ((x0, y0, w), (x1, y1, w), (x0, y1, w))]
     spots, polys = [(16 + 32 * (k % 7), 8 + 45 * (k // 7)) for k in range(28)], []
     for x, y in spots:
         polys += [(t, 0x7C00, mask, 0, 1) for t in rect(x, y, x + 12, y + 9, 0x1100)] + [(t, 0, shade, 0, 1) for t in rect(x, y, x + 6, y + 9, 0xE00)]

@@ -27,7 +27,7 @@ struct Settings {
 extern Settings g_set;
 extern const char* const kLayoutNames[];
 extern const int kLayoutCount;
-enum { TEST_NONE, TEST_NO_TEXTURES, TEST_NO_TRANSLUCENT, TEST_NO_FOG, TEST_N };
+enum { TEST_NONE, TEST_NO_TEXTURES, TEST_NO_TRANSLUCENT, TEST_NO_FOG, TEST_NO_AHEAD, TEST_N };
 extern const char* const kGpuTests[];
 const int kSlotCount = 9;
 

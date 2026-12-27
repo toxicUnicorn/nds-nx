@@ -440,6 +440,33 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
         vs.push_back(v);
     }
     if (marks_edges) sides.resize(vs.size());
+    // The depth alone first, of the opaque polygons all of which is seen, a little farther than it is: then the GPU works
+    // out next to nothing that one of them hides, in whatever order the game gave them. The picture is the same. At each
+    // pixel, of all drawn, the first that is as near as the nearest of these passes the test with this depth there as
+    // without it, and it is opaque: colour, depth, ID and the rest are its own, whatever was there. What is drawn after it
+    // finds all as it would have been; what was drawn before it, or not drawn, is not seen. So no further than the first
+    // translucent polygon (the opaque ones come before), and not those of the test "equal", brought nearer as they are.
+    // Not where they cover less than the picture: they can hide little. Nor at the DS's own size, where it is all quick.
+    static std::vector<std::pair<uint32_t, uint32_t>> ahead;    // first, how many
+    ahead.clear();
+    if (T.scale > 1 && g_set.gpu_test != TEST_NO_AHEAD) {
+        double area = 0;                            // (twice the triangles')
+        for (const Run& r : runs) {
+            if (r.kind != 0 && r.kind != 3) break;
+            if (r.kind != 0 || r.eq) continue;
+            bool room = true;                       // (none is farther by a last place of 0: a triangle on the near plane)
+            for (uint32_t i = r.first; i + 2 < r.first + r.n; i += 3) {
+                const float *a = vs[i].pos, *b = vs[i + 1].pos, *c = vs[i + 2].pos;
+                area += std::fabs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]));
+                room = room && std::max({a[2], b[2], c[2]}) > 1e-6f;
+            }
+            if (!r.solid || !(room || J.wbuffer)) continue;
+            if (!ahead.empty() && ahead.back().first + ahead.back().second == r.first) ahead.back().second += r.n;
+            else ahead.push_back({r.first, r.n});
+        }
+        // (nor in very many pieces: the command memory is for the scene's own runs)
+        if (area <= 2 * 256 * 192 || ahead.size() > 500) ahead.clear();
+    }
     // (the vertices, then their sides in the same buffer)
     const size_t each = sizeof(Vtx) + (marks_edges ? sizeof(Side) : 0);
     size_t held = vs.size();
@@ -475,7 +502,6 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
         const DkShader* sh[] = {&s_render_v.sh, &f.sh};
         dkCmdBufBindShaders(cmd, DkStageFlag_GraphicsMask, sh, 2);
     };
-    shaders(s_render_f);
     dkCmdBufBindVtxAttribState(cmd, attribs, 7);
     dkCmdBufBindVtxBufferState(cmd, vbuf, marks_edges ? 2 : 1);
     dkCmdBufBindVtxBuffer(cmd, 0, b_data.gpu(S.vtx), (uint32_t)bytes);
@@ -491,7 +517,35 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     dkRasterizerStateDefaults(&rs);
     rs.cullMode = DkFace_None;
     rs.depthClampEnable = 1;                         // the lists are clipped already: nothing more is cut near or far
+    if (!ahead.empty()) {
+        const DkShader* sh[] = {&s_render_v.sh};     // (no fragment shader: nothing but the depth)
+        dkCmdBufBindShaders(cmd, DkStageFlag_GraphicsMask, sh, 1);
+        // (the GPU's own bias, in last places of the triangle's nearest depth: the polygon itself, its depth worked out in
+        // the same way, is then nearer everywhere, however far it goes away from the eye)
+        rs.depthBiasEnableMask = DkPolygonFlag_Fill;
+        dkCmdBufBindRasterizerState(cmd, &rs);
+        rs.depthBiasEnableMask = 0;
+        dkCmdBufSetDepthBias(cmd, J.wbuffer ? -8.0f : 8.0f, 0, 0);
+        DkDepthStencilState ds;
+        dkDepthStencilStateDefaults(&ds);
+        ds.depthTestEnable = 1;
+        ds.depthWriteEnable = 1;
+        ds.depthCompareOp = J.wbuffer ? DkCompareOp_Greater : DkCompareOp_Less;
+        dkCmdBufBindDepthStencilState(cmd, &ds);
+        DkColorState cs;
+        dkColorStateDefaults(&cs);
+        dkCmdBufBindColorState(cmd, &cs);
+        DkColorWriteState cw;
+        dkColorWriteStateDefaults(&cw);
+        dkColorWriteStateSetMask(&cw, 0, 0);
+        dkColorWriteStateSetMask(&cw, 1, 0);
+        dkCmdBufBindColorWriteState(cmd, &cw);
+        for (auto [first, n] : ahead)
+            if (first < bytes / sizeof(Vtx)) dkCmdBufDraw(cmd, DkPrimitive_Triangles, (uint32_t)std::min<size_t>(n, bytes / sizeof(Vtx) - first), 1, first, 0);
+    }
     dkCmdBufBindRasterizerState(cmd, &rs);
+    fragments(S, 0);
+    shaders(s_render_f);
     // The stencil, as the DS keeps beside each pixel (and melonDS's OpenGL renderer lays it out): the ID of the
     // polygon last drawn there (bits 0-5), whether that one was translucent (bit 6), and the shadow mark a mask
     // leaves (bit 7). A translucent polygon is not blended into a pixel a translucent polygon of its own ID drew (a
@@ -701,9 +755,9 @@ int render_draw(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
         dkCmdBufDraw(cmd, DkPrimitive_Triangles, 3, 1, 0, 0);
         dkCmdBufBarrier(cmd, DkBarrier_Fragments, 0);
     }
-    fragments(S, 0);
     S.list.drew = J.valid && !J.polys.empty();
-    if (S.list.drew) draw_polys(cmd, S, J, T);
+    if (S.list.drew) draw_polys(cmd, S, J, T);      // (what passes is counted from behind the depth drawn ahead)
+    else fragments(S, 0);
     fragments(S, 1);
     pass_end(S, &T == &t_one ? PASS_1X : PASS_3D);
     if (!post) return T.id_col;
