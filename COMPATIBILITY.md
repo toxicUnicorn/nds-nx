@@ -4,7 +4,7 @@ What each game was seen to do on a Switch, with the build it was played with. Ma
 
 Only the games listed here were tested; nothing is said of the rest of the DS library. A new build makes a game *untested* until it is played again.
 
-🟢 Playable: 10 · 🟡 Minor issues: 9 · ⚪ Untested: 17
+🟢 Playable: 10 · 🟡 Minor issues: 10 · ⚪ Untested: 17
 
 | Game | Code | Status | FPS | Graphics | Audio | Saves | Resolution | Build | Tested |
 |---|---|---|---|---|---|---|---|---|---|
@@ -24,7 +24,8 @@ Only the games listed here were tested; nothing is said of the rest of the DS li
 | GTA: Chinatown Wars | YGXE USA | 🟡 Minor issues | 57.3 (1% low 18.2) | — | — | — | max, docked (6x → 4x) | `v1.0.1, 67d84be58eaf` | 2026-12-23 |
 | Kingdom Hearts Re:coded | BK9E USA | 🟡 Minor issues | — | — | — | — | max, docked (6x) | `v0.5.0` | 2026-12-23 |
 | Mario Kart DS | AMCE USA | 🟡 Minor issues | 57.4 (1% low 33.9) | — | — | — | max, docked (6x → 4x) | `v1.0.1, 098bb7f2aada` | 2026-12-23 |
-| New Super Mario Bros. | A2DE USA | 🟡 Minor issues | 56.8 (1% low 45.7) | — | — | — | max, docked (6x → 5x) | `v1.0.1, 1b0a66b55b89` | 2026-12-23 |
+| New Super Mario Bros. | A2DE USA | 🟡 Minor issues | 51.8 (1% low 30.4) | — | — | — | max, handheld (5x), mixed clocks | `v1.0.3, 919a6cc02d07` | 2026-12-27 |
+| Radiant Historia | BRJE USA | 🟡 Minor issues | 59.4 (1% low 31.8) | — | — | — | max, handheld (5x), mixed clocks | `v1.0.4, b09f23c2b76c` | 2026-12-27 |
 | Super Mario 64 DS | ASME USA | 🟡 Minor issues | 58.3 (1% low 28.4) | — | — | — | max, docked (6x → 4x → 3x) | `v1.0.1, c55e0abf2451` | 2026-12-23 |
 | The Legend of Zelda: Phantom Hourglass | AZEE USA | 🟡 Minor issues | 46.5 (1% low 23.3) | ⚠️ | — | — | max, docked (6x → 3x–4x), mixed clocks | `v1.0.1, e95c0515afd9` | 2026-12-23 |
 | Brain Age: Train Your Brain in Minutes a Day! | ANDE USA | ⚪ Untested | — | — | — | — | — | — | — |
@@ -110,8 +111,14 @@ Only the games listed here were tested; nothing is said of the rest of the DS li
 - Seen with an earlier build: v0.5.0, max, docked (5x), In-game: Crashes going on to the next track of a Grand Prix (the log ends as the ARM7 runs 0600C180, in VRAM, interpreted). Before that: At 4x: drops to about 30 at a race's start; transparent karts (fixed since), then artifacts and an FPS drop in the course flyover with dual-screen capture (fix not yet seen on the console) (Dec 2026).
 
 **New Super Mario Bros.**
-- FPS drops on the world map at the fixed maximum: about 51 FPS at 6x in the log, waiting for the GPU. With automatic lowering of the resolution, 60. Levels run at 60 at the fixed maximum.
-- Seen with an earlier build: v0.5.0, max, docked (6x), Minor issues: FPS drops on the world map (waiting for the GPU); fine in levels.
+- The player still sees FPS drop on the world map at the maximum resolution, and finds it smooth with raised clocks.
+- The log, handheld at a fixed 5x, means of 10 s each: 34.74 and 35.56 FPS at stock clocks, waiting for the GPU some 15 ms a frame. With only the CPU raised: 35.72. With the GPU and the memory raised too: 59.05. The last three (35.56, 35.72, 59.05) have similar geometry counts: 2,333 polygons a frame, 543 to 546 of them kept. The first (34.74) has some more, and the 10 s after them (60.01) far fewer, so those are not compared. The average here is of the whole session, at all its clocks. Not repeated yet, and this build is not v1.0.4.
+- Seen with an earlier build: v1.0.1, max, docked (6x → 5x), Minor issues: 56.8 FPS on average (1% low 45.7). About 51 FPS on the world map at 6x, waiting for the GPU; 60 with automatic lowering of the resolution, and 60 in levels at the fixed maximum. Before that: v0.5.0, max, docked (6x), Minor issues: FPS drops on the world map (waiting for the GPU); fine in levels.
+
+**Radiant Historia**
+- The player sees FPS drop at the maximum resolution at stock clocks, and finds it smooth with raised clocks.
+- The log, handheld at a fixed 5x: the first 11 s, with stock clocks at their end, average 42.54 FPS. The momentary reading at that end is 34.4 FPS, waiting for the GPU 17.1 ms a frame while the 3D picture is captured. The next 10 s average 38.78; the CPU and the GPU were raised by their end, and the log does not say when. After that every 10 s average about 60, in changing scenes, so the average here is mostly of raised clocks. Which of the two helps was not tried apart.
+- Seen with an earlier build: built with v1.0.3, handheld, Broken: it closed as it started, before the first picture (HOST_EXCEPTION).
 
 **Super Mario 64 DS**
 - FPS drops at the fixed maximum: down to 44 FPS at 6x in the log, waiting for the GPU. With automatic lowering of the resolution, 60. Not tried with raised clocks.
