@@ -49,19 +49,20 @@ jobs:
           path: core/bin
       - name: the programs are the ones built
         run: python tests/ci.py sums core/bin
-      - name: the compiler that players get
-        # (a program with a window: PowerShell goes on without waiting for it unless told to)
-        run: |
-          $p = Start-Process core\bin\nds-nx.exe -ArgumentList toolchain -Wait -PassThru -NoNewWindow
-          if ($p.ExitCode -ne 0) { throw "nds-nx toolchain: exit code $($p.ExitCode)" }
-      - name: no thread_local in the Switch's code, by that compiler
-        run: python tests/tls.py --must
       - name: Inno Setup
         run: python tests/ci.py inno "$env:RUNNER_TEMP\inno"
       - name: the installer
         run: python tools/package.py --iscc "$env:RUNNER_TEMP\inno\inno\ISCC.exe"
       - name: installed, updated and removed
         run: python tests/installer.py --packaged --iscc "$env:RUNNER_TEMP\inno\inno\ISCC.exe"
+      - name: the compiler that players get
+        # (after the installer's check, which wants a machine with nothing of nds-nx on it. A program with a window:
+        # PowerShell goes on without waiting for it unless told to)
+        run: |
+          $p = Start-Process core\bin\nds-nx.exe -ArgumentList toolchain -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -ne 0) { throw "nds-nx toolchain: exit code $($p.ExitCode)" }
+      - name: no thread_local in the Switch's code, by that compiler
+        run: python tests/tls.py --must
       - name: what may be uploaded
         run: python tests/ci.py artifact release "$env:RUNNER_TEMP\upload"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
