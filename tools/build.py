@@ -126,8 +126,8 @@ def write_ninja(path, cc, recomp, opt, info=None, tools=""):
            "rule cc", "  command = %s $flags -MD -MF $out.d -c $in -o $out" % words(([os.environ["NDS_CCACHE"]] if os.environ.get("NDS_CCACHE") else []) + [cc["gxx"]]),
            "  depfile = $out.d", "  deps = gcc", "  description = $what", "",
            # the objects in a list: hundreds of names do not fit a command line of Windows
-           # (and its map, kept with it: diagnostics/builds/<id>/)
-           "rule link", "  command = %s %s -Wl,-Map=game.map -o $out %s @$out.rsp %s" % (words([cc["gxx"]]), words(cc["link"]), words(cc["before"]), words(cc["libs"])),
+           # (and its map, kept with it: diagnostics/builds/<id>/; --wrap: display_dk.cpp, what the console says of a GPU fault)
+           "rule link", "  command = %s %s -Wl,-Map=game.map,--wrap=nvGpuChannelGetErrorNotification,--wrap=nvGpuChannelGetErrorInfo -o $out %s @$out.rsp %s" % (words([cc["gxx"]]), words(cc["link"]), words(cc["before"]), words(cc["libs"])),
            "  rspfile = $out.rsp", "  rspfile_content = $in_newline", "  description = linking", "",
            "game = " + words(game), "hot = " + words([x for x in game if x not in ("-O0", "-O1", "-Os")] + ["-O2"]),
            "own = " + words(own), "fast = " + words(own + ["-O3"]), ""]

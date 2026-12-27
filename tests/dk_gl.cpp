@@ -13,6 +13,8 @@
 // And the GPU's memory: k is a picture for the screen that the game captured, 1 to 5 the 3D's scale chosen in the menu, c the
 // display closed. "closed, N blocks made, M left": M not given back before the device went; "in use" where one is given back
 // while the GPU may still be at work, "again" one that is not there. K: the K-th block made is never given back (a fault).
+// f: the GPU is stopped by the console, seen at the next wait for it; F: at the next list it is given. "ended by deko3d":
+// a call after that, which ends the program there on the console.
 // STEPS "!": closed while it was still being opened, two blocks made. "none": a block or a queue used that is not there.
 //
 // Only what the 3D uses is here; the rest of display_dk.cpp is compiled and dropped by the linker. What this cannot show:
@@ -39,7 +41,9 @@ Settings g_set;
 const char* const kGpuTests[] = {"", "", "", ""};
 void nds_note(const char* f, ...) { va_list a; va_start(a, f); std::vfprintf(stderr, f, a); va_end(a); std::fputc('\n', stderr); }
 void nds_once(const char*, uint32_t, const char* f, ...) { va_list a; va_start(a, f); std::vfprintf(stderr, f, a); va_end(a); std::fputc('\n', stderr); }
-void nds_fatal(const char* f, ...) { va_list a; va_start(a, f); std::vfprintf(stderr, f, a); va_end(a); std::fputc('\n', stderr); std::exit(1); }
+static void (*g_fatal)();                           // what is done of the game's end (ndskit's g_exit_hook)
+void nds_exit_kind(const char* kind) { std::printf("%s\n", kind); }
+void nds_fatal(const char* f, ...) { va_list a; va_start(a, f); std::vfprintf(stderr, f, a); va_end(a); std::fputc('\n', stderr); if (g_fatal) g_fatal(); std::exit(1); }
 
 #define GL_ALL(X)                                                                                                             \
     X(PFNGLGETSTRINGPROC, glGetString) X(PFNGLGETERRORPROC, glGetError) X(PFNGLENABLEPROC, glEnable) X(PFNGLDISABLEPROC, glDisable) \
@@ -347,7 +351,7 @@ const uint32_t* gpu2d_keep_words() { return nullptr; }
 void gpu2d_kept(int) {}
 void gpu2d_keeps_lost() {}
 void gpu2d_threads(int) {}
-uint64_t nds_vblanks() { return 0; }
+uint64_t nds_vblanks() { return g_now.serial; }
 bool g_perf;
 uint64_t g_perf_at;
 std::string nds_perf_report() { return ""; }
@@ -357,6 +361,18 @@ static std::map<const DkFence*, List> g_lists;
 static const DkFence* g_signalled;                  // the list being written ends with this one
 static const DkFence* g_writing;
 static const DkFence* g_last;                       // ... and the last one given
+static char g_stops;                                // the GPU stopped: f at the next wait, F at the next list given; ! it is
+extern "C" Result __real_nvGpuChannelGetErrorNotification(NvGpuChannel*, NvNotification* n) { *n = {0, 31, 0, 0xFFFF}; return 0; }
+extern "C" Result __real_nvGpuChannelGetErrorInfo(NvGpuChannel*, NvError* e) { *e = {1, {0x11, 0x01, 0x23456789, 2}}; return 0; }
+static void stops(char at) {                        // (deko3d asks the console then: Queue::checkError)
+    if (g_stops != at) return;
+    g_stops = '!';
+    NvNotification n;
+    NvError e;
+    __wrap_nvGpuChannelGetErrorNotification(nullptr, &n);
+    __wrap_nvGpuChannelGetErrorInfo(nullptr, &e);
+}
+static void used() { if (g_stops == '!') std::printf("ended by deko3d\n"); }     // (what its release build does then)
 extern "C" {
 void dkCmdBufClear(DkCmdBuf c) {                    // (order() gives each slot itself for its command buffer)
     g_writing = &((Slot*)c)->fence;
@@ -369,15 +385,18 @@ void dkCmdBufCopyBufferToImage(DkCmdBuf, DkCopyBuf const*, DkImageView const*, D
 void dkCmdBufCopyImage(DkCmdBuf, DkImageView const*, DkImageRect const*, DkImageView const*, DkImageRect const*, uint32_t) {}
 void dkCmdBufSignalFence(DkCmdBuf, DkFence* f, bool) { g_signalled = f; }
 DkCmdList dkCmdBufFinishList(DkCmdBuf) { return 1; }
+bool dkQueueIsInErrorState(DkQueue) { return g_stops == '!'; }
 void dkQueueSubmitCommands(DkQueue, DkCmdList) {
+    used();
+    stops('F');
     g_last = g_signalled;
     g_working = true;
     List& l = g_lists.at(g_last);
     std::printf("%s %llu\n", l.given ? "twice" : g_last == &slots[kSlots].fence ? "one" : "view", (unsigned long long)l.job);
     l.given = true;
 }
-void dkQueueFlush(DkQueue) {}
-void dkQueueWaitIdle(DkQueue q) { if (!q) std::printf("none\n"); g_working = false; }
+void dkQueueFlush(DkQueue) { used(); }
+void dkQueueWaitIdle(DkQueue q) { if (!q) std::printf("none\n"); g_working = false; stops('f'); }
 void dkQueueDestroy(DkQueue q) { if (!q) std::printf("none\n"); }
 void dkCmdBufDestroy(DkCmdBuf) {}
 void dkDeviceDestroy(DkDevice) { std::printf("closed, %d blocks made, %d left\n", g_blocks_made, (int)g_blocks.size()); }
@@ -391,13 +410,15 @@ Result clkrstSetClockRate(ClkrstSession*, u32) { return 0; }
 void clkrstCloseSession(ClkrstSession*) {}
 void clkrstExit() {}
 void dkQueuePresentImage(DkQueue, DkSwapchain, int image) {
+    used();
     List& l = g_lists.at(g_last);
     std::printf(l.image == image && !l.shown ? "show\n" : "another\n");
     l.shown = true;
 }
-int dkQueueAcquireImage(DkQueue, DkSwapchain) { static int next; next = (next + 1) % kImages; return g_lists.at(g_writing).image = next; }
+int dkQueueAcquireImage(DkQueue, DkSwapchain) { used(); static int next; next = (next + 1) % kImages; return g_lists.at(g_writing).image = next; }
 DkResult dkFenceWait(DkFence* f, int64_t) {
     if (!g_lists[f].given) std::printf("wait\n");
+    stops('f');
     return DkResult_Success;
 }
 uint64_t dkDeviceGetCurrentTimestamp(DkDevice) { return 0; }
@@ -412,6 +433,7 @@ static int order(const char* steps) {
     b_img.create(dev, 1u << 20, 0);
     dev = (DkDevice)&g_now;                         // (any that is one)
     queue = (DkQueue)&g_now;
+    g_fatal = [] { g_fatal = nullptr; display_close(); };
     image(words_img, DkImageFormat_RG32_Uint, 256, 384, 0);
     describe(IMG_WORDS, words_img);
     for (DkImage& f : fb[0]) image(f, DkImageFormat_RGBA8_Unorm, 1280, 720, 0);
@@ -448,6 +470,8 @@ static int order(const char* steps) {
         } else if (*s >= '1' && *s <= '5') {
             g_set.res_handheld = *s - '0';
             apply_settings();
+        } else if (*s == 'f' || *s == 'F') {
+            g_stops = *s;
         } else if (*s == 'c') {
             display_close();
         } else nds_fatal("a step not known: %c", *s);

@@ -6,6 +6,7 @@
 #include "../platform/switch/depth.h"
 #include "../platform/switch/edges.h"
 #include "../platform/switch/frames.h"
+#include "../platform/switch/gpu_fault.h"
 #include "../platform/switch/gpu_time.h"
 #include "../platform/switch/pace.h"
 #include <cstdio>
@@ -591,8 +592,30 @@ static void w_depths() {
     check(order == 0, "the nearer, the greater: by 1 up to 2^22, by a few to the end");
 }
 
+// what the log says when the console stops the GPU
+static void gpu_faults() {
+    auto told = [](const std::string& got, const std::string& want) {
+        ++ran;
+        if (got != want) { ++bad; std::printf("FAILED: a GPU fault:\n%s\nnot\n%s\n", got.c_str(), want.c_str()); }
+    };
+    told(fault_words({}), "the console did not say why");
+    told(fault_words({true, false, 8, 0, {}}), "no details (notice 8, idle timeout)");
+    told(fault_words({true, true, 99, 0, {}}), "no details (notice 99, unknown)");
+    told(fault_words({true, true, 31, 1, {5, 0x12, 0x3456789A, 0, 0}}), "page fault, a read at 123456789A, info 00000005 (notice 31, memory fault)");
+    told(fault_words({true, true, 13, 2, {1, 0xBEEF0D00, 0xAB, 0xCD, 0xB197}}), "a command it does not take, B197:340 = 000000CD, irq 00000001, data 000000AB BEEF (notice 13, graphics error)");
+    told(fault_words({true, true, 8, 3, {}}), "a list of commands refused (notice 8, idle timeout)");
+    told(fault_words({true, true, 8, 4, {}}), "timeout (notice 8, idle timeout)");
+    told(fault_words({true, true, 8, 7, {1, 2, 3, 4, 5}}), "kind 7, 00000001 00000002 00000003 00000004 00000005 (notice 8, idle timeout)");
+    told(left_words({}), "no picture was being drawn");
+    GpuList a = list_of({PASS_3D, PASS_FOG, PASS_2D, PASS_SCREEN}, false, 5, 1901), b = list_of({PASS_1X, PASS_COPY}, true, 1, 1902);
+    a.sent = 8; b.sent = 7;
+    told(left_words({{a, 1}, {b, 0}}), "not done: the 3D for a capture of VBlank 1902 at 1x (no pass of it done); the picture of VBlank 1901 at 5x (its last pass done: 3D)");
+    told(left_words({{a, -1}}), "not done: the picture of VBlank 1901 at 5x");
+}
+
 int main() {
     w_depths();
+    gpu_faults();
     picture_hash();
     scale();
     pace();

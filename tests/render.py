@@ -15,6 +15,8 @@ no window (Mesa's llvmpipe); without them it is "incomplete". No game is needed.
            large one, no picture is left out or shown twice, and nothing is waited for that the GPU has not been given
   memory   the display closed after captures kept at the 3D's scale, other scales, none of either: every block of the GPU's
            memory is given back, once, and not while the GPU may be at work (one left keeps the loader from the next .nro)
+  stopped  the console stops the GPU (a page fault, say): told with the list that was not done, the display closed and its
+           memory given back, with no call to deko3d that would end the program first
   faults   a shader or a depth put wrong must be seen, and each block not given back
 
 Not checked: what uam makes of the shaders, the GPU's own rounding, its time (tests/gpu_loads.py, on the console)."""
@@ -361,6 +363,35 @@ def closed(n, exe):
         n.check("block %d not given back is seen" % k, said(steps, str(k)), (0, ["closed, %d blocks made, 1 left" % made]))
 
 
+# ---- the GPU stopped by the console: steps, and what is told as not done --
+def picture(n):
+    return "the picture of VBlank %d at 2x" % n
+
+
+def capture(n):
+    return "the 3D for a capture of VBlank %d at 1x" % n
+
+
+STOPPED = {
+    "seen when the slot's turn comes": ("lvlvflv", [picture(1), picture(2)]),
+    "seen as a list is given": ("lvFlv", [picture(1), picture(2)]),
+    "seen as a capture's list is given": ("lvFLr", [picture(1), capture(2)]),
+    "seen while a capture is waited for": ("Lfr", [capture(1)]),
+    "a picture held back": ("LrvFLrv", [capture(2)]),
+    "after a capture that was waited for, and the picture before it": ("lvLrFvl", [picture(2)]),
+    "seen while the scale changes": ("lvf3", [picture(1)]),
+    "seen at the end": ("lvfc", [picture(1)])}
+
+
+def stopped(n, exe):
+    for name, (steps, left) in STOPPED.items():
+        p = subprocess.run([exe, SHADERS, "order", steps], capture_output=True, text=True, timeout=60)
+        said = [x for x in p.stdout.splitlines() if x in ("GPU_FAULT", "ended by deko3d", "in use", "again", "none") or x.startswith("closed")]
+        why = [x for x in p.stderr.splitlines() if "stopped" in x]
+        n.check("the GPU stopped, %s (%s)" % (name, steps), (p.returncode, said[:1], [x.split(", ")[-1] for x in said[1:]], why),
+                (1, ["GPU_FAULT"], ["0 left"], ["display: the GPU was stopped: page fault, a write at 0123456789, info 00000011 (notice 31, memory fault); not done: " + "; ".join(left)]))
+
+
 def orders(n, exe):
     for name, (steps, want) in ORDERS.items():
         p = subprocess.run([exe, SHADERS, "order", steps], capture_output=True, text=True, timeout=60)
@@ -394,6 +425,7 @@ def main():
                 sure = list(ex.map(nearest, [d[2] for d in depths], [d[3] for d in depths]))
             orders(n, exe)
             closed(n, exe)
+            stopped(n, exe)
             these = scene_jobs(out, a.jobs)
             scales = (1, 3)
 
@@ -424,7 +456,7 @@ def main():
                 n.check("the fault %r is seen" % name, scenes_right(n, these, px, scales, False) + sum(b for b, _ in depth_wrong(depths, dx, sure)) +
                         sum((p[1] * 63 + 127) // 255 != want for (_, _, want), p in zip(fogs, fx)) +
                         sum(texture_wrong(want, p) for (_, _, want), p in zip(images, tx)) > 0, True)
-            print("render: %d scenes at %s times the DS's size, %d jobs of depth, %d of fog, %d of textures, %d orders, %d closings, %d faults" % (len(these), " and ".join(map(str, scales)), len(depths), len(fogs), len(images), len(ORDERS), len(CLOSED), len(FAULTS)))
+            print("render: %d scenes at %s times the DS's size, %d jobs of depth, %d of fog, %d of textures, %d orders, %d closings, %d times the GPU stopped, %d faults" % (len(these), " and ".join(map(str, scales)), len(depths), len(fogs), len(images), len(ORDERS), len(CLOSED), len(STOPPED), len(FAULTS)))
     print("cases: %d run, %d failed, %d skipped, %d incomplete" % (n.run, n.failed, n.skipped, n.incomplete))
     return n.failed != 0
 

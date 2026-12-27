@@ -14,7 +14,7 @@
 
 A log names its build ("build: ID; commit ...; cartridge CODE rev N ..."); one with none (an older build) is shown,
 not imported. A log's end: its last "exit:" line (NORMAL_EXIT, GUEST_FATAL, HOST_EXCEPTION, OUT_OF_MEMORY,
-STACK_OVERFLOW); none: INCOMPLETE_LOG (the program stopped with the log not written to its end).
+STACK_OVERFLOW, GPU_FAULT); none: INCOMPLETE_LOG (the program stopped with the log not written to its end).
 
 The numbers: the session line ("session: ... FPS on average, 1% low ...", builds that write it) or else the
 "speed:" lines' frame rates (their mean, their lowest second: shown, not imported as the 1% low); from the "perf," lines, a frame's time of the ARM9,
@@ -44,7 +44,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
-ENDS = ("NORMAL_EXIT", "GUEST_FATAL", "HOST_EXCEPTION", "OUT_OF_MEMORY", "STACK_OVERFLOW")
+ENDS = ("NORMAL_EXIT", "GUEST_FATAL", "HOST_EXCEPTION", "OUT_OF_MEMORY", "STACK_OVERFLOW", "GPU_FAULT")
 # (key, what the table calls it, a regular expression on a "perf," line), each a frame's time in ms
 PERF = [("arm9", "ARM9", r": ARM9 (\d+(?:\.\d+)?)"), ("gx", "3D", r", 3D (\d+(?:\.\d+)?)"), ("cap", "captures", r"captures (\d+(?:\.\d+)?)"),
         ("wait2d", "2D waits", r"waiting for its threads (\d+(?:\.\d+)?)"), ("interp", "interpreter", r"interpreter (\d+(?:\.\d+)?) \(")]

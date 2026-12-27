@@ -31,6 +31,7 @@
 #include "depth.h"
 #include "edges.h"
 #include "frames.h"
+#include "gpu_fault.h"
 #include "gpu_time.h"
 #include "pace.h"
 #include <deko3d.h>
@@ -98,6 +99,8 @@ struct Block {
 DkDevice dev;
 DkQueue queue;
 Block b_data, b_img, b_code, b_read, b_time;
+
+GpuFault gpu_fault;                                  // what the console said of it (gpu_fault.h), written by the two below
 
 struct Shader { DkShader sh; };
 Shader s_full, s_render_v, s_render_f, s_render_w, s_fog, s_comp, s_ovl;
@@ -284,12 +287,12 @@ void report(Slot& S, DkCounter what, int at) { dkCmdBufReportCounter(S.cmd, what
 
 void list_begin(Slot& S, bool capture, int scale) {
     S.list = GpuList{};
+    S.list.capture = capture;                         // (whose it is: told when the GPU stops, measured or not)
+    S.list.scale = scale;
+    S.list.frame = nds_vblanks();
     if (!g_set.gpu_time || menu_on) return;          // (a picture under the menu is no part of the game's)
     S.list.on = true;
     S.list.window = gpu_windows.number;
-    S.list.capture = capture;
-    S.list.scale = scale;
-    S.list.frame = nds_vblanks();
     std::memset((void*)marks_of(S), 0, GpuList::kMarks * sizeof(GpuMark));
     report(S, DkCounter_Timestamp, 0);
 }
@@ -722,14 +725,41 @@ void keep_captured(Slot& S, int pic, bool atop) {
 }
 
 // ---- the frame's command buffer -----------------------------------------------------------
+// The console stopped the GPU's work (a page fault, a timeout, ...): nothing more is done by this queue, and deko3d's next
+// call with it ends the program at once, with nothing in the log and the save not written. So it is asked for before each
+// such call, and after each wait (deko3d sees the fault while it waits, and then says that all is done): told, and the
+// game ended as on any other fault.
+// waited: the list just waited for: done with no fault, it and all sent before it.
+void queue_check(const Slot* waited = nullptr) {
+    static bool in;
+    static uint64_t done;
+    if (in) return;
+    if (!dkQueueIsInErrorState(queue)) {
+        if (waited) done = std::max(done, waited->list.sent);
+        return;
+    }
+    in = true;
+    std::vector<GpuLeft> left;
+    for (Slot& S : slots) {
+        if (!S.busy || S.list.sent <= done) continue;
+        GpuLeft l{S.list, -1};
+        if (S.list.on)
+            for (l.ended = 0; l.ended < S.list.n && marks_of(S)[l.ended + 1].at; ++l.ended) {}
+        left.push_back(l);
+    }
+    nds_exit_kind("GPU_FAULT");
+    nds_fatal("display: the GPU was stopped: %s; %s", fault_words(gpu_fault).c_str(), left_words(left).c_str());
+}
+
 void send_held();
 Slot& begin() {
     send_held();                                    // (its turn was not taken: the slot may be its own)
     Slot& S = slots[cur];
     if (S.busy) {
         u64 t = armGetSystemTick();
-        dkFenceWait(&S.fence, -1);
+        const bool done = dkFenceWait(&S.fence, -1) == DkResult_Success;
         gpu_wait += armGetSystemTick() - t;
+        queue_check(done ? &S : nullptr);
     }
     S.busy = false;
     list_done(S);
@@ -740,11 +770,12 @@ Slot& begin() {
 // back); without it, parts of the last read could still be found there
 void submit(Slot& S, bool wait, bool flush = false) {
     static uint64_t sent;
+    queue_check();
     S.list.sent = ++sent;                           // (the queue's order, not the one they were written in)
     dkCmdBufSignalFence(S.cmd, &S.fence, flush);
     dkQueueSubmitCommands(queue, dkCmdBufFinishList(S.cmd));
     S.busy = true;
-    if (wait) { dkQueueWaitIdle(queue); S.busy = false; }
+    if (wait) { dkQueueWaitIdle(queue); queue_check(); S.busy = false; }
 }
 
 // A frame's picture written and not sent yet. While a game captures its 3D, each frame's picture is sent only once the
@@ -755,6 +786,7 @@ struct { Slot* slot = nullptr; int image = 0; } held;
 bool capturing;                                     // the coming frame's 3D was asked for early, at the last line 215
 void send(Slot& S, int image) {
     submit(S, false);
+    queue_check();
     dkQueuePresentImage(queue, swapchain, image);
 }
 void send_held() {
@@ -762,8 +794,10 @@ void send_held() {
 }
 // All the GPU has been given, and what was still to be given, is done.
 void wait_all() {
+    if (dkQueueIsInErrorState(queue)) held.slot = nullptr;   // (display_close after a fault: nothing more can be given)
     send_held();
     dkQueueWaitIdle(queue);
+    queue_check();
     for (Slot& S : slots) S.busy = false;
 }
 
@@ -822,8 +856,9 @@ void read3d_start() {
     Slot& S = slots[kSlots];
     if (S.busy) {
         u64 t = armGetSystemTick();
-        dkFenceWait(&S.fence, -1);
+        const bool done = dkFenceWait(&S.fence, -1) == DkResult_Success;
         read_wait += armGetSystemTick() - t;
+        queue_check(done ? &S : nullptr);
         S.busy = false;
     }
     list_done(S);                                   // (one begun and never read)
@@ -843,6 +878,7 @@ void read3d_start() {
         sent_cpu = armGetSystemTick();
     }
     submit(S, false, true);
+    queue_check();
     dkQueueFlush(queue);                            // sent now: its fence is waited for before anything else is sent
     read_serial = serial;
 }
@@ -854,9 +890,10 @@ void read3d(uint32_t* out) {
     Slot& S = slots[kSlots];
     if (S.busy) {
         u64 t = armGetSystemTick();
-        dkFenceWait(&S.fence, -1);
+        const bool done = dkFenceWait(&S.fence, -1) == DkResult_Success;
         const u64 end = armGetSystemTick();
         read_wait += end - t;
+        queue_check(done ? &S : nullptr);
         S.busy = false;
         capture_waited(S, t, end);
     }
@@ -1167,6 +1204,7 @@ void draw_frame() {
 
     // 3. both screens into the swapchain's image
     u64 t = armGetSystemTick();
+    queue_check();
     int slot = dkQueueAcquireImage(queue, swapchain);
     shown_wait += armGetSystemTick() - t;
     DkImageView fv = view(fb[out_h == 1080][slot]);
@@ -1285,6 +1323,26 @@ bool run_menu(bool in_game) {
 
 }  // namespace
 
+// deko3d's questions to the console about a fault pass through here (tools/build.py, --wrap): it drops the answers.
+extern "C" {
+Result __real_nvGpuChannelGetErrorNotification(NvGpuChannel* c, NvNotification* n);
+Result __real_nvGpuChannelGetErrorInfo(NvGpuChannel* c, NvError* e);
+Result __wrap_nvGpuChannelGetErrorNotification(NvGpuChannel* c, NvNotification* n) {
+    const Result r = __real_nvGpuChannelGetErrorNotification(c, n);
+    if (R_SUCCEEDED(r) && n->status) { gpu_fault.told = true; gpu_fault.notice = n->info32; }
+    return r;
+}
+Result __wrap_nvGpuChannelGetErrorInfo(NvGpuChannel* c, NvError* e) {
+    const Result r = __real_nvGpuChannelGetErrorInfo(c, e);
+    if (R_SUCCEEDED(r)) {
+        gpu_fault.known = true;
+        gpu_fault.type = e->type;
+        std::copy(e->info, e->info + 5, gpu_fault.info);
+    }
+    return r;
+}
+}
+
 bool display_open(bool vis) {
     (void)vis;                                       // the console always has a screen
     DkDeviceMaker dm;
@@ -1362,6 +1420,7 @@ bool display_open(bool vis) {
     dkCmdBufBarrier(S.cmd, DkBarrier_None, DkInvalidateFlags_Descriptors);
     dkQueueSubmitCommands(queue, dkCmdBufFinishList(S.cmd));
     dkQueueWaitIdle(queue);
+    queue_check();
     dkCmdBufClear(S.cmd);
 
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
