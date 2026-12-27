@@ -11,6 +11,7 @@ no window (Mesa's llvmpipe); without them it is "incomplete". No game is needed.
            nearest worked out here; and the clear depth, near and far
   fog      in W: the clear plane, a clear image and a flat polygon a step past the fog's start
   textures each of the 7 formats, random texels and palettes: every pixel's colour, worked out here
+  wraps    textures of other sizes, kept to their sides, gone round, turned over, from before their beginning on; toon and highlight
   kinds    textures of texels all clear, all opaque, all between and of each two, in each format: the same rules' colours,
            and only the draws that can show something are given to the GPU (platform/switch/texels.h)
   order    a game that captures its 3D: the small picture for the capture is given to the GPU before the last frame's
@@ -156,18 +157,18 @@ def scenes_right(n, these, pictures, scales, say=True):
 
 
 # ---- depth: jobs made here ------------------------------------------------------------------------------------
-def job_file(path, tris, clear_depth=0x7FFF, wbuffer=True, disp=0, clear=31 << 16, fog=(0, 0, bytes(32)), tex=bytes(0x80000), pal=bytes(0x18000), of=(0, 0, 0), attr=0x001F80C0, ref=0, each=None):
+def job_file(path, tris, clear_depth=0x7FFF, wbuffer=True, disp=0, clear=31 << 16, fog=(0, 0, bytes(32)), tex=bytes(0x80000), pal=bytes(0x18000), of=(0, 0, 0), attr=0x001F80C0, ref=0, each=None, st=lambda x, y: (x, y), toon=(0,) * 32):
     """tris: [((ix, iy, w) * 3, 15-bit colour)], opaque. Each corner's z is its w (a Z frame does not come here).
     of: the polygons' texture, its palette and whether they are translucent; a texel for each pixel of the DS.
-    each: (attributes, texture, translucent) of each polygon, in place of attr and of."""
+    each: (attributes, texture, translucent) of each polygon, in place of attr and of. st: the texel at a corner."""
     verts, polys = [], []
     for k, (corners, colour) in enumerate(tris):
         for x, y, w in corners:
             # (well inside a step of the shader's 6 bits; 63, the brightest, under a texture: it is left as it is)
             c = [(colour >> 5 * i & 31) + (.75 if of[0] else .25) for i in range(3)]
-            verts.append(scenes.VERTEX.pack(round((x / 128 - 1) * w), round((1 - y / 96) * w), 0, w, x, y, *c, x, y))
+            verts.append(scenes.VERTEX.pack(round((x / 128 - 1) * w), round((1 - y / 96) * w), 0, w, x, y, *c, *st(x, y)))
         polys.append(scenes.POLY.pack(3 * k, 3, each[k][0], each[k][1], 0, each[k][2], 1) if each else scenes.POLY.pack(3 * k, 3, attr | (k % 63 + 1) << 24, *of, 1))
-    head = scenes.HEAD.pack(b"NDS3D2\0\0", len(verts), len(polys), disp, wbuffer, clear, clear_depth, 0, ref, *[0] * 8, *fog, *[0] * 32)
+    head = scenes.HEAD.pack(b"NDS3D2\0\0", len(verts), len(polys), disp, wbuffer, clear, clear_depth, 0, ref, *[0] * 8, *fog, *toon)
     with open(path, "wb") as f:
         f.write(head + b"".join(verts) + b"".join(polys) + tex + pal)
 
@@ -258,18 +259,18 @@ def six(c):
     return tuple(v and 2 * v + 1 for v in (c & 31, c >> 5 & 31, c >> 10 & 31))
 
 
-def texels(tex, pal, fmt, addr, base, clear0):
-    """The 256x192 texels at the top, as GBATEK has the formats: (6-bit colours, alpha 0-31). base: as PLTT_BASE has it."""
+def texels(tex, pal, fmt, addr, base, clear0, size=(256, 192)):
+    """The texels of a texture so large, or the 256x192 at the top of one of 256x256, as GBATEK has the formats: (6-bit colours, alpha 0-31). base: as PLTT_BASE has it."""
     colour = [six(c) for c, in struct.iter_unpack("<H", pal)]
     at = base * (4 if fmt == 2 else 8)                  # (in colours: 8 bytes in the format of 4 colours, else 16)
 
     def entry(k):
         return colour[(at + k) % len(colour)]
     out = []
-    for i in range(256 * 192):
-        x, y = i & 255, i >> 8
+    for i in range(size[0] * size[1]):
+        x, y = i % size[0], i // size[0]
         if fmt == 5:
-            block = addr + (y // 4 * 64 + x // 4) * 4
+            block = addr + (y // 4 * (size[0] // 4) + x // 4) * 4
             two = tex[block + y % 4] >> x % 4 * 2 & 3
             info, = struct.unpack_from("<H", tex, 0x20000 + (0x10000 if block >= 0x40000 else 0) + block % 0x20000 // 2)
             mode, first = info >> 14, (info & 0x3FFF) * 2
@@ -386,6 +387,34 @@ def kinds(n, exe, out):
     return len(these)
 
 
+def wrap_jobs(out):
+    """[(name, file, the pixels wanted)]: each way a texture goes on past its sides, the formats and sizes in turn."""
+    r, these = random.Random(4), []
+    tex, pal, toon = r.randbytes(0x80000), r.randbytes(0x18000), [r.getrandbits(15) for _ in range(32)]
+
+    def on(v, size, again, over):
+        if not again:
+            return min(max(v, 0), size - 1)
+        return size - 1 - v % size if over and v // size & 1 else v % size
+    for k in range(48):
+        ways, fmt, mode = k & 15, (3, 5, 7, 4, 2, 1, 6)[k % 7], ("", "toon", "highlight")[k // 16]
+        a, b = r.randrange(5), r.randrange(5)
+        # (from anywhere: past the slots' end the texture goes on at their beginning)
+        w, h, addr, base, red = 8 << a, 8 << b, 0x7FFF8 - 8 * (k // 7) if fmt in (3, 7) else r.randrange(0x10000 >> 3) << 3, r.randrange(0x1800), r.randrange(32)
+        path = os.path.join(out, "wrap%d.3d" % k)
+        seen = texels(tex + tex[:0x20000], pal, fmt, addr, base, 1, (w, h))
+        job_file(path, [(((0, 0, 0x1000), (512, 0, 0x1000), (0, 384, 0x1000)), red | 9 << 5 | 20 << 10)], disp=9 | (mode == "highlight") << 1, tex=tex, pal=pal,
+                 of=(addr >> 3 | ways << 16 | a << 20 | b << 23 | fmt << 26 | 1 << 29, base, fmt in (1, 6)), attr=0x001F80C0 | bool(mode) << 5, st=lambda x, y: (2 * x - 200, 3 * y - 250), toon=toon)
+        under = six(toon[red]) if mode == "toon" else (2 * red + 1,) * 3 if mode else (2 * red + 1, 19, 41)
+        more = six(toon[red]) if mode == "highlight" else (0, 0, 0)
+        want = []
+        for i in range(256 * 192):
+            c, alpha = seen[on(3 * (i >> 8) - 250, h, ways & 2, ways & 8) * w + on(2 * (i & 255) - 200, w, ways & 1, ways & 4)]
+            want.append((tuple(min(((u + 1) * (v + 1) - 1 >> 6) + m, 63) for u, v, m in zip(c, under, more)), alpha))
+        these.append(("format %d, %dx%d, ways %X%s" % (fmt, w, h, ways, mode and ", " + mode), path, want))
+    return these
+
+
 def texture_wrong(want, px):
     """How many pixels have another colour. (Blended, a / 31 over black: the GPU's rounding may be a step of 63 off.)"""
     bad = abs(len(px) - 4 * len(want))
@@ -401,7 +430,9 @@ FAULTS = {
     "w brought back by the division alone": ("fog_fsh.glsl", "? w_back(d)", "? uint(1.0 / d + 0.25)"),
     "a polygon's w taken for a clear depth near it": ("fog_fsh.glsl", "floatBitsToInt(d)) <= 1", "floatBitsToInt(d)) <= 8"),
     "the equal test's depth w itself": ("render_fsh.glsl", "gl_FragDepth = 1.0 / max(v_wraw, 1.0);", "gl_FragDepth = v_wraw / 16777215.0;"),
-    "the second pair of a 4x4 block's colours": ("render_fsh.glsl", "(second ? 2u : 0u)", "0u")}
+    "the second pair of a 4x4 block's colours": ("render_fsh.glsl", "(second ? 2u : 0u)", "0u"),
+    "a texture turned over where it only goes round": ("render_vsh.glsl", "mix(uvec2(0u), size, turned)", "size"),
+    "a palette's end not gone round": ("render_fsh.glsl", "min(i, i - 0xC000u)", "min(i, 0xBFFFu)")}
 
 
 # ---- the order of the lists: steps (dk_gl.cpp) and what the GPU is given. o1: the 3D of job 1 for a capture, p1: its picture --
@@ -491,7 +522,7 @@ def main():
         exe, why = made(out)
         depths = depth_jobs(out) if exe else []
         fogs = fog_jobs(out) if exe else []
-        images = texture_jobs(out) if exe else []
+        images = texture_jobs(out) + wrap_jobs(out) if exe else []
         if exe and drawn(exe, [(depths[0][1], 1)], out) is None:
             exe, why = None, "no OpenGL 4.5 without a window"
         if not exe:

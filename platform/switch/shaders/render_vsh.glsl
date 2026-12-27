@@ -15,6 +15,10 @@ layout(location = 2) out float v_wraw;
 layout(location = 4) flat out uvec4 v_poly;
 layout(location = 5) noperspective out vec4 v_side;
 layout(location = 6) noperspective out float v_side4;
+// what every pixel of the polygon has alike of its texture (render_fsh.glsl), worked out here once
+layout(location = 7) flat out uvec4 v_tex;      // the slots' word it begins at, its palette's first colour, log2 of its width and of a texel's bits
+layout(location = 8) flat out uvec4 v_wrap;     // x, y: the bits of s and t that count; z, w: the one that says the texture is turned over
+layout(location = 9) flat out ivec4 v_last;     // x, y: the last texel; z: a texel's bits; w: those of its colour
 void main() {
     float w = a_pos.w;
     gl_Position = vec4((a_pos.x / 128.0 - 1.0) * w, (1.0 - a_pos.y / 96.0) * w, a_pos.z * w, w);
@@ -24,4 +28,15 @@ void main() {
     v_poly = a_poly;
     v_side = a_side;
     v_side4 = a_side4;
+    uint p = a_poly.y, fmt = p >> 26 & 7u;
+    uvec2 size = uvec2(8u) << uvec2(p >> 20 & 7u, p >> 23 & 7u);
+    bvec2 again = notEqual(uvec2(p) & uvec2(0x10000u, 0x20000u), uvec2(0u));
+    bvec2 turned = bvec2(again.x && (p & 0x40000u) != 0u, again.y && (p & 0x80000u) != 0u);
+    uint two = fmt == 2u ? 1u : fmt == 3u ? 2u : fmt == 7u ? 4u : 3u;
+    // (gone round once at most; a remainder uam would make of floats, not exact)
+    uint base = (a_poly.z & 0x1FFFu) << (fmt == 2u ? 2 : 3);
+    v_tex = uvec4((p & 0xFFFFu) << 1, min(base, base - 0xC000u), 3u + (p >> 20 & 7u), two);
+    v_wrap = uvec4(mix(uvec2(0xFFFFFFFFu), mix(size, size * 2u, turned) - 1u, again), mix(uvec2(0u), size, turned));
+    uint bits = (1u << (1u << two)) - 1u;
+    v_last = ivec4(size - 1u, bits, fmt == 1u ? 31u : fmt == 6u ? 7u : bits);
 }

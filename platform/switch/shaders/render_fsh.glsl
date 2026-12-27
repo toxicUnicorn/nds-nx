@@ -11,6 +11,9 @@ layout(location = 2) in float v_wraw;
 layout(location = 4) flat in uvec4 v_poly;
 layout(location = 5) noperspective in vec4 v_side;     // edge marking: how far the polygon's own sides are
 layout(location = 6) noperspective in float v_side4;
+layout(location = 7) flat in uvec4 v_tex;              // of its texture (render_vsh.glsl)
+layout(location = 8) flat in uvec4 v_wrap;
+layout(location = 9) flat in ivec4 v_last;
 layout(std430, binding = 0) readonly buffer TexSlots { uint tex_w[]; };   // 512 KiB
 layout(std430, binding = 1) readonly buffer PalSlots { uint pal_w[]; };   // 96 KiB
 layout(std140, binding = 0) uniform Params {
@@ -23,76 +26,51 @@ layout(std140, binding = 0) uniform Params {
 layout(location = 0) out vec4 o_col;
 layout(location = 1) out vec4 o_attr;               // r: the fog flag
 
-uint rd8(uint a) { a &= 0x7FFFFu; return tex_w[a >> 2] >> ((a & 3u) * 8u) & 0xFFu; }
-// a halfword and a word where they are aligned: one read each
-uint rd16(uint a) { a &= 0x7FFFFu; return tex_w[a >> 2] >> ((a & 2u) * 8u) & 0xFFFFu; }
-uint rd32(uint a) { return tex_w[(a & 0x7FFFFu) >> 2]; }
-uint pal(uint i) { i = i % 0xC000u; return pal_w[i >> 1] >> ((i & 1u) * 16u) & 0xFFFFu; }
+// Colours and alphas are whole numbers in floats, exact far past what comes up here: the GPU multiplies a float in one
+// instruction, an integer in three, and what is written is a float.
+// (a palette's place is under C000h and what is added under C000h too: taken off once is as good as the remainder)
+uint pal_word(uint i) { return pal_w[min(i, i - 0xC000u) >> 1]; }
+uint pal(uint i) { return pal_word(i) >> ((i & 1u) << 4); }          // (bits 0-14 are looked at)
 uint toon(uint i) { return u_toon[i >> 2][i & 3u]; }
-uint c6(uint c5) { return c5 == 0u ? 0u : c5 * 2u + 1u; }
-uvec3 rgb6(uint c) { return uvec3(c6(c & 31u), c6(c >> 5 & 31u), c6(c >> 10 & 31u)); }
+// a 15-bit colour, 6 bits each: 0 is 0, c is 2 c + 1
+vec3 rgb6(uint c) {
+    vec3 f = vec3(uvec3(c, c >> 5, c >> 10) & 31u);
+    return f * 2.0 + min(f, 1.0);
+}
 
-int wrap(int v, int size, bool rep, bool flip) {
-    if (!rep) return clamp(v, 0, size - 1);
-    if (flip) {
-        int m = v & (2 * size - 1);
-        return m >= size ? 2 * size - 1 - m : m;
-    }
-    return v & (size - 1);
+// s or t in the texture: gone round or turned over, else kept to its sides
+ivec2 wrap(ivec2 st) {
+    uvec2 v = uvec2(st) & v_wrap.xy;
+    v ^= mix(uvec2(0u), v_wrap.xy, notEqual(v & v_wrap.zw, uvec2(0u)));
+    return clamp(ivec2(v), ivec2(0), v_last.xy);
 }
 
 // a texel: rgb 0-63, alpha 0-31
-uvec4 texel(uint p, uint pb, ivec2 st) {
-    int w = 8 << int(p >> 20 & 7u), h = 8 << int(p >> 23 & 7u);
-    int s = wrap(st.x, w, (p & 0x10000u) != 0u, (p & 0x40000u) != 0u);
-    int t = wrap(st.y, h, (p & 0x20000u) != 0u, (p & 0x80000u) != 0u);
+vec4 texel(uint p, ivec2 st) {
     uint fmt = p >> 26 & 7u;
-    uint addr = (p & 0xFFFFu) << 3;
-    uint i = uint(t * w + s);
-    bool tr0 = (p & 0x20000000u) != 0u;
-    uint pbase = pb << 3;
-    if (fmt == 1u) {                                   // A3I5
-        uint b = rd8(addr + i);
-        uint a = b >> 5;
-        return uvec4(rgb6(pal(pbase + (b & 31u))), a * 4u + (a >> 1));
-    }
-    if (fmt == 2u) {                                   // 4 colours
-        uint x = rd8(addr + i / 4u) >> (2u * (i & 3u)) & 3u;
-        if (tr0 && x == 0u) return uvec4(0u);
-        return uvec4(rgb6(pal((pb << 2) + x)), 31u);
-    }
-    if (fmt == 3u) {                                   // 16 colours
-        uint x = rd8(addr + i / 2u) >> (4u * (i & 1u)) & 15u;
-        if (tr0 && x == 0u) return uvec4(0u);
-        return uvec4(rgb6(pal(pbase + x)), 31u);
-    }
-    if (fmt == 4u) {                                   // 256 colours
-        uint x = rd8(addr + i);
-        if (tr0 && x == 0u) return uvec4(0u);
-        return uvec4(rgb6(pal(pbase + x)), 31u);
-    }
+    st = wrap(st);
     if (fmt == 5u) {                                   // 4x4 compressed
-        uint blk = addr + uint((t >> 2) * (w >> 2) + (s >> 2)) * 4u;
-        uint x = rd32(blk) >> (uint(t & 3) * 8u + uint(s & 3) * 2u) & 3u;
-        uint slot = blk >> 17;
-        uint ia = 0x20000u + ((blk & 0x1FFFFu) >> 1) + (slot == 2u ? 0x10000u : 0u);
-        uint pw = rd16(ia);
-        uint mode = pw >> 14;
+        uint blk = v_tex.x + (uint(st.y >> 2) << (v_tex.z - 2u)) + uint(st.x >> 2);       // (its word)
+        uint x = tex_w[blk & 0x1FFFFu] >> (uint(st.y & 3) * 8u + uint(st.x & 3) * 2u) & 3u;
+        uint ia = 0x20000u + ((blk & 0x7FFFu) << 1) + (blk >> 15 == 2u ? 0x10000u : 0u);
+        uint pw = tex_w[ia >> 2] >> ((ia & 2u) << 3);
+        uint mode = pw >> 14 & 3u;
         // the block's colours are two pairs, each a word, for the first is always at an even place: one read, not two or three
         bool second = x >= 2u && (mode & 1u) == 0u;
-        if (x == 3u && mode < 2u) return uvec4(0u);
-        uint two = pal_w[((pbase + (pw & 0x3FFFu) * 2u + (second ? 2u : 0u)) % 0xC000u) >> 1];
-        if (x < 2u || second) return uvec4(rgb6((x & 1u) == 0u ? two & 0xFFFFu : two >> 16), 31u);
-        uvec3 a = rgb6(two & 0xFFFFu), b = rgb6(two >> 16);
-        if (mode == 1u) return uvec4((a + b) / 2u, 31u);
-        return uvec4((x == 2u ? a * 5u + b * 3u : a * 3u + b * 5u) / 8u, 31u);
+        if (x == 3u && mode < 2u) return vec4(0.0);
+        uint two = pal_word(v_tex.y + ((pw & 0x3FFFu) << 1) + (second ? 2u : 0u));
+        if (x < 2u || second) return vec4(rgb6(two >> ((x & 1u) << 4)), 31.0);
+        // between the two: the half, or 3 of 8 of the other
+        float other = mode == 1u ? 4.0 : x == 2u ? 3.0 : 5.0;
+        return vec4(floor((rgb6(two) * (8.0 - other) + rgb6(two >> 16) * other) * 0.125), 31.0);
     }
-    if (fmt == 6u) {                                   // A5I3
-        uint b = rd8(addr + i);
-        return uvec4(rgb6(pal(pbase + (b & 7u))), b >> 3);
-    }
-    uint c = rd16(addr + i * 2u);                      // direct colour
-    return uvec4(rgb6(c), (c & 0x8000u) != 0u ? 31u : 0u);
+    uint at = ((uint(st.y) << v_tex.z) + uint(st.x)) << v_tex.w;                          // (in bits)
+    uint x = tex_w[(v_tex.x + (at >> 5)) & 0x1FFFFu] >> (at & 31u);
+    if (fmt == 7u) return vec4(rgb6(x), (x & 0x8000u) != 0u ? 31.0 : 0.0);               // direct colour
+    // a palette's 4, 16 or 256 colours (colour 0 clear where bit 29 says so), A3I5 and A5I3
+    x &= uint(v_last.z);
+    uint a = fmt == 1u ? (x >> 5) * 4u + (x >> 6) : fmt == 6u ? x >> 3 : (x | ~p & 0x20000000u) != 0u ? 31u : 0u;
+    return vec4(rgb6(pal(v_tex.y + (x & uint(v_last.w)))), float(a));
 }
 
 void main() {
@@ -103,38 +81,32 @@ void main() {
     // the DS interpolates at a pixel's top left corner (y up here, as in OpenGL)
     vec3 col = interpolateAtOffset(v_col, vec2(-0.5, 0.5));
     vec2 tc = interpolateAtOffset(v_tc, vec2(-0.5, 0.5));
-    uvec3 vc = uvec3(clamp(floor(col * 2.0), 0.0, 63.0));
-    uvec3 rgb;
-    uint a;
+    vec3 vc = clamp(floor(col * 2.0), 0.0, 63.0);
+    vec3 rgb = vc;
+    float a = float(pa);
     if (mode == 2u) {
-        uint tc5 = toon(vc.r >> 1);
-        if ((u_disp & 2u) != 0u) vc = uvec3(vc.r);
-        else vc = rgb6(tc5);
+        uint tc5 = toon(uint(vc.r) >> 1);
+        if ((u_disp & 2u) != 0u) rgb = vec3(vc.r);
+        else rgb = rgb6(tc5);
     }
-    bool textured = (u_disp & 1u) != 0u && (tp >> 26 & 7u) != 0u;
-    if (textured) {
-        uvec4 t = texel(tp, v_poly.z, ivec2(floor(tc * 16.0 + 1.0 / 64.0)) >> 4);
+    if ((u_disp & 1u) != 0u && (tp & 0x1C000000u) != 0u) {
+        vec4 t = texel(tp, ivec2(floor(tc + 1.0 / 1024.0)));
         if (mode == 1u) {
-            if (t.a == 0u) rgb = vc;
-            else if (t.a == 31u) rgb = t.rgb;
-            else rgb = (t.rgb * t.a + vc * (31u - t.a)) >> 5;
-            a = pa;
+            if (t.a == 31.0) rgb = t.rgb;
+            else if (t.a != 0.0) rgb = floor((t.rgb * t.a + rgb * (31.0 - t.a)) * 0.03125);
         } else {
-            rgb = ((t.rgb + 1u) * (vc + 1u) - 1u) >> 6;
-            a = ((t.a + 1u) * (pa + 1u) - 1u) >> 5;
+            rgb = floor((t.rgb * rgb + t.rgb + rgb) * 0.015625);
+            a = floor((t.a * a + t.a + a) * 0.03125);
         }
-    } else {
-        rgb = vc;
-        a = pa;
     }
-    if (mode == 2u && (u_disp & 2u) != 0u) rgb = min(rgb + rgb6(toon(vc.r >> 1)), uvec3(63u));
-    if (a == 0u) discard;
-    if ((u_disp & 4u) != 0u && a <= u_alpharef) discard;
+    if (mode == 2u && (u_disp & 2u) != 0u) rgb = min(rgb + rgb6(toon(uint(vc.r) >> 1)), 63.0);
+    if (a == 0.0) discard;
+    if ((u_disp & 4u) != 0u && a <= float(u_alpharef)) discard;
     // a translucent polygon of alpha 31 drawn in two parts, as melonDS's OpenGL renderer does: its opaque pixels
     // (v_poly.w 1), then its translucent ones (2)
-    if (v_poly.w == 1u && a < 31u) discard;
-    if (v_poly.w == 2u && a >= 31u) discard;
-    o_col = vec4(vec3(rgb) / 63.0, float(a) / 31.0);
+    if (v_poly.w == 1u && a < 31.0) discard;
+    if (v_poly.w == 2u && a >= 31.0) discard;
+    o_col = vec4(rgb / 63.0, a / 31.0);
     // r: the fog flag; g: the polygon ID, b: an opaque polygon's pixel on one of its own sides, the only ones the DS
     // marks as edges (edges.h; not looked at in a frame that marks none). A translucent polygon's draw writes r
     // alone, as in melonDS's software renderer the opaque ID and the side stay under it
