@@ -1,7 +1,7 @@
 // The Switch's renderer itself (platform/switch/display_dk.cpp, its shaders with it) run on the PC: the deko3d calls its 3D
 // makes, done with OpenGL 4.5 at once, in order, with no window (EGL's surfaceless platform; Mesa's llvmpipe will do).
 //   dk_gl SHADERS {JOB.3d SCALE OUT.rgba}...
-//   dk_gl SHADERS order STEPS
+//   dk_gl SHADERS order STEPS [K]
 // JOB.3d: a 3D job as gx_dump_job saves it. OUT.rgba: 256x192 times SCALE, 8 bits a component, top row first. For each:
 // "job N shaded S passed P": the fragments the shader ran for and those that passed (as this OpenGL counts them).
 //
@@ -10,6 +10,10 @@
 // step N's job at the DS's size, "view N" its picture for the screen, "show" that picture's present; "wait" where the CPU
 // waits for a list the GPU has not been given, which on the console would be for ever; "lost" a list written over before it
 // was given; "twice" one given again; "another" an image presented that is not the last list's, or again.
+// And the GPU's memory: k is a picture for the screen that the game captured, 1 to 5 the 3D's scale chosen in the menu, c the
+// display closed. "closed, N blocks made, M left": M not given back before the device went; "in use" where one is given back
+// while the GPU may still be at work, "again" one that is not there. K: the K-th block made is never given back (a fault).
+// STEPS "!": closed while it was still being opened, two blocks made. "none": a block or a queue used that is not there.
 //
 // Only what the 3D uses is here; the rest of display_dk.cpp is compiled and dropped by the linker. What this cannot show:
 // uam's shader code, barriers, memory, time. What it can: the vertices, the states, the passes and the shaders' maths.
@@ -138,9 +142,23 @@ static GLenum stencil_op(DkStencilOp op) {
 static void on(GLenum what, bool yes) { yes ? glEnable(what) : glDisable(what); }
 
 extern "C" {
-DkMemBlock dkMemBlockCreate(DkMemBlockMaker const* m) { return (DkMemBlock)std::aligned_alloc(0x1000, m->size); }
-void dkMemBlockDestroy(DkMemBlock m) { std::free(m); }
-void* dkMemBlockGetCpuAddr(DkMemBlock m) { return m; }
+static std::map<DkMemBlock, int> g_blocks;           // those there are, each with its number
+static int g_blocks_made, g_block_kept;
+static bool g_working;                              // the GPU was given something since it was last waited for
+DkMemBlock dkMemBlockCreate(DkMemBlockMaker const* m) {
+    DkMemBlock b = (DkMemBlock)std::aligned_alloc(0x1000, m->size);
+    g_blocks[b] = ++g_blocks_made;
+    return b;
+}
+void dkMemBlockDestroy(DkMemBlock m) {
+    auto b = g_blocks.find(m);
+    if (b == g_blocks.end()) { std::printf("again\n"); return; }
+    if (g_working) std::printf("in use\n");
+    if (b->second == g_block_kept) return;
+    g_blocks.erase(b);
+    std::free(m);
+}
+void* dkMemBlockGetCpuAddr(DkMemBlock m) { if (!m) std::printf("none\n"); return m; }
 DkGpuAddr dkMemBlockGetGpuAddr(DkMemBlock m) { return (DkGpuAddr)m; }
 void dkImageLayoutInitialize(DkImageLayout* l, DkImageLayoutMaker const* m) { *(Lay*)l = {m->format, m->dimensions[0], m->dimensions[1]}; }
 uint64_t dkImageLayoutGetSize(DkImageLayout const*) { return 0x1000; }
@@ -323,10 +341,16 @@ uint64_t g_2d_wait_ns, g_capture_ns;
 static Render3dJob g_now;
 const Render3dJob& gx_job() { return g_now; }
 bool gpu2d_top_is_a() { return true; }
-int gpu2d_keep() { return -1; }
+static int g_keep = -1;                             // the slot the frame's capture is kept in
+int gpu2d_keep() { return g_keep; }
 const uint32_t* gpu2d_keep_words() { return nullptr; }
 void gpu2d_kept(int) {}
+void gpu2d_keeps_lost() {}
+void gpu2d_threads(int) {}
 uint64_t nds_vblanks() { return 0; }
+bool g_perf;
+uint64_t g_perf_at;
+std::string nds_perf_report() { return ""; }
 // a slot's list as it is now: whose job, the screen's image it was given to draw into, and whether the GPU has it
 struct List { uint64_t job; int image = -1; bool given = false, shown = false; };
 static std::map<const DkFence*, List> g_lists;
@@ -347,12 +371,25 @@ void dkCmdBufSignalFence(DkCmdBuf, DkFence* f, bool) { g_signalled = f; }
 DkCmdList dkCmdBufFinishList(DkCmdBuf) { return 1; }
 void dkQueueSubmitCommands(DkQueue, DkCmdList) {
     g_last = g_signalled;
+    g_working = true;
     List& l = g_lists.at(g_last);
     std::printf("%s %llu\n", l.given ? "twice" : g_last == &slots[kSlots].fence ? "one" : "view", (unsigned long long)l.job);
     l.given = true;
 }
 void dkQueueFlush(DkQueue) {}
-void dkQueueWaitIdle(DkQueue) {}
+void dkQueueWaitIdle(DkQueue q) { if (!q) std::printf("none\n"); g_working = false; }
+void dkQueueDestroy(DkQueue q) { if (!q) std::printf("none\n"); }
+void dkCmdBufDestroy(DkCmdBuf) {}
+void dkDeviceDestroy(DkDevice) { std::printf("closed, %d blocks made, %d left\n", g_blocks_made, (int)g_blocks.size()); }
+DkSwapchain dkSwapchainCreate(DkSwapchainMaker const*) { return (DkSwapchain)&g_now; }
+void dkSwapchainDestroy(DkSwapchain) {}
+void dkSwapchainSetSwapInterval(DkSwapchain, uint32_t) {}
+NWindow* nwindowGetDefault() { return nullptr; }
+AppletOperationMode appletGetOperationMode() { return AppletOperationMode_Handheld; }
+Result clkrstGetClockRate(ClkrstSession*, u32* hz) { *hz = 0; return 0; }     // (none is opened: never asked for)
+Result clkrstSetClockRate(ClkrstSession*, u32) { return 0; }
+void clkrstCloseSession(ClkrstSession*) {}
+void clkrstExit() {}
 void dkQueuePresentImage(DkQueue, DkSwapchain, int image) {
     List& l = g_lists.at(g_last);
     std::printf(l.image == image && !l.shown ? "show\n" : "another\n");
@@ -368,9 +405,13 @@ uint64_t dkDeviceGetCurrentTimestamp(DkDevice) { return 0; }
 static int order(const char* steps) {
     g_2d = {};
     canvas.x0 = Canvas::W; canvas.y0 = Canvas::H;
+    b_code.create(dev, 0x1000, 0);
+    if (*steps == '!') { dev = (DkDevice)&g_now; display_close(); return 0; }
+    b_time.create(dev, 0x1000, 0);
     b_read.create(dev, 256 * 192 * 4, 0);
     b_img.create(dev, 1u << 20, 0);
     dev = (DkDevice)&g_now;                         // (any that is one)
+    queue = (DkQueue)&g_now;
     image(words_img, DkImageFormat_RG32_Uint, 256, 384, 0);
     describe(IMG_WORDS, words_img);
     for (DkImage& f : fb[0]) image(f, DkImageFormat_RGBA8_Unorm, 1280, 720, 0);
@@ -400,13 +441,23 @@ static int order(const char* steps) {
             read3d(px.data());
         } else if (*s == 'x') {
             wait_all();
+        } else if (*s == 'k') {
+            g_keep = (g_keep + 1) % kKeeps;
+            draw_frame();
+            g_keep = -1;
+        } else if (*s >= '1' && *s <= '5') {
+            g_set.res_handheld = *s - '0';
+            apply_settings();
+        } else if (*s == 'c') {
+            display_close();
         } else nds_fatal("a step not known: %c", *s);
     }
     return 0;
 }
 
 int main(int argc, char** argv) {
-    const bool lists = argc == 4 && std::string(argv[2]) == "order";
+    const bool lists = (argc == 4 || argc == 5) && std::string(argv[2]) == "order";
+    if (lists && argc == 5) g_block_kept = std::atoi(argv[4]);
     if (!lists && (argc < 5 || (argc - 2) % 3)) { std::fprintf(stderr, "usage: %s SHADERS {JOB.3d SCALE OUT.rgba}...\n", argv[0]); return 2; }
     setenv("LIBGL_ALWAYS_SOFTWARE", "1", 0);
     if (!open_gl()) { std::printf("no OpenGL 4.5 here\n"); return 77; }

@@ -13,7 +13,9 @@ no window (Mesa's llvmpipe); without them it is "incomplete". No game is needed.
   textures each of the 7 formats, random texels and palettes: every pixel's colour, worked out here
   order    a game that captures its 3D: the small picture for the capture is given to the GPU before the last frame's
            large one, no picture is left out or shown twice, and nothing is waited for that the GPU has not been given
-  faults   a shader or a depth put wrong must be seen
+  memory   the display closed after captures kept at the 3D's scale, other scales, none of either: every block of the GPU's
+           memory is given back, once, and not while the GPU may be at work (one left keeps the loader from the next .nro)
+  faults   a shader or a depth put wrong must be seen, and each block not given back
 
 Not checked: what uam makes of the shaders, the GPU's own rounding, its time (tests/gpu_loads.py, on the console)."""
 import argparse
@@ -335,6 +337,30 @@ ORDERS = {
     "all done, with a picture not sent yet": ("LrvLrvx", "o1 o2 p1 p2")}
 
 
+# ---- the GPU's memory when the display closes: steps, and how many blocks they make (code, time, read, images, data; the 3D's
+# two targets; the kept pictures; one more target for each other scale) --
+CLOSED = {
+    "while it was being opened": ("!", 2),
+    "nothing drawn": ("c", 7),
+    "no captures": ("lvlvc", 7),
+    "a captured picture kept": ("lklkc", 8),
+    "kept, a picture not sent yet": ("LrkLrkc", 8),
+    "kept, then another scale": ("lk3lvc", 9),
+    "kept at two scales": ("lk3lkc", 10),
+    "kept, then the DS's own size": ("lk1lkc", 9)}
+
+
+def closed(n, exe):
+    def said(*args):
+        p = subprocess.run([exe, SHADERS, "order", *args], capture_output=True, text=True, timeout=60)
+        return p.returncode, [x for x in p.stdout.splitlines() if x.startswith("closed") or x in ("in use", "again", "none")]
+    for name, (steps, made) in CLOSED.items():
+        n.check("the display closed, %s (%s)" % (name, steps), said(steps), (0, ["closed, %d blocks made, 0 left" % made]))
+    steps, made = CLOSED["kept at two scales"]
+    for k in range(1, made + 1):
+        n.check("block %d not given back is seen" % k, said(steps, str(k)), (0, ["closed, %d blocks made, 1 left" % made]))
+
+
 def orders(n, exe):
     for name, (steps, want) in ORDERS.items():
         p = subprocess.run([exe, SHADERS, "order", steps], capture_output=True, text=True, timeout=60)
@@ -367,6 +393,7 @@ def main():
             with concurrent.futures.ProcessPoolExecutor(a.jobs) as ex:
                 sure = list(ex.map(nearest, [d[2] for d in depths], [d[3] for d in depths]))
             orders(n, exe)
+            closed(n, exe)
             these = scene_jobs(out, a.jobs)
             scales = (1, 3)
 
@@ -397,7 +424,7 @@ def main():
                 n.check("the fault %r is seen" % name, scenes_right(n, these, px, scales, False) + sum(b for b, _ in depth_wrong(depths, dx, sure)) +
                         sum((p[1] * 63 + 127) // 255 != want for (_, _, want), p in zip(fogs, fx)) +
                         sum(texture_wrong(want, p) for (_, _, want), p in zip(images, tx)) > 0, True)
-            print("render: %d scenes at %s times the DS's size, %d jobs of depth, %d of fog, %d of textures, %d orders, %d faults" % (len(these), " and ".join(map(str, scales)), len(depths), len(fogs), len(images), len(ORDERS), len(FAULTS)))
+            print("render: %d scenes at %s times the DS's size, %d jobs of depth, %d of fog, %d of textures, %d orders, %d closings, %d faults" % (len(these), " and ".join(map(str, scales)), len(depths), len(fogs), len(images), len(ORDERS), len(CLOSED), len(FAULTS)))
     print("cases: %d run, %d failed, %d skipped, %d incomplete" % (n.run, n.failed, n.skipped, n.incomplete))
     return n.failed != 0
 

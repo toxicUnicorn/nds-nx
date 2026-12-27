@@ -64,15 +64,26 @@ struct Vtx {
 struct Side { float d[kEdgeSides]; };                 // a vertex's distances to its polygon's sides, in a frame that marks edges
 
 // ---- memory: bump allocators over a few blocks --------------------------------------------
+// Every block there is, whoever made it: display_close gives them all back, with no list of their names to forget one in.
+// A block's pages are uncached for the CPU until it is destroyed, and the console keeps them so when the program ends:
+// one left behind, and the loader that reads the next .nro into the whole heap is refused it (2001-0106).
+// (An array: when memory has run out a block is still noted.)
+DkMemBlock blocks[16];
 struct Block {
     DkMemBlock mem = nullptr;
     uint32_t size = 0, used = 0;
     void create(DkDevice dev, uint32_t bytes, uint32_t flags) {
+        DkMemBlock* at = std::find(std::begin(blocks), std::end(blocks), nullptr);
+        if (at == std::end(blocks)) nds_fatal("display: more memory blocks than are kept count of");
         size = (bytes + DK_MEMBLOCK_ALIGNMENT - 1) & ~(DK_MEMBLOCK_ALIGNMENT - 1);
         DkMemBlockMaker mk;
         dkMemBlockMakerDefaults(&mk, dev, size);
         mk.flags = flags;
-        mem = dkMemBlockCreate(&mk);
+        *at = mem = dkMemBlockCreate(&mk);
+    }
+    void give_back() {                              // (the queue is idle)
+        if (mem) { *std::find(std::begin(blocks), std::end(blocks), mem) = nullptr; dkMemBlockDestroy(mem); }
+        *this = Block{};
     }
     uint32_t take(uint32_t bytes, uint32_t align) {
         uint32_t o = (used + align - 1) & ~(align - 1);
@@ -235,7 +246,7 @@ void describe_target(Target& t) {
 }
 
 void make_target(Target& t, int scale, int first_id) {
-    if (t.mem.mem) dkMemBlockDestroy(t.mem.mem);     // (the queue is idle)
+    t.mem.give_back();
     t = Target{};
     t.scale = scale;
     uint32_t w = 256 * scale, h = 192 * scale;
@@ -671,7 +682,7 @@ DkImage& image_of(Target& T, int id) { return id == T.id_out ? T.out : T.color; 
 // The kept pictures given back: another scale (the queue is idle), and none is asked for again before a capture.
 void kept_drop() {
     gpu2d_keeps_lost();
-    if (kept3d.mem.mem) dkMemBlockDestroy(kept3d.mem.mem);
+    kept3d.mem.give_back();
     kept3d = Kept{};
 }
 
@@ -1450,14 +1461,14 @@ void display_shot(const std::string& path) {
 void display_close() {
     gpu2d_threads(0);                                // no thread may outlive the program
     if (!dev) return;
-    wait_all();
-    for (Slot& S : slots) list_done(S);              // (the ten seconds that ended last may still wait for theirs)
+    if (queue) wait_all();                           // (none yet: a crash while the display was being opened)
+    if (b_time.mem) for (Slot& S : slots) list_done(S);     // (the ten seconds that ended last may still wait for theirs)
     if (swapchain) dkSwapchainDestroy(swapchain);
     swapchain = nullptr;
     for (Slot& S : slots) if (S.cmd) dkCmdBufDestroy(S.cmd);
-    dkQueueDestroy(queue);
-    for (Block* b : {&b_data, &b_img, &b_code, &b_read, &b_time, &t_view.mem, &t_one.mem})
-        if (b->mem) dkMemBlockDestroy(b->mem), b->mem = nullptr;
+    if (queue) dkQueueDestroy(queue);
+    queue = nullptr;
+    for (DkMemBlock& m : blocks) if (m) dkMemBlockDestroy(m), m = nullptr;
     dkDeviceDestroy(dev);
     dev = nullptr;
     clocks_stop();
