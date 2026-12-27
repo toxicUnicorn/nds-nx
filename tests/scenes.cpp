@@ -2,6 +2,7 @@
 // tests/scenes.py builds it with the runtime and runs it; `off` shifts what is wanted, to see that the test can fail.
 #include "nds.h"
 #include "display.h"
+#include "render3d.h"
 #include <cstdio>
 #include <cstdlib>
 
@@ -48,6 +49,11 @@ int main(int argc, char** argv) {
     const bool known = ours == was;
     if (known) std::printf("KNOWN difference: the master brightness, darker by 1: melonDS %02X, we %02X\n", theirs, ours);
     else { ++ran; ++bad; std::printf("FAILED: the master brightness, darker by 1: %02X, no longer the known %02X (melonDS: %02X)\n", ours, was, theirs); }
+    // a reset takes the texture memory away: no renderer may go by its copy of the old one
+    const uint64_t serial = gx_job().serial + (uint64_t)off, textures = gx_job().tex_serial + (uint64_t)off;
+    gx_reset();
+    ++ran;
+    if (gx_job().serial <= serial || gx_job().tex_serial <= textures) { ++bad; std::printf("FAILED: after a reset the job or its textures are told as the ones before\n"); }
     std::printf("composed: %d run, %d failed, %d known\n", ran, bad, known);
     std::fflush(stdout);
     std::_Exit(bad != 0);

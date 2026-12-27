@@ -817,7 +817,7 @@ void gx_reset() {
     uint64_t serial = g_job.serial, tex_serial = g_job.tex_serial;
     g_job = Render3dJob{};
     g_job.serial = serial + 1;                      // never a serial seen before
-    g_job.tex_serial = tex_serial;
+    g_job.tex_serial = tex_serial + 1;              // (its textures are gone too: a renderer's copy is not them)
     ++g_vram_writes;
     g_swap_pending = false;
     g_queue.clear();
