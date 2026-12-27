@@ -34,6 +34,7 @@
 #include "gpu_fault.h"
 #include "gpu_time.h"
 #include "pace.h"
+#include "texels.h"
 #include <deko3d.h>
 #include <switch.h>
 #include <algorithm>
@@ -335,15 +336,26 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     // just before its translucent ones; each such polygon alone, as melonDS does
     struct Run { uint32_t first, n; int kind, id; bool eq; };
     static std::vector<Run> runs;
+    static PixelKinds pixels;
     vs.clear();
     sides.clear();
     runs.clear();
+    // (a measurement's: "Leave out of the 3D", of the picture alone, never of what a game captures)
+    const uint32_t disp = &T != &t_one && g_set.gpu_test == TEST_NO_TEXTURES ? J.disp3dcnt & ~1u : J.disp3dcnt;
     bool snap = T.scale == 1;                       // the DS's own size: positions on whole pixels
     for (size_t pi = 0; pi < J.polys.size(); ++pi) {
         const GxPoly& p = J.polys[pi];
         uint32_t mode = p.attr >> 4 & 3, alpha = p.attr >> 16 & 31;
         int kind = alpha == 0 ? 3 : !p.translucent ? 0 : (p.attr & 0x800) ? 2 : 1;
         if (mode == 3 && alpha) kind = (p.attr >> 24 & 63) == 0 ? 4 : (p.attr & 0x800) ? 6 : 5;
+        if (p.n < 3 || p.n > 10) continue;          // (never: gx.cpp clips a quad by six planes into 10 corners at most)
+        // what none of its pixels can be is not drawn (texels.h)
+        const uint8_t seen = kind <= 2 ? pixels.of(J, p, disp) : (uint8_t)TEXEL_ANY;
+        if (!(seen & (TEXEL_PART | TEXEL_FULL))) {
+            // (after a shadow's mask an empty run stands for it: the next mask starts from no marks)
+            if (!runs.empty() && runs.back().kind == 4 && runs.size() < kMaxRuns) runs.push_back({(uint32_t)vs.size(), 0, kind, (int)(p.attr >> 24 & 63), (p.attr & 0x4000) != 0});
+            continue;
+        }
         bool split = (kind == 1 || kind == 2) && alpha == 31 && runs.size() + 2 + (J.polys.size() - pi - 1) < kMaxRuns;
         // (each polygon after it may need a run of its own: they are kept room for)
         uint32_t first = (uint32_t)vs.size();
@@ -362,7 +374,6 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
             v.poly[0] = p.attr; v.poly[1] = p.tex; v.poly[2] = p.pal; v.poly[3] = part;
             vs.push_back(v);
         };
-        if (p.n < 3 || p.n > 10) continue;          // (never: gx.cpp clips a quad by six planes into 10 corners at most)
         const GxVertex* g = &J.verts[p.first];
         const int corners = (int)p.n;
         float px[10], py[10];
@@ -381,9 +392,12 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
         bool eq = (p.attr & 0x4000) != 0;
         if (split) {
             part = 1;
-            fan();
-            runs.push_back({first, (uint32_t)vs.size() - first, 7, id, eq});
-            first = (uint32_t)vs.size();
+            if (seen & TEXEL_FULL) {
+                fan();
+                runs.push_back({first, (uint32_t)vs.size() - first, 7, id, eq});
+                first = (uint32_t)vs.size();
+            }
+            if (!(seen & TEXEL_PART)) continue;
             part = 2;
         }
         if (kind == 3) {
@@ -451,8 +465,7 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     dkCmdBufBindStorageBuffer(cmd, DkStage_Fragment, 0, b_data.gpu(S.tex), kTexBytes);
     dkCmdBufBindStorageBuffer(cmd, DkStage_Fragment, 1, b_data.gpu(S.pal), kPalBytes);
     struct { uint32_t disp, alpharef, wbuf, pad; uint32_t toon[32]; } u{};
-    u.disp = J.disp3dcnt; u.alpharef = J.alpha_ref; u.wbuf = J.wbuffer ? 1 : 0;
-    if (&T != &t_one && g_set.gpu_test == TEST_NO_TEXTURES) u.disp &= ~1u;
+    u.disp = disp; u.alpharef = J.alpha_ref; u.wbuf = J.wbuffer ? 1 : 0;
     for (int i = 0; i < 32; ++i) u.toon[i] = J.toon[i];
     ubo(cmd, S, &T == &t_one ? 0x200 : 0, &u, sizeof u, DkStage_Fragment);
 
@@ -505,6 +518,7 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     for (const Run& r : runs) {
         if (r.first >= limit) break;
         if (no_translucent && r.kind != 0 && r.kind != 3) continue;
+        if (!r.n) { last_kind = r.kind; continue; }  // (nothing to be seen, after a shadow's mask)
         uint32_t count = (uint32_t)std::min<size_t>(r.n, limit - r.first);
 
         DkDepthStencilState ds;

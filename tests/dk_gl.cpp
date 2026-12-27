@@ -3,7 +3,9 @@
 //   dk_gl SHADERS {JOB.3d SCALE OUT.rgba}...
 //   dk_gl SHADERS order STEPS [K]
 // JOB.3d: a 3D job as gx_dump_job saves it. OUT.rgba: 256x192 times SCALE, 8 bits a component, top row first. For each:
-// "job N shaded S passed P": the fragments the shader ran for and those that passed (as this OpenGL counts them).
+// "job N shaded S passed P drawn V covered C": the fragments the shader ran for and those that passed (as this OpenGL counts them:
+// llvmpipe leaves out what the shader throws away), the vertices of all its draws, and the DS's pixels its
+// triangles cover, hidden ones and all.
 //
 // STEPS: what a game's frames ask of the display, a letter each: v a picture for the screen (VBlank), l line 215 with no
 // capture expected, L with one, r the 3D read back (a capture). It says what the GPU is given, in order: "one N" the 3D of
@@ -123,9 +125,9 @@ static Img& of(const DkImage* i) { return *(Img*)i; }
 struct Lay { DkImageFormat format; uint32_t w, h; };
 static struct {
     GLuint fbo, vao, program;
-    DkDepthStencilState ds;
+    DkDepthStencilState ds = [] { DkDepthStencilState s; dkDepthStencilStateDefaults(&s); return s; }();
     uint32_t write = 0xFF, ref = 0, mask = 0xFF;
-    std::map<uint32_t, DkBufExtents> vbo;
+    DkGpuAddr corners = 0;                          // buffer 0: each vertex begins with its place on the screen
     std::vector<DkVtxAttribState> attribs;
     std::vector<DkVtxBufferState> buffers;
     std::vector<GLuint> dead;
@@ -262,10 +264,20 @@ void dkCmdBufBindVtxBufferState(DkCmdBuf, DkVtxBufferState const b[], uint32_t n
 void dkCmdBufBindVtxBuffers(DkCmdBuf, uint32_t first, DkBufExtents const b[], uint32_t n) {
     for (uint32_t i = 0; i < n; ++i) {
         const GLuint v = buffer(b[i].addr, b[i].size);
+        if (first + i == 0) G.corners = b[i].addr;
         glVertexArrayVertexBuffer(G.vao, first + i, v, 0, (GLsizei)G.buffers.at(first + i).stride);
     }
 }
+static uint64_t g_drawn;                            // vertices
+static double g_covered;
 void dkCmdBufDraw(DkCmdBuf, DkPrimitive prim, uint32_t count, uint32_t, uint32_t first, uint32_t) {
+    g_drawn += count;
+    if (prim == DkPrimitive_Triangles && !G.attribs.empty())
+        for (uint32_t k = first; k + 2 < first + count; k += 3) {
+            auto at = [&](uint32_t i) { return (const float*)((const uint8_t*)G.corners + (size_t)(k + i) * G.buffers.at(0).stride); };
+            const float *a = at(0), *b = at(1), *c = at(2);
+            g_covered += std::fabs((double)(b[0] - a[0]) * (c[1] - a[1]) - (double)(c[0] - a[0]) * (b[1] - a[1])) / 2;
+        }
     for (GLuint i = 0; i < 16; ++i) {
         if (i >= G.attribs.size() || G.attribs[i].isFixed) { glDisableVertexArrayAttrib(G.vao, i); continue; }
         const DkVtxAttribState& a = G.attribs[i];
@@ -512,6 +524,8 @@ int main(int argc, char** argv) {
         if (T.scale != scale) make_target(T, scale, scale == 1 ? IMG_ONE_COL : IMG_WIN_COL);
         glBeginQuery(GL_FRAGMENT_SHADER_INVOCATIONS, q[0]);
         glBeginQuery(GL_SAMPLES_PASSED, q[1]);
+        g_drawn = 0;
+        g_covered = 0;
         const int id = render_draw(nullptr, S, J, T);
         glEndQuery(GL_FRAGMENT_SHADER_INVOCATIONS);
         glEndQuery(GL_SAMPLES_PASSED);
@@ -523,6 +537,6 @@ int main(int argc, char** argv) {
         std::ofstream o(argv[k + 2], std::ios::binary);
         for (size_t y = H; y--;) o.write((const char*)&px[y * W * 4], (std::streamsize)(W * 4));
         if (GLenum e = glGetError()) nds_fatal("OpenGL error %x", e);
-        std::printf("job %d shaded %llu passed %llu\n", n, (unsigned long long)c[0], (unsigned long long)c[1]);
+        std::printf("job %d shaded %llu passed %llu drawn %llu covered %.0f\n", n, (unsigned long long)c[0], (unsigned long long)c[1], (unsigned long long)g_drawn, g_covered);
     }
 }

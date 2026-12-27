@@ -11,6 +11,8 @@ no window (Mesa's llvmpipe); without them it is "incomplete". No game is needed.
            nearest worked out here; and the clear depth, near and far
   fog      in W: the clear plane, a clear image and a flat polygon a step past the fog's start
   textures each of the 7 formats, random texels and palettes: every pixel's colour, worked out here
+  kinds    textures of texels all clear, all opaque, all between and of each two, in each format: the same rules' colours,
+           and only the draws that can show something are given to the GPU (platform/switch/texels.h)
   order    a game that captures its 3D: the small picture for the capture is given to the GPU before the last frame's
            large one, no picture is left out or shown twice, and nothing is waited for that the GPU has not been given
   memory   the display closed after captures kept at the 3D's scale, other scales, none of either: every block of the GPU's
@@ -154,17 +156,18 @@ def scenes_right(n, these, pictures, scales, say=True):
 
 
 # ---- depth: jobs made here ------------------------------------------------------------------------------------
-def job_file(path, tris, clear_depth=0x7FFF, wbuffer=True, disp=0, clear=31 << 16, fog=(0, 0, bytes(32)), tex=bytes(0x80000), pal=bytes(0x18000), of=(0, 0, 0)):
+def job_file(path, tris, clear_depth=0x7FFF, wbuffer=True, disp=0, clear=31 << 16, fog=(0, 0, bytes(32)), tex=bytes(0x80000), pal=bytes(0x18000), of=(0, 0, 0), attr=0x001F80C0, ref=0, each=None):
     """tris: [((ix, iy, w) * 3, 15-bit colour)], opaque. Each corner's z is its w (a Z frame does not come here).
-    of: the polygons' texture, its palette and whether they are translucent; a texel for each pixel of the DS."""
+    of: the polygons' texture, its palette and whether they are translucent; a texel for each pixel of the DS.
+    each: (attributes, texture, translucent) of each polygon, in place of attr and of."""
     verts, polys = [], []
     for k, (corners, colour) in enumerate(tris):
         for x, y, w in corners:
             # (well inside a step of the shader's 6 bits; 63, the brightest, under a texture: it is left as it is)
             c = [(colour >> 5 * i & 31) + (.75 if of[0] else .25) for i in range(3)]
             verts.append(scenes.VERTEX.pack(round((x / 128 - 1) * w), round((1 - y / 96) * w), 0, w, x, y, *c, x, y))
-        polys.append(scenes.POLY.pack(3 * k, 3, 0x001F80C0 | (k % 63 + 1) << 24, *of, 1))
-    head = scenes.HEAD.pack(b"NDS3D2\0\0", len(verts), len(polys), disp, wbuffer, clear, clear_depth, 0, 0, *[0] * 8, *fog, *[0] * 32)
+        polys.append(scenes.POLY.pack(3 * k, 3, each[k][0], each[k][1], 0, each[k][2], 1) if each else scenes.POLY.pack(3 * k, 3, attr | (k % 63 + 1) << 24, *of, 1))
+    head = scenes.HEAD.pack(b"NDS3D2\0\0", len(verts), len(polys), disp, wbuffer, clear, clear_depth, 0, ref, *[0] * 8, *fog, *[0] * 32)
     with open(path, "wb") as f:
         f.write(head + b"".join(verts) + b"".join(polys) + tex + pal)
 
@@ -310,6 +313,79 @@ def texture_jobs(out):
     return these
 
 
+# ---- what can be seen of a polygon (texels.h) ---------------------------------------------------------------------------
+def texels_of(r, fmt, kinds):
+    """The slots with a 256x192 texture (of 256x256) at 0 whose texels are of these alphas alone: c 0, p 1-30, f 31. Its last texel is each kind's
+    first: a texture is not known by its beginning."""
+    tex, n = bytearray(0x80000), 65536
+    if fmt == 5:
+        for b in range(n // 16):
+            clear = kinds == "c" or "c" in kinds and b == n // 16 - 1
+            struct.pack_into("<I", tex, b * 4, 0xFFFFFFFF if clear else r.getrandbits(32) & 0x55555555)
+            struct.pack_into("<H", tex, 0x20000 + b * 2, r.getrandbits(1) << 14 | r.randrange(64) if clear or b & 1 else 2 << 14 | r.randrange(64))
+        return tex
+    if fmt == 7:
+        for i in range(n):
+            clear = kinds == "c" or "c" in kinds and i == n - 1
+            struct.pack_into("<H", tex, i * 2, r.getrandbits(15) | (not clear) << 15)
+        return tex
+    bits = {1: 8, 2: 2, 3: 4, 4: 8, 6: 8}[fmt]
+    of = {1: {"c": (0, 31), "p": (32, 223), "f": (224, 255)}, 6: {"c": (0, 7), "p": (8, 247), "f": (248, 255)}}.get(fmt, {"c": (0, 0), "f": (1, (1 << bits) - 1)})
+    for i in range(n):
+        lo, hi = of[kinds[0] if i >= n - len(kinds) + 1 or len(kinds) == 1 else kinds[-1]] if i < n - 1 else of[kinds[0]]
+        tex[i * bits // 8] |= r.randint(lo, hi) << i * bits % 8
+    return tex
+
+
+def kinds(n, exe, out):
+    r, pal, these = random.Random(2), random.Random(3).randbytes(0x18000), []
+    for fmt in range(1, 8):
+        for of in ("c", "f", "cf") + (("p", "cp", "pf") if fmt in (1, 6) else ()):
+            tex = texels_of(r, fmt, of)
+            got = texels(tex, pal, fmt, 0, 0, 1)
+            # (the 64 rows under the screen hold the last texel: what the texture has, not what is seen, decides)
+            for alpha, decal, ref in ((31, 0, None), (12, 0, None), (31, 1, None), (12, 1, None), (31, 0, 30), (12, 0, 12), (12, 0, 5)):
+                path = os.path.join(out, "kind%d.3d" % len(these))
+                param = 3 << 16 | 5 << 20 | 5 << 23 | fmt << 26 | 1 << 29
+                seen = fmt in (1, 6) or alpha < 31                          # (translucent, as gx.cpp has it)
+                job_file(path, [(((0, 0, 0x1000), (512, 0, 0x1000), (0, 384, 0x1000)), 0x7FFF)], disp=9 | (ref is not None) << 2, tex=tex, pal=pal, of=(param, 0, seen),
+                         attr=0x80C0 | alpha << 16 | decal << 4, ref=ref or 0)
+                want, shown = [], set()
+                for colour, a in got:
+                    if decal:
+                        colour, a = tuple(63 if not a else c if a == 31 else (c * a + 63 * (31 - a)) >> 5 for c in colour), alpha
+                    else:
+                        a = ((a + 1) * (alpha + 1) - 1) >> 5
+                    a = 0 if ref is not None and a <= ref else a
+                    shown.add(a and 1 + (a == 31))
+                    want.append((colour, a))
+                most = alpha if decal or "f" in of else ((30 if "p" in of else 0) + 1) * (alpha + 1) - 1 >> 5
+                parts = 0 if most <= (ref or 0) else 1
+                if parts and seen and alpha == 31 and not decal:
+                    parts = ("f" in of) + ("p" in of and ref is None)
+                these.append(("format %d, texels %s, alpha %d%s%s" % (fmt, of, alpha, ", decal" * decal, "" if ref is None else ", none under %d" % (ref + 1)), path, want, parts))
+    names = [p + ".rgba" for _, p, _, _ in these]
+    p = subprocess.run([exe, SHADERS, *(x for (_, j, _, _), o in zip(these, names) for x in (j, "1", o))], capture_output=True, text=True, timeout=300)
+    draws = [int(x.split()[7]) // 3 for x in p.stdout.splitlines() if x.startswith("job ")]
+    n.check("what can be seen: all drawn", (p.returncode, len(draws)), (0, len(these)))
+    for (name, _, want, parts), o, s in zip(these, names, draws):
+        with open(o, "rb") as f:
+            n.check("what can be seen, %s: pixels of another colour" % name, texture_wrong(want, f.read()), 0)
+        n.check("what can be seen, %s: the draws over the screen" % name, s, parts)
+    # a mask of a shadow, a polygon of which nothing is seen, another mask: the first one's marks are gone
+    tri = lambda x0, x1: [((x0, 0, 0x1100), (x1, 0, 0x1100), (x1, 192, 0x1100)), ((x0, 0, 0x1100), (x1, 192, 0x1100), (x0, 192, 0x1100))]      # noqa: E731
+    near = lambda q: [tuple((x, y, 0xE00) for x, y, _ in t) for t in q]                                                                        # noqa: E731
+    mask, shade, clear = 0x80F0 & 0x30 | 0xC0 | 15 << 16, 0xF0 | 15 << 16 | 3 << 24, 0xC0 | 31 << 16 | 5 << 24
+    path = os.path.join(out, "marks.3d")
+    polys = [(t, 0x7C00, mask, 0, 1) for t in tri(0, 128)] + [(t, 0x7FFF, clear, 6 << 26 | 5 << 20 | 5 << 23, 1) for t in near(tri(0, 256))] + \
+            [(t, 0x7C00, mask, 0, 1) for t in tri(128, 256)] + [(t, 0, shade, 0, 1) for t in near(tri(0, 256))]
+    ground = [(tuple((x, y, 0x1000) for x, y, _ in t), 0x001F, 0xC0 | 31 << 16 | 1 << 24, 0, 0) for t in tri(0, 256)]
+    job_file(path, [p[:2] for p in ground + polys], disp=9, each=[(a, x, tr) for _, _, a, x, tr in ground + polys])
+    px = drawn(exe, [(path, 1)], out)[0]
+    n.check("nothing seen between two masks: the first one's marks are gone", [px[4 * (96 * 256 + x)] > 200 for x in (64, 192)], [True, False])
+    return len(these)
+
+
 def texture_wrong(want, px):
     """How many pixels have another colour. (Blended, a / 31 over black: the GPU's rounding may be a step of 63 off.)"""
     bad = abs(len(px) - 4 * len(want))
@@ -426,6 +502,7 @@ def main():
             orders(n, exe)
             closed(n, exe)
             stopped(n, exe)
+            looks = kinds(n, exe, out)
             these = scene_jobs(out, a.jobs)
             scales = (1, 3)
 
@@ -456,7 +533,7 @@ def main():
                 n.check("the fault %r is seen" % name, scenes_right(n, these, px, scales, False) + sum(b for b, _ in depth_wrong(depths, dx, sure)) +
                         sum((p[1] * 63 + 127) // 255 != want for (_, _, want), p in zip(fogs, fx)) +
                         sum(texture_wrong(want, p) for (_, _, want), p in zip(images, tx)) > 0, True)
-            print("render: %d scenes at %s times the DS's size, %d jobs of depth, %d of fog, %d of textures, %d orders, %d closings, %d times the GPU stopped, %d faults" % (len(these), " and ".join(map(str, scales)), len(depths), len(fogs), len(images), len(ORDERS), len(CLOSED), len(STOPPED), len(FAULTS)))
+            print("render: %d scenes at %s times the DS's size, %d jobs of depth, %d of fog, %d of textures, %d of what can be seen, %d orders, %d closings, %d times the GPU stopped, %d faults" % (len(these), " and ".join(map(str, scales)), len(depths), len(fogs), len(images), looks, len(ORDERS), len(CLOSED), len(STOPPED), len(FAULTS)))
     print("cases: %d run, %d failed, %d skipped, %d incomplete" % (n.run, n.failed, n.skipped, n.incomplete))
     return n.failed != 0
 
