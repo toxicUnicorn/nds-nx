@@ -4,6 +4,18 @@
 
 What each version changed, newest first. How each game plays: [COMPATIBILITY.md](COMPATIBILITY.md).
 
+## 1.0.4 (27 December 2026)
+
+A fix for games that crash as they start. The new code is checked on the PC, not yet on the console. **Install 1.0.4 and
+build your games again**: a `.nro` built earlier keeps the fault.
+
+- Games built with the compiler that nds-nx downloads on Windows closed at once, before their first picture. The log ends
+  with `exit: HOST_EXCEPTION` after `0 VBlanks`. A variable kept for each thread was looked for where the Switch has none,
+  so the first line drawn was a write to a wrong address. The runtime has no such variables now. Versions since 0.5.0 have
+  the same code; games built with devkitPro's own compiler are not affected.
+- The checks compile everything that runs on the Switch and look for such an access in the machine code. The release check
+  does it with the same compiler that players get.
+
 ## 1.0.3 (26 December 2026)
 
 Stability and recompiler accuracy. Checked on the PC, not yet on the console. **Build your games again to get it**: a

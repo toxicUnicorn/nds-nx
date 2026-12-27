@@ -49,6 +49,10 @@ jobs:
           path: core/bin
       - name: the programs are the ones built
         run: python tests/ci.py sums core/bin
+      - name: the compiler that players get
+        run: core\bin\nds-nx.exe toolchain
+      - name: no thread_local in the Switch's code, by that compiler
+        run: python tests/tls.py --must
       - name: Inno Setup
         run: python tests/ci.py inno "$env:RUNNER_TEMP\inno"
       - name: the installer

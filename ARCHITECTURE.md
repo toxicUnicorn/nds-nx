@@ -105,6 +105,7 @@ rest as fast as before.
 | `tests/optimisations.py` | Each optimisation on small programs where it acts and where it must not: the code, and the result written down by hand, with every set of them off |
 | `tests/sessions.py` | The files sessions leave on the console (log, input, starting save) one after another, and what `tools/repro.py` makes of them and of two ends |
 | `tests/display.py` | The parts of the Switch's renderer that need no GPU: which pixels edge marking may touch, the room of the depth test "equal", when "Lower it when slow" acts, the words of a display capture |
+| `tests/tls.py` | No `thread_local` in what runs on the Switch: the sources, and the machine code of each file at -O1 to -O3 by the compiler that is there (Arm's GCC takes the thread pointer from a register libnx does not use); `--built FILE`: a built game's |
 | `tests/scenes.py` | Small 2D pictures and 3D jobs with the colours worked out by hand; the raster part against melonDS where it is built, else skipped; the VBlanks that bring a new 3D picture |
 | `tests/fuzz.py --minimise`, `--regressions` | A failing function reduced to the smallest one that still fails in the same way and kept in `tests/regressions/` with the optimisations that were off; all kept cases again, as they were kept |
 | `tests/props.py`, `tests/repeat.py` | Properties tried on made inputs (BLZ, a cartridge's tables, memory, RomFS, the order of changes to a build), a failure made small and its seed told; the same C++ on any number of threads |

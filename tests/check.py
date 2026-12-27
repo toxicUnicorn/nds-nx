@@ -82,6 +82,7 @@ def checks(full, out=None, seeds=None):
         ("logs", "switch_logs.py", [PY, "tests/switch_logs.py"]),
         ("sessions", "sessions and repro.py", [PY, "tests/sessions.py"]),
         ("display", "the Switch's renderer, without a GPU", [PY, "tests/display.py"]),
+        ("tls", "no thread_local in the Switch's code", [PY, "tests/tls.py"]),
         ("scenes", "2D colours, 3D jobs and their pace", [PY, "tests/scenes.py", *to("scenes", "--out")]),
         ("props", "properties, seed 1", [PY, "tests/props.py"]),
         ("repeat", "the same C++ on any number of threads", [PY, "tests/repeat.py"]),

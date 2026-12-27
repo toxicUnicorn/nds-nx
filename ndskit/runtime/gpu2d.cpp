@@ -496,8 +496,10 @@ void gpu2d_mmem_write(uint32_t v) {
 }
 
 static void draw_line(int e, const LineJob& job) {
-    thread_local Line lines[2];                     // any thread may draw any engine's line
-    Line& L = lines[e];
+    // On the stack of whichever thread draws it (some 4 KB; layers() fills what it reads). Not thread_local: Arm's
+    // GCC, which the Windows program builds games with, takes the thread pointer from TPIDR_EL0, and libnx keeps
+    // it elsewhere (devkitPro's own GCC knows, by -mtp=soft): every game crashed at its first line (tests/tls.py).
+    Line L;
     int y = job.y;
     L.e = e;
     L.job = &job;

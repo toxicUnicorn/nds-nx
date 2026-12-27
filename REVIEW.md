@@ -90,6 +90,16 @@ General rules only, none names a game. The Switch has not been checked with them
 
 **The nightly failure.** On `0a76c3c` the nightly run failed at seed 136. The fault was the check's: its reference took a call that went to FFFFFFF1 for one that had returned to FFFFFFF0. `3e4e245` tells the two apart.
 
+## v1.0.4 · Games that crash as they start
+
+**The fault.** Two logs of one game from the Switch end in the same place: a host exception with 0 VBlanks, a write to address 0x10 in `draw_line()` (`gpu2d.cpp`), called for the first line. The build's symbols name it. `draw_line()` kept its scratch in a `thread_local` variable. Arm's GCC, which `nds-nx toolchain` fetches, reads the thread pointer from TPIDR_EL0, and that is 0 there. libnx keeps the pointer elsewhere. devkitPro's GCC asks for it by a call (`-mtp=soft`), an option Arm's does not have. So the builds made in WSL for the console runs worked, and the ones the Windows program makes did not.
+
+**The fix.** The scratch is on the stack of the thread that draws the line. No thread shares it. `sprites()`, `windows()` and `layers()` fill every field they read on every line, so nothing is carried over. It was the only `thread_local` variable in the runtime and the platform. A cached object is made again, because the cache goes by the sources' contents.
+
+**The check.** `tests/tls.py` looks for `thread_local` in the sources, and for reads of TPIDR_EL0 in the machine code of every file at -O1, -O2 and -O3. With Arm's GCC it fails on the code of v1.0.3 at all three levels and passes now. `release check` runs it with the compiler that players get. Before, no check compiled the Switch's code with that compiler.
+
+*Remaining risk.* The fixed code has not run on the Switch. Two reports of the same kind from other games were not examined here.
+
 ## OPS-01 · Coordination and the Lua plan
 
 Claude Code reviewed the plan, and Codex checked the proposals against the code at `8ade6bd`. The corrections concern documentation only.
