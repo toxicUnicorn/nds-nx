@@ -2,8 +2,9 @@
 // Differences from the OpenGL one: the uniforms are a uniform block, and the
 // texture and palette slots are storage buffers of words (uam has no buffer
 // textures), read as bytes and halfwords here. The DS's maths are the same.
-// Built twice (tools/build.py): with WBUFFER for the depth test "equal" in the frames whose depth is w, whose room only the
-// shader can give (depth.h); without, the shader leaves the depth alone, and what is hidden is not shaded.
+// Built three times (tools/build.py): with WBUFFER for the depth test "equal" in the frames whose depth is w, whose room only the
+// shader can give (depth.h); with SOLID for the polygons all of whose pixels are seen (texels.h): nothing is thrown away, so
+// the GPU may write the depth and the stencil before the shader, which runs for no hidden pixel; and with neither.
 #version 460
 layout(location = 0) in vec3 v_col;
 layout(location = 1) in vec2 v_tc;
@@ -23,6 +24,9 @@ layout(std140, binding = 0) uniform Params {
     uint u_pad;
     uvec4 u_toon[8];                                // 32 entries, 4 per vector
 };
+#ifdef SOLID
+layout(early_fragment_tests) in;
+#endif
 layout(location = 0) out vec4 o_col;
 layout(location = 1) out vec4 o_attr;               // r: the fog flag
 
@@ -100,12 +104,14 @@ void main() {
         }
     }
     if (mode == 2u && (u_disp & 2u) != 0u) rgb = min(rgb + rgb6(toon(uint(vc.r) >> 1)), 63.0);
+#ifndef SOLID
     if (a == 0.0) discard;
     if ((u_disp & 4u) != 0u && a <= float(u_alpharef)) discard;
     // a translucent polygon of alpha 31 drawn in two parts, as melonDS's OpenGL renderer does: its opaque pixels
     // (v_poly.w 1), then its translucent ones (2)
     if (v_poly.w == 1u && a < 31.0) discard;
     if (v_poly.w == 2u && a >= 31.0) discard;
+#endif
     o_col = vec4(rgb / 63.0, a / 31.0);
     // r: the fog flag; g: the polygon ID, b: an opaque polygon's pixel on one of its own sides, the only ones the DS
     // marks as edges (edges.h; not looked at in a frame that marks none). A translucent polygon's draw writes r

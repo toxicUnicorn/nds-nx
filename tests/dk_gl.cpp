@@ -93,14 +93,14 @@ static bool open_gl() {
     return true;
 }
 
-static std::string source(const std::string& folder, const char* name, bool w = false) {
+static std::string source(const std::string& folder, const char* name, const char* with = nullptr) {
     std::ifstream f(folder + "/" + name + ".glsl");
     std::stringstream s;
     s << f.rdbuf();
     std::string t = s.str();
     const size_t v = t.find("#version 460");         // (Mesa's llvmpipe has 4.5; nothing of 4.6 is used)
     if (v == std::string::npos) nds_fatal("%s/%s.glsl: not there", folder.c_str(), name);
-    return t.replace(v, 12, w ? "#version 450\n#define WBUFFER 1" : "#version 450");
+    return t.replace(v, 12, with ? std::string("#version 450\n#define ") + with + " 1" : "#version 450");
 }
 static GLuint compiled(GLenum type, const std::string& text, const char* name) {
     GLuint s = glCreateShader(type);
@@ -502,7 +502,8 @@ int main(int argc, char** argv) {
     g_shaders = {{&s_full.sh, compiled(GL_VERTEX_SHADER, source(dir, "full_vsh"), "full_vsh")},
                  {&s_render_v.sh, compiled(GL_VERTEX_SHADER, source(dir, "render_vsh"), "render_vsh")},
                  {&s_render_f.sh, compiled(GL_FRAGMENT_SHADER, source(dir, "render_fsh"), "render_fsh")},
-                 {&s_render_w.sh, compiled(GL_FRAGMENT_SHADER, source(dir, "render_fsh", true), "render_fsh, WBUFFER")},
+                 {&s_render_w.sh, compiled(GL_FRAGMENT_SHADER, source(dir, "render_fsh", "WBUFFER"), "render_fsh, WBUFFER")},
+                 {&s_render_s.sh, compiled(GL_FRAGMENT_SHADER, source(dir, "render_fsh", "SOLID"), "render_fsh, SOLID")},
                  {&s_fog.sh, compiled(GL_FRAGMENT_SHADER, source(dir, "fog_fsh"), "fog_fsh")},
                  {&s_comp.sh, compiled(GL_FRAGMENT_SHADER, source(dir, "comp_fsh"), "comp_fsh")}};
     glCreateFramebuffers(1, &G.fbo);

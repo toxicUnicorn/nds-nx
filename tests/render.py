@@ -12,6 +12,7 @@ no window (Mesa's llvmpipe); without them it is "incomplete". No game is needed.
   fog      in W: the clear plane, a clear image and a flat polygon a step past the fog's start
   textures each of the 7 formats, random texels and palettes: every pixel's colour, worked out here
   wraps    textures of other sizes, kept to their sides, gone round, turned over, from before their beginning on; toon and highlight
+  hidden   what is behind a polygon with no clear texel is not worked out, and shows through one that has some
   kinds    textures of texels all clear, all opaque, all between and of each two, in each format: the same rules' colours,
            and only the draws that can show something are given to the GPU (platform/switch/texels.h)
   order    a game that captures its 3D: the small picture for the capture is given to the GPU before the last frame's
@@ -338,6 +339,10 @@ def texels_of(r, fmt, kinds):
     return tex
 
 
+def texels_full(tex, i):
+    return tex[i] >= 0xF8                               # (of format 6)
+
+
 def kinds(n, exe, out):
     r, pal, these = random.Random(2), random.Random(3).randbytes(0x18000), []
     for fmt in range(1, 8):
@@ -373,6 +378,31 @@ def kinds(n, exe, out):
         with open(o, "rb") as f:
             n.check("what can be seen, %s: pixels of another colour" % name, texture_wrong(want, f.read()), 0)
         n.check("what can be seen, %s: the draws over the screen" % name, s, parts)
+    # a near polygon, then one behind it: what it hides is not worked out where nothing of it is thrown away; and seen through
+    # its clear texels, by the colour, the depth and the ID it leaves (a third polygon, translucent, of the near one's ID)
+    whole = lambda w: ((0, 0, w), (512, 0, w), (0, 384, w))                                                                                    # noqa: E731
+    for of, fmt in (("f", 4), ("cf", 4), ("f", 7), ("cf", 7), ("cf", 5), ("f", 6), ("pf", 6)):
+        tex, param = texels_of(r, fmt, of), 3 << 16 | 5 << 20 | 5 << 23 | fmt << 26 | 1 << 29
+        if of == "cf":                                      # (half of them clear)
+            for i in range(0, 65536, 512):
+                if fmt == 4:
+                    tex[i:i + 256] = bytes(256)
+                elif fmt == 7:
+                    tex[2 * i:2 * i + 512] = bytes(512)
+        path = os.path.join(out, "hidden.3d")
+        flags = 0x8C0 | 31 << 16
+        job_file(path, [(whole(0xE00), 0x7FFF), (whole(0x1000), 0x001F), (whole(0xF00), 0x7C00)], disp=9, tex=tex, pal=pal,
+                 each=[(flags | 1 << 24, param, fmt == 6), (flags | 2 << 24, 0, 0), (0xC0 | 15 << 16 | 1 << 24, 0, 1)])
+        o = path + ".rgba"
+        p = subprocess.run([exe, SHADERS, path, "1", o], capture_output=True, text=True, timeout=60)
+        with open(o, "rb") as f:
+            px = f.read()
+        want = [(c, 31) if a == 31 or fmt == 6 and a else None for c, a in texels(tex, pal, fmt, 0, 0, 1)]
+        # (the near one's own colour is 62 of 63; behind: red, the blue one of alpha 15 over it, 15 of 31 of the way)
+        bad = sum(abs(px[4 * i + k] - (((c[0][k] + 1) * 63 - 1 >> 6) * 255 / 63 if c else (131.6, 0, 123.4)[k])) > 3 for i, c in enumerate(want) if fmt != 6 or c and texels_full(tex, i) for k in range(3))
+        n.check("behind a polygon of format %d, texels %s: colours of another" % (fmt, of), bad, 0)
+        if of == "f":
+            n.check("behind a polygon of format %d, all of it seen: nothing hidden is worked out" % fmt, int(p.stdout.split("shaded ")[1].split()[0]), 256 * 192)
     # a mask of a shadow, a polygon of which nothing is seen, another mask: the first one's marks are gone
     tri = lambda x0, x1: [((x0, 0, 0x1100), (x1, 0, 0x1100), (x1, 192, 0x1100)), ((x0, 0, 0x1100), (x1, 192, 0x1100), (x0, 192, 0x1100))]      # noqa: E731
     near = lambda q: [tuple((x, y, 0xE00) for x, y, _ in t) for t in q]                                                                        # noqa: E731

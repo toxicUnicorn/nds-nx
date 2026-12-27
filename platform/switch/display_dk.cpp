@@ -104,7 +104,7 @@ Block b_data, b_img, b_code, b_read, b_time;
 GpuFault gpu_fault;                                  // what the console said of it (gpu_fault.h), written by the two below
 
 struct Shader { DkShader sh; };
-Shader s_full, s_render_v, s_render_f, s_render_w, s_fog, s_comp, s_ovl;
+Shader s_full, s_render_v, s_render_f, s_render_w, s_render_s, s_fog, s_comp, s_ovl;
 
 // the descriptors: images and samplers
 enum { IMG_WORDS, IMG_WIN_COL, IMG_WIN_ATTR, IMG_WIN_DEPTH, IMG_WIN_OUT,
@@ -334,7 +334,9 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     // eq: the depth test "equal" (attr bit 14): less or equal, with the room the DS gives it (depth.h)
     // 7: the opaque pixels of a translucent polygon of alpha 31 (a texture with alpha of its own), drawn as opaque
     // just before its translucent ones; each such polygon alone, as melonDS does
-    struct Run { uint32_t first, n; int kind, id; bool eq; };
+    // solid: all it covers is seen (texels.h). The shader then throws nothing away, and the GPU looks first which of its
+    // pixels are hidden: the others alone are worked out
+    struct Run { uint32_t first, n; int kind, id; bool eq, solid; };
     static std::vector<Run> runs;
     static PixelKinds pixels;
     vs.clear();
@@ -350,10 +352,11 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
         if (mode == 3 && alpha) kind = (p.attr >> 24 & 63) == 0 ? 4 : (p.attr & 0x800) ? 6 : 5;
         if (p.n < 3 || p.n > 10) continue;          // (never: gx.cpp clips a quad by six planes into 10 corners at most)
         // what none of its pixels can be is not drawn (texels.h)
-        const uint8_t seen = kind <= 2 ? pixels.of(J, p, disp) : (uint8_t)TEXEL_ANY;
+        bool solid = false;
+        const uint8_t seen = kind <= 2 ? pixels.of(J, p, disp, solid) : (uint8_t)TEXEL_ANY;
         if (!(seen & (TEXEL_PART | TEXEL_FULL))) {
             // (after a shadow's mask an empty run stands for it: the next mask starts from no marks)
-            if (!runs.empty() && runs.back().kind == 4 && runs.size() < kMaxRuns) runs.push_back({(uint32_t)vs.size(), 0, kind, (int)(p.attr >> 24 & 63), (p.attr & 0x4000) != 0});
+            if (!runs.empty() && runs.back().kind == 4 && runs.size() < kMaxRuns) runs.push_back({(uint32_t)vs.size(), 0, kind, (int)(p.attr >> 24 & 63), (p.attr & 0x4000) != 0, false});
             continue;
         }
         bool split = (kind == 1 || kind == 2) && alpha == 31 && runs.size() + 2 + (J.polys.size() - pi - 1) < kMaxRuns;
@@ -394,7 +397,7 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
             part = 1;
             if (seen & TEXEL_FULL) {
                 fan();
-                runs.push_back({first, (uint32_t)vs.size() - first, 7, id, eq});
+                runs.push_back({first, (uint32_t)vs.size() - first, 7, id, eq, solid});
                 first = (uint32_t)vs.size();
             }
             if (!(seen & TEXEL_PART)) continue;
@@ -409,9 +412,12 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
         // (a shadow is drawn polygon by polygon, as melonDS does: the next one of its ID then finds this one's ID and
         // does not blend over it)
         bool alone = ((kind == 5 || kind == 6) && runs.size() < kMaxRuns) || split;
-        if (!runs.empty() && !alone && runs.back().kind == kind && runs.back().eq == eq && (runs.back().id == id || runs.size() >= kMaxRuns))
+        // (a solid one and another make two runs only where each polygon still to come could have two of its own)
+        const bool room = runs.size() + 1 + 2 * (J.polys.size() - pi - 1) < kMaxRuns;
+        if (!runs.empty() && !alone && runs.back().kind == kind && runs.back().eq == eq && ((runs.back().id == id && (runs.back().solid == solid || !room)) || runs.size() >= kMaxRuns)) {
             runs.back().n += n;
-        else runs.push_back({first, n, kind, id, eq});
+            runs.back().solid = runs.back().solid && solid;
+        } else runs.push_back({first, n, kind, id, eq, solid});
     }
     // a triangle over the whole picture, for the stencil's shadow marks to be taken away all at once
     const uint32_t whole = (uint32_t)vs.size();
@@ -450,14 +456,14 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     };
     static const DkVtxBufferState vbuf[2] = {{sizeof(Vtx), 0}, {sizeof(Side), 0}};
     // (the shader that gives the depth itself: for the test "equal" in a frame whose depth is W alone, depth.h)
-    int bound = -1;
-    auto shaders = [&](bool own_depth) {
-        if (bound == own_depth) return;
-        bound = own_depth;
-        const DkShader* sh[] = {&s_render_v.sh, own_depth ? &s_render_w.sh : &s_render_f.sh};
+    const Shader* bound = nullptr;
+    auto shaders = [&](const Shader& f) {
+        if (bound == &f) return;
+        bound = &f;
+        const DkShader* sh[] = {&s_render_v.sh, &f.sh};
         dkCmdBufBindShaders(cmd, DkStageFlag_GraphicsMask, sh, 2);
     };
-    shaders(false);
+    shaders(s_render_f);
     dkCmdBufBindVtxAttribState(cmd, attribs, 7);
     dkCmdBufBindVtxBufferState(cmd, vbuf, marks_edges ? 2 : 1);
     dkCmdBufBindVtxBuffer(cmd, 0, b_data.gpu(S.vtx), (uint32_t)bytes);
@@ -525,7 +531,7 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
         dkDepthStencilStateDefaults(&ds);
         ds.depthTestEnable = 1;
         ds.depthCompareOp = J.wbuffer ? (r.eq ? DkCompareOp_Gequal : DkCompareOp_Greater) : r.eq ? DkCompareOp_Lequal : DkCompareOp_Less;
-        shaders(J.wbuffer && r.eq);
+        shaders(J.wbuffer && r.eq ? s_render_w : r.solid ? s_render_s : s_render_f);
         DkColorState cs;
         dkColorStateDefaults(&cs);
         DkColorWriteState cw;
@@ -1378,6 +1384,7 @@ bool display_open(bool vis) {
 
     if (!load_shader(s_full, "romfs:/shaders/full_vsh.dksh") || !load_shader(s_render_v, "romfs:/shaders/render_vsh.dksh") ||
         !load_shader(s_render_f, "romfs:/shaders/render_fsh.dksh") || !load_shader(s_render_w, "romfs:/shaders/render_w_fsh.dksh") ||
+        !load_shader(s_render_s, "romfs:/shaders/render_s_fsh.dksh") ||
         !load_shader(s_fog, "romfs:/shaders/fog_fsh.dksh") ||
         !load_shader(s_comp, "romfs:/shaders/comp_fsh.dksh") || !load_shader(s_ovl, "romfs:/shaders/ovl_fsh.dksh")) {
         nds_note("display: the shaders do not load");

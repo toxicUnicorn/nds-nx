@@ -2,8 +2,8 @@
 // whose texture is clear all over (a picture faded out, a place kept for one) covers the screen like any other, and the
 // GPU works out every pixel of it before it throws it away; and a translucent polygon of alpha 31 is drawn in two parts
 // (display_dk.cpp), one of which is often empty. The rules are the shader's own (shaders/render_fsh.glsl: texel, main).
+// (render3d.h is included before it)
 #pragma once
-#include "render3d.h"
 #include <algorithm>
 #include <cstdint>
 #include <unordered_map>
@@ -54,11 +54,13 @@ inline uint8_t texel_kinds(const uint8_t* tex, uint32_t param) {
 // The kinds of pixel a polygon can have, by the alpha that comes out (0: thrown away). Not for a shadow (its marks are
 // made by what is not seen too) nor a wireframe.
 struct PixelKinds {
-    uint8_t of(const Render3dJob& J, const GxPoly& p, uint32_t disp3dcnt) {
+    // solid: every one of them is seen (nothing for the shader to throw away)
+    uint8_t of(const Render3dJob& J, const GxPoly& p, uint32_t disp3dcnt, bool& solid) {
         const uint32_t pa = p.attr >> 16 & 31;
         const bool textured = (disp3dcnt & 1) && (p.tex >> 26 & 7), decal = (p.attr >> 4 & 3) == 1;
         uint8_t k = TEXEL_FULL;                        // (its own alpha alone)
         if (textured && !decal) k = texels(J, p.tex);
+        solid = k == TEXEL_FULL;
         const bool tested = disp3dcnt & 4;
         if (tested && J.alpha_ref >= 30) k &= (uint8_t)~TEXEL_PART;      // (none of them passes)
         // the greatest alpha: the polygon's own under a full texel, less under the others
