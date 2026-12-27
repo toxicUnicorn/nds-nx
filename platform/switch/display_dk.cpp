@@ -336,7 +336,12 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     // just before its translucent ones; each such polygon alone, as melonDS does
     // solid: all it covers is seen (texels.h). The shader then throws nothing away, and the GPU looks first which of its
     // pixels are hidden: the others alone are worked out
-    struct Run { uint32_t first, n; int kind, id; bool eq, solid; };
+    struct Box {                                    // what a shadow's mask covers, in the DS's pixels
+        float x0 = 256, y0 = 192, x1 = 0, y1 = 0;
+        void add(float x, float y) { x0 = std::min(x0, x); y0 = std::min(y0, y); x1 = std::max(x1, x); y1 = std::max(y1, y); }
+        void add(const Box& b) { if (b.x0 <= b.x1) { add(b.x0, b.y0); add(b.x1, b.y1); } }
+    };
+    struct Run { uint32_t first, n; int kind, id; bool eq, solid; Box box = {}; };
     static std::vector<Run> runs;
     static PixelKinds pixels;
     vs.clear();
@@ -353,7 +358,10 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
         if (p.n < 3 || p.n > 10) continue;          // (never: gx.cpp clips a quad by six planes into 10 corners at most)
         // what none of its pixels can be is not drawn (texels.h)
         bool solid = false;
-        const uint8_t seen = kind <= 2 ? pixels.of(J, p, disp, solid) : (uint8_t)TEXEL_ANY;
+        // (a shadow is always drawn, for what it marks and leaves; its texture, were there one, is not looked at)
+        uint8_t seen = TEXEL_ANY;
+        if (kind <= 2) seen = pixels.of(J, p, disp, solid);
+        else if (kind != 3 && !((disp & 1) && (p.tex >> 26 & 7))) pixels.of(J, p, disp, solid);
         if (!(seen & (TEXEL_PART | TEXEL_FULL))) {
             // (after a shadow's mask an empty run stands for it: the next mask starts from no marks)
             if (!runs.empty() && runs.back().kind == 4 && runs.size() < kMaxRuns) runs.push_back({(uint32_t)vs.size(), 0, kind, (int)(p.attr >> 24 & 63), (p.attr & 0x4000) != 0, false});
@@ -418,6 +426,8 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
             runs.back().n += n;
             runs.back().solid = runs.back().solid && solid;
         } else runs.push_back({first, n, kind, id, eq, solid});
+        if (kind == 4)
+            for (uint32_t i = first; i < first + n; ++i) runs.back().box.add(vs[i].pos[0], vs[i].pos[1]);
     }
     // a triangle over the whole picture, for the stencil's shadow marks to be taken away all at once
     const uint32_t whole = (uint32_t)vs.size();
@@ -499,20 +509,33 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     dkColorWriteStateDefaults(&none);
     dkColorWriteStateSetMask(&none, 0, 0);
     dkColorWriteStateSetMask(&none, 1, 0);
-    // a pass that only changes the stencil: no depth test, no colour
-    auto stencil_pass = [&](uint32_t first, uint32_t count, DkCompareOp cmp, DkStencilOp op, uint32_t write, uint32_t ref, uint32_t mask) {
+    // The marks taken away where masks may have left some, `marked`: no depth test, no colour. (Not over the whole
+    // picture: with a shadow under each of a scene's figures that is a layer more for every one of them.)
+    Box marked;
+    auto unmark = [&] {
+        const float s = (float)T.scale;             // (a pixel more all round; the picture's origin is its lower left)
+        auto at = [&](float v, float most) { return (uint32_t)std::clamp(v, 0.0f, most); };
+        const float w = 256 * s, h = 192 * s;
+        const uint32_t x0 = at(std::floor(marked.x0 * s) - 1, w), x1 = at(std::ceil(marked.x1 * s) + 1, w);
+        const uint32_t y0 = at(std::floor(h - marked.y1 * s) - 1, h), y1 = at(std::ceil(h - marked.y0 * s) + 1, h);
+        marked = Box{};
+        if (x0 >= x1 || y0 >= y1) return;
+        const DkScissor some{x0, y0, x1 - x0, y1 - y0}, all{0, 0, (uint32_t)w, (uint32_t)h};
         DkDepthStencilState ds;
         dkDepthStencilStateDefaults(&ds);
         ds.depthTestEnable = 0;
         ds.depthWriteEnable = 0;
-        stencil(ds, cmp, op, op);
-        dkCmdBufSetStencil(cmd, DkFace_FrontAndBack, write, ref, mask);
+        stencil(ds, DkCompareOp_Always, DkStencilOp_Replace, DkStencilOp_Replace);
+        dkCmdBufSetStencil(cmd, DkFace_FrontAndBack, 0x80, 0, 0);
         DkColorState cs;
         dkColorStateDefaults(&cs);
         dkCmdBufBindDepthStencilState(cmd, &ds);
         dkCmdBufBindColorState(cmd, &cs);
         dkCmdBufBindColorWriteState(cmd, &none);
-        dkCmdBufDraw(cmd, DkPrimitive_Triangles, count, 1, first, 0);
+        shaders(s_render_s);
+        dkCmdBufSetScissors(cmd, 0, &some, 1);
+        dkCmdBufDraw(cmd, DkPrimitive_Triangles, 3, 1, whole, 0);
+        dkCmdBufSetScissors(cmd, 0, &all, 1);
     };
     // (a measurement's: "Leave out of the 3D", of the picture alone, never of what a game captures)
     const bool no_translucent = &T != &t_one && g_set.gpu_test == TEST_NO_TRANSLUCENT;
@@ -531,7 +554,8 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
         dkDepthStencilStateDefaults(&ds);
         ds.depthTestEnable = 1;
         ds.depthCompareOp = J.wbuffer ? (r.eq ? DkCompareOp_Gequal : DkCompareOp_Greater) : r.eq ? DkCompareOp_Lequal : DkCompareOp_Less;
-        shaders(J.wbuffer && r.eq ? s_render_w : r.solid ? s_render_s : s_render_f);
+        const Shader& shader = J.wbuffer && r.eq ? s_render_w : r.solid ? s_render_s : s_render_f;
+        shaders(shader);
         DkColorState cs;
         dkColorStateDefaults(&cs);
         DkColorWriteState cw;
@@ -539,7 +563,8 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
         if (r.kind == 4) {
             // a shadow's mask (polygon ID 0): the mark set where it fails the depth test, nothing drawn; a mask after
             // shadows starts again from no marks (the IDs kept)
-            if (marks && last_kind != 4 && whole_ok) stencil_pass(whole, 3, DkCompareOp_Always, DkStencilOp_Replace, 0x80, 0, 0);
+            if (marks && last_kind != 4 && whole_ok) { unmark(); shaders(shader); }
+            marked.add(r.box);
             marks = true;
             last_kind = 4;
             ds.depthWriteEnable = 0;

@@ -12,6 +12,7 @@ no window (Mesa's llvmpipe); without them it is "incomplete". No game is needed.
   fog      in W: the clear plane, a clear image and a flat polygon a step past the fog's start
   textures each of the 7 formats, random texels and palettes: every pixel's colour, worked out here
   wraps    textures of other sizes, kept to their sides, gone round, turned over, from before their beginning on; toon and highlight
+  shadows  28 of them one after another: each starts from no marks, which costs no layer more
   hidden   what is behind a polygon with no clear texel is not worked out, and shows through one that has some
   kinds    textures of texels all clear, all opaque, all between and of each two, in each format: the same rules' colours,
            and only the draws that can show something are given to the GPU (platform/switch/texels.h)
@@ -414,6 +415,27 @@ def kinds(n, exe, out):
     job_file(path, [p[:2] for p in ground + polys], disp=9, each=[(a, x, tr) for _, _, a, x, tr in ground + polys])
     px = drawn(exe, [(path, 1)], out)[0]
     n.check("nothing seen between two masks: the first one's marks are gone", [px[4 * (96 * 256 + x)] > 200 for x in (64, 192)], [True, False])
+    job_file(path, [p[:2] for p in ground + polys], disp=13, ref=15, each=[(a, x, tr) for _, _, a, x, tr in ground + polys])
+    px = drawn(exe, [(path, 1)], out)[0]
+    n.check("a mask and a shadow of alpha 15, none under 16: no shadow", [px[4 * (96 * 256 + x)] > 200 for x in (64, 192)], [True, True])
+    # shadows under many figures, one after another: each mask begins with no marks (one that was not taken away would show
+    # in the last shadow, which lies over all), and to take them away costs no layer over the screen
+    def rect(x0, y0, x1, y1, w):
+        return [((x0, y0, w), (x1, y0, w), (x1, y1, w)), ((x0, y0, w), (x1, y1, w), (x0, y1, w))]
+    spots, polys = [(16 + 32 * (k % 7), 8 + 45 * (k // 7)) for k in range(28)], []
+    for x, y in spots:
+        polys += [(t, 0x7C00, mask, 0, 1) for t in rect(x, y, x + 12, y + 9, 0x1100)] + [(t, 0, shade, 0, 1) for t in rect(x, y, x + 6, y + 9, 0xE00)]
+    polys += [(t, 0, shade | 1 << 24, 0, 1) for t in rect(0, 0, 256, 192, 0xD00)]
+    path = os.path.join(out, "figures.3d")
+    job_file(path, [p[:2] for p in ground + polys], disp=9, each=[(a, x, tr) for _, _, a, x, tr in ground + polys])
+    for scale in (1, 3):
+        o = path + ".rgba"
+        p = subprocess.run([exe, SHADERS, path, str(scale), o], capture_output=True, text=True, timeout=60)
+        with open(o, "rb") as f:
+            px = f.read()
+        dark = [[px[4 * (((y + 4) * scale + 1) * 256 * scale + (x + dx) * scale + 1)] < 200 for dx in (3, 9, 20)] for x, y in spots]
+        n.check("28 shadows at %dx: each where its own mask is, the last where the last mask is" % scale, dark, [[True, False, False]] * 27 + [[True, True, False]])
+        n.check("28 shadows at %dx: layers over the screen worked out" % scale, int(p.stdout.split("shaded ")[1].split()[0]) / (49152 * scale * scale) < 1.5, True)
     return len(these)
 
 

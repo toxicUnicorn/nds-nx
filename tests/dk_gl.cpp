@@ -49,7 +49,7 @@ void nds_fatal(const char* f, ...) { va_list a; va_start(a, f); std::vfprintf(st
 
 #define GL_ALL(X)                                                                                                             \
     X(PFNGLGETSTRINGPROC, glGetString) X(PFNGLGETERRORPROC, glGetError) X(PFNGLENABLEPROC, glEnable) X(PFNGLDISABLEPROC, glDisable) \
-    X(PFNGLENABLEIPROC, glEnablei) X(PFNGLDISABLEIPROC, glDisablei) X(PFNGLVIEWPORTPROC, glViewport) X(PFNGLDEPTHRANGEPROC, glDepthRange) \
+    X(PFNGLENABLEIPROC, glEnablei) X(PFNGLDISABLEIPROC, glDisablei) X(PFNGLVIEWPORTPROC, glViewport) X(PFNGLSCISSORPROC, glScissor) X(PFNGLDEPTHRANGEPROC, glDepthRange) \
     X(PFNGLCLIPCONTROLPROC, glClipControl) X(PFNGLDEPTHFUNCPROC, glDepthFunc) X(PFNGLDEPTHMASKPROC, glDepthMask)               \
     X(PFNGLSTENCILFUNCSEPARATEPROC, glStencilFuncSeparate) X(PFNGLSTENCILOPSEPARATEPROC, glStencilOpSeparate)                 \
     X(PFNGLSTENCILMASKPROC, glStencilMask) X(PFNGLCOLORMASKIPROC, glColorMaski) X(PFNGLBLENDEQUATIONSEPARATEIPROC, glBlendEquationSeparatei) \
@@ -200,7 +200,7 @@ void dkCmdBufSetViewports(DkCmdBuf, uint32_t, DkViewport const v[], uint32_t) {
     else if (v->near == 0 && v->far == 1) glClipControl(GL_LOWER_LEFT, GL_NEGATIVE_ONE_TO_ONE);
     else nds_fatal("a depth range not known here: %g to %g", v->near, v->far);
 }
-void dkCmdBufSetScissors(DkCmdBuf, uint32_t, DkScissor const[], uint32_t) {}
+void dkCmdBufSetScissors(DkCmdBuf, uint32_t, DkScissor const s[], uint32_t) { glEnable(GL_SCISSOR_TEST); glScissor((GLint)s->x, (GLint)s->y, (GLsizei)s->width, (GLsizei)s->height); }
 void dkCmdBufClearColor(DkCmdBuf, uint32_t id, uint32_t mask, const void* c) {
     for (int k = 0; k < 4; ++k) (void)mask;
     glColorMaski(id, 1, 1, 1, 1);

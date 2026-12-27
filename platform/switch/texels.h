@@ -51,8 +51,7 @@ inline uint8_t texel_kinds(const uint8_t* tex, uint32_t param) {
     return kinds;
 }
 
-// The kinds of pixel a polygon can have, by the alpha that comes out (0: thrown away). Not for a shadow (its marks are
-// made by what is not seen too) nor a wireframe.
+// The kinds of pixel a polygon can have, by the alpha that comes out (0: thrown away). Not for a wireframe.
 struct PixelKinds {
     // solid: every one of them is seen (nothing for the shader to throw away)
     uint8_t of(const Render3dJob& J, const GxPoly& p, uint32_t disp3dcnt, bool& solid) {
@@ -65,7 +64,7 @@ struct PixelKinds {
         if (tested && J.alpha_ref >= 30) k &= (uint8_t)~TEXEL_PART;      // (none of them passes)
         // the greatest alpha: the polygon's own under a full texel, less under the others
         const uint32_t t = k & TEXEL_FULL ? 31 : k & TEXEL_PART ? 30 : 0, most = ((t + 1) * (pa + 1) - 1) >> 5;
-        if (!most || (tested && most <= J.alpha_ref)) return TEXEL_CLEAR;
+        if (!most || (tested && most <= J.alpha_ref)) { solid = false; return TEXEL_CLEAR; }
         return pa == 31 ? k : (uint8_t)(TEXEL_PART | (k & TEXEL_CLEAR));
     }
 
