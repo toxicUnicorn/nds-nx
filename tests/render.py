@@ -10,6 +10,7 @@ no window (Mesa's llvmpipe); without them it is "incomplete". No game is needed.
   depth    made-up jobs whose depth is W: triangles that cut through each other from W 100h to 7FFFFFh, against each pixel's
            nearest worked out here; and the clear depth, near and far
   fog      in W: the clear plane, a clear image and a flat polygon a step past the fog's start
+  textures each of the 7 formats, random texels and palettes: every pixel's colour, worked out here
   faults   a shader or a depth put wrong must be seen
 
 Not checked: what uam makes of the shaders, the GPU's own rounding, its time (tests/gpu_loads.py, on the console)."""
@@ -147,17 +148,19 @@ def scenes_right(n, these, pictures, scales, say=True):
 
 
 # ---- depth: jobs made here ------------------------------------------------------------------------------------
-def job_file(path, tris, clear_depth=0x7FFF, wbuffer=True, disp=0, clear=31 << 16, fog=(0, 0, bytes(32)), tex=bytes(0x80000)):
-    """tris: [((ix, iy, w) * 3, 15-bit colour)], opaque, no texture. Each corner's z is its w (a Z frame does not come here)."""
+def job_file(path, tris, clear_depth=0x7FFF, wbuffer=True, disp=0, clear=31 << 16, fog=(0, 0, bytes(32)), tex=bytes(0x80000), pal=bytes(0x18000), of=(0, 0, 0)):
+    """tris: [((ix, iy, w) * 3, 15-bit colour)], opaque. Each corner's z is its w (a Z frame does not come here).
+    of: the polygons' texture, its palette and whether they are translucent; a texel for each pixel of the DS."""
     verts, polys = [], []
     for k, (corners, colour) in enumerate(tris):
         for x, y, w in corners:
-            c = [(colour >> 5 * i & 31) + .25 for i in range(3)]        # (well inside a step of the shader's 6 bits)
-            verts.append(scenes.VERTEX.pack(round((x / 128 - 1) * w), round((1 - y / 96) * w), 0, w, x, y, *c, 0.0, 0.0))
-        polys.append(scenes.POLY.pack(3 * k, 3, 0x001F80C0 | (k % 63 + 1) << 24, 0, 0, 0, 1))
+            # (well inside a step of the shader's 6 bits; 63, the brightest, under a texture: it is left as it is)
+            c = [(colour >> 5 * i & 31) + (.75 if of[0] else .25) for i in range(3)]
+            verts.append(scenes.VERTEX.pack(round((x / 128 - 1) * w), round((1 - y / 96) * w), 0, w, x, y, *c, x, y))
+        polys.append(scenes.POLY.pack(3 * k, 3, 0x001F80C0 | (k % 63 + 1) << 24, *of, 1))
     head = scenes.HEAD.pack(b"NDS3D2\0\0", len(verts), len(polys), disp, wbuffer, clear, clear_depth, 0, 0, *[0] * 8, *fog, *[0] * 32)
     with open(path, "wb") as f:
-        f.write(head + b"".join(verts) + b"".join(polys) + tex + bytes(0x18000))
+        f.write(head + b"".join(verts) + b"".join(polys) + tex + pal)
 
 
 def nearest(tris, clear_depth):
@@ -240,12 +243,83 @@ def fog_jobs(out):
     return these
 
 
+# ---- textures: a texel for each pixel, 256x256 of them --------------------------------------------------------------
+def six(c):
+    """A 15-bit colour, 6 bits each."""
+    return tuple(v and 2 * v + 1 for v in (c & 31, c >> 5 & 31, c >> 10 & 31))
+
+
+def texels(tex, pal, fmt, addr, base, clear0):
+    """The 256x192 texels at the top, as GBATEK has the formats: (6-bit colours, alpha 0-31). base: as PLTT_BASE has it."""
+    colour = [six(c) for c, in struct.iter_unpack("<H", pal)]
+    at = base * (4 if fmt == 2 else 8)                  # (in colours: 8 bytes in the format of 4 colours, else 16)
+
+    def entry(k):
+        return colour[(at + k) % len(colour)]
+    out = []
+    for i in range(256 * 192):
+        x, y = i & 255, i >> 8
+        if fmt == 5:
+            block = addr + (y // 4 * 64 + x // 4) * 4
+            two = tex[block + y % 4] >> x % 4 * 2 & 3
+            info, = struct.unpack_from("<H", tex, 0x20000 + (0x10000 if block >= 0x40000 else 0) + block % 0x20000 // 2)
+            mode, first = info >> 14, (info & 0x3FFF) * 2
+            p, q = entry(first), entry(first + 1)
+            if two < 2:
+                got = (p, q)[two]
+            elif mode in (0, 2):
+                got = entry(first + two) if mode or two == 2 else None
+            elif mode == 1:
+                got = tuple((u + v) // 2 for u, v in zip(p, q)) if two == 2 else None
+            else:
+                got = tuple((5 * u + 3 * v) // 8 if two == 2 else (3 * u + 5 * v) // 8 for u, v in zip(p, q))
+            out.append((got, 31) if got else ((0, 0, 0), 0))
+        elif fmt == 7:
+            c, = struct.unpack_from("<H", tex, addr + 2 * i)
+            out.append((six(c), 31 * (c >> 15)))
+        elif fmt in (1, 6):
+            b = tex[addr + i]
+            out.append((entry(b & 31), (b >> 5) * 4 + (b >> 6)) if fmt == 1 else (entry(b & 7), b >> 3))
+        else:
+            bits = {2: 2, 3: 4, 4: 8}[fmt]
+            k = tex[addr + i * bits // 8] >> i * bits % 8 & (1 << bits) - 1
+            out.append((entry(k), 0 if clear0 and not k else 31))
+    return out
+
+
+def texture_jobs(out):
+    """[(name, file, the texels wanted)]"""
+    r, these = random.Random(1), []
+    tex, pal = bytearray(r.randbytes(0x80000)), r.randbytes(0x18000)
+    # the first block of the 4x4 in slot 2: its first pair the palette's last two colours, its second the first two
+    tex[0x40000:0x40004], tex[0x30000:0x30002] = b"\xE4" * 4, struct.pack("<H", 2 << 14 | (0xBFFE - 0x1401 * 8) // 2)
+    for name, fmt, addr, base, clear0 in (("A3I5", 1, 0x1000, 0x123, 0), ("4 colours", 2, 0x2008, 0x1FFF, 0), ("4 colours, 0 clear", 2, 0x2008, 0x345, 1),
+                                          ("16 colours", 3, 0x18, 0x17FF, 0), ("16 colours, 0 clear", 3, 0, 0x77, 1), ("256 colours", 4, 0x30000, 0x17F0, 0),
+                                          ("256 colours, 0 clear", 4, 0x30000, 5, 1), ("4x4", 5, 0, 0, 0), ("4x4 in slot 2, its palette past the end", 5, 0x40000, 0x1401, 0),
+                                          ("A5I3", 6, 0x70000, 0x17FF, 0), ("colours of its own", 7, 0x20000, 0, 0)):
+        path = os.path.join(out, "tex%d.3d" % len(these))
+        param = addr >> 3 | 3 << 16 | 5 << 20 | 5 << 23 | fmt << 26 | clear0 << 29
+        job_file(path, [(((0, 0, 0x1000), (512, 0, 0x1000), (0, 384, 0x1000)), 0x7FFF)], disp=9, tex=tex, pal=pal, of=(param, base, fmt in (1, 6)))
+        these.append((name, path, texels(tex, pal, fmt, addr, base, clear0)))
+    return these
+
+
+def texture_wrong(want, px):
+    """How many pixels have another colour. (Blended, a / 31 over black: the GPU's rounding may be a step of 63 off.)"""
+    bad = abs(len(px) - 4 * len(want))
+    for i, (c, a) in enumerate(want):
+        got = [(v * 63 + 127) // 255 for v in px[4 * i:4 * i + 3]]
+        bad += any(abs(g - v * a / 31) > (0 if a in (0, 31) else 1) for g, v in zip(got, c))
+    return bad
+
+
 FAULTS = {
     "the vertices' depth 1 - 1 / w": ("render_vsh.glsl", "a_pos.z * w, w)", "(1.0 - a_pos.z) * w, w)"),
     "the w depth in half the range": ("render_vsh.glsl", "a_pos.z * w, w)", "(a_pos.z * 0.0009765625 + 0.5) * w, w)"),
     "w brought back by the division alone": ("fog_fsh.glsl", "? w_back(d)", "? uint(1.0 / d + 0.25)"),
     "a polygon's w taken for a clear depth near it": ("fog_fsh.glsl", "floatBitsToInt(d)) <= 1", "floatBitsToInt(d)) <= 8"),
-    "the equal test's depth w itself": ("render_fsh.glsl", "gl_FragDepth = 1.0 / max(v_wraw, 1.0);", "gl_FragDepth = v_wraw / 16777215.0;")}
+    "the equal test's depth w itself": ("render_fsh.glsl", "gl_FragDepth = 1.0 / max(v_wraw, 1.0);", "gl_FragDepth = v_wraw / 16777215.0;"),
+    "the second pair of a 4x4 block's colours": ("render_fsh.glsl", "(second ? 2u : 0u)", "0u")}
 
 
 def main():
@@ -263,6 +337,7 @@ def main():
         exe, why = made(out)
         depths = depth_jobs(out) if exe else []
         fogs = fog_jobs(out) if exe else []
+        images = texture_jobs(out) if exe else []
         if exe and drawn(exe, [(depths[0][1], 1)], out) is None:
             exe, why = None, "no OpenGL 4.5 without a window"
         if not exe:
@@ -276,10 +351,12 @@ def main():
             def all_of(name, shaders):
                 d = os.path.join(out, name)
                 os.makedirs(d)
-                px = drawn(exe, [(j, s) for _, j in these for s in scales] + [(d[1], 1) for d in depths] + [(f[1], 1) for f in fogs], d, shaders)
+                px = drawn(exe, [(j, s) for _, j in these for s in scales] + [(d[1], 1) for d in depths] + [(f[1], 1) for f in fogs + images], d, shaders)
                 a, b = len(these) * len(scales), len(these) * len(scales) + len(depths)
-                return px[:a], px[a:b], px[b:]
-            px, dx, fx = all_of("as-it-is", SHADERS)
+                return px[:a], px[a:b], px[b:b + len(fogs)], px[b + len(fogs):]
+            px, dx, fx, tx = all_of("as-it-is", SHADERS)
+            for (name, _, want), p in zip(images, tx):
+                n.check("a texture, %s: pixels of another colour" % name, texture_wrong(want, p), 0)
             for (name, _, want), p in zip(fogs, fx):
                 n.check("fog in W, %s" % name, {(v * 63 + 127) // 255 for at in (0, 96 * 256 + 128, 256 * 192 - 1) for v in p[4 * at:4 * at + 3]}, {want})
             scenes_right(n, these, px, scales)
@@ -294,10 +371,11 @@ def main():
                 n.check("the fault %r can be put in" % name, text.count(was), 1)
                 with open(os.path.join(d, f), "w", encoding="utf-8") as g:
                     g.write(text.replace(was, now))
-                px, dx, fx = all_of("fault%d" % k, d)
+                px, dx, fx, tx = all_of("fault%d" % k, d)
                 n.check("the fault %r is seen" % name, scenes_right(n, these, px, scales, False) + sum(b for b, _ in depth_wrong(depths, dx, sure)) +
-                        sum((p[1] * 63 + 127) // 255 != want for (_, _, want), p in zip(fogs, fx)) > 0, True)
-            print("render: %d scenes at %s times the DS's size, %d jobs of depth, %d of fog, %d faults" % (len(these), " and ".join(map(str, scales)), len(depths), len(fogs), len(FAULTS)))
+                        sum((p[1] * 63 + 127) // 255 != want for (_, _, want), p in zip(fogs, fx)) +
+                        sum(texture_wrong(want, p) for (_, _, want), p in zip(images, tx)) > 0, True)
+            print("render: %d scenes at %s times the DS's size, %d jobs of depth, %d of fog, %d of textures, %d faults" % (len(these), " and ".join(map(str, scales)), len(depths), len(fogs), len(images), len(FAULTS)))
     print("cases: %d run, %d failed, %d skipped, %d incomplete" % (n.run, n.failed, n.skipped, n.incomplete))
     return n.failed != 0
 

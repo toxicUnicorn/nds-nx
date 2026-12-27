@@ -77,15 +77,15 @@ uvec4 texel(uint p, uint pb, ivec2 st) {
         uint slot = blk >> 17;
         uint ia = 0x20000u + ((blk & 0x1FFFFu) >> 1) + (slot == 2u ? 0x10000u : 0u);
         uint pw = rd16(ia);
-        uint base = pbase + (pw & 0x3FFFu) * 2u;
         uint mode = pw >> 14;
-        uvec3 a = rgb6(pal(base)), b = rgb6(pal(base + 1u));
-        if (x == 0u) return uvec4(a, 31u);
-        if (x == 1u) return uvec4(b, 31u);
-        if (mode == 0u) return x == 2u ? uvec4(rgb6(pal(base + 2u)), 31u) : uvec4(0u);
-        if (mode == 1u) return x == 2u ? uvec4((a + b) / 2u, 31u) : uvec4(0u);
-        if (mode == 2u) return uvec4(rgb6(pal(base + x)), 31u);
-        return x == 2u ? uvec4((a * 5u + b * 3u) / 8u, 31u) : uvec4((a * 3u + b * 5u) / 8u, 31u);
+        // the block's colours are two pairs, each a word, for the first is always at an even place: one read, not two or three
+        bool second = x >= 2u && (mode & 1u) == 0u;
+        if (x == 3u && mode < 2u) return uvec4(0u);
+        uint two = pal_w[((pbase + (pw & 0x3FFFu) * 2u + (second ? 2u : 0u)) % 0xC000u) >> 1];
+        if (x < 2u || second) return uvec4(rgb6((x & 1u) == 0u ? two & 0xFFFFu : two >> 16), 31u);
+        uvec3 a = rgb6(two & 0xFFFFu), b = rgb6(two >> 16);
+        if (mode == 1u) return uvec4((a + b) / 2u, 31u);
+        return uvec4((x == 2u ? a * 5u + b * 3u : a * 3u + b * 5u) / 8u, 31u);
     }
     if (fmt == 6u) {                                   // A5I3
         uint b = rd8(addr + i);
