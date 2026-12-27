@@ -172,10 +172,13 @@ bool    vram_sync(int area, uint8_t* dst, uint32_t size);   // the same, written
 //   word 0: the colour, RGB666 (r bits 0-5, g 6-11, b 12-17); bits 24-25 how
 //           it meets the 3D layer: 0 not at all, 1 the 3D is on top (bit 26:
 //           blended with this colour, the one under it, by the 3D's alpha),
-//           2 this colour is on top, blended with the 3D under it
+//           2 this colour is on top, blended with the 3D under it, 3 this colour
+//           alone, a captured pixel the host has at its own scale (gpu2d_keep)
 //   word 1: EVA (bits 0-4) and EVB (8-12) of a blend with the 3D; EVY (16-20)
 //           and the 3D's brightness effect (21-22: 2 up, 3 down); the master
-//           brightness (24-25: 1 up, 2 down; 26-30 its factor)
+//           brightness (24-25: 1 up, 2 down; 26-30 its factor). With 3 in word 0,
+//           bits 0-17 are which: x (0-7) and y (8-15) in the captured picture, the
+//           host's slot (16), and whether it was of the 3D alone (17)
 struct Gpu2dFrame { uint32_t px[2][192][256][2]; };   // engine A, engine B
 extern Gpu2dFrame g_2d;
 void gpu2d_reset();
@@ -185,6 +188,7 @@ void gpu2d_mmem_write(uint32_t v);      // DISP_MMEM_FIFO: two pixels
 void gpu2d_threads(int n);                              // the engines on n threads of their own (0-2; 0: on the caller's)
 extern uint64_t g_capture_ns;                          // a display capture's own work: its pixels made and written (the host reads and clears it)
 extern uint64_t g_2d_wait_ns;                           // how long gpu2d_sync has waited (the host reads and clears it)
+extern bool g_2d_lcdc;                                  // lines handed over that show a bank as it is may not be drawn yet
 void gpu2d_sync();                                      // waits until every line started is drawn: before a write to what they read
 extern void (*g_thread_hook)(int n);                    // called by each of them as it starts (1, 2): the host's choice of core
 void gpu2d_vblank();
@@ -196,6 +200,20 @@ uint32_t gpu2d_compose(const uint32_t* w, uint32_t px3d);   // -> 0xRRGGBB
 // display capture (DISPCAPCNT): the frame after it is enabled, captured into a VRAM bank
 // at the frame's end (line 192), the enable bit then cleared
 void gpu2d_capture();
+// A capture is at the DS's size, and so is what a game shows of it later; the host may draw the 3D larger, and one screen
+// then goes from the one to the other. So a host that says so (gpu2d_keeps) keeps the picture a capture took at its own
+// scale, in one of kKeeps slots; as long as VRAM holds what the capture wrote there, whichever way it is mapped and shown
+// (a direct-colour background or sprite, or the bank as it is), those pixels say where in it they are (Gpu2dFrame, 3). VRAM
+// itself, and what the game reads of it, are as without. What was written over, blended, turned or stretched is shown
+// from VRAM.
+const int kKeeps = 2;
+void gpu2d_keeps(bool on);
+int gpu2d_keep();                       // after a frame: the slot for its captured picture, once (-1: none). Not one the frame shows
+void gpu2d_kept(int slot);              // ... it is there: the lines from now on may name it
+void gpu2d_keeps_lost();                // the host has none of them any more (another scale)
+const uint32_t* gpu2d_keep_words();     // engine A's words of that picture [192][256][2]; nullptr: those it shows
+extern bool g_keep_any;
+void gpu2d_keep_written(const uint8_t* p, int size);    // VRAM written there (when g_keep_any)
 uint8_t* vram_bank(int bank);           // a bank's own memory (A-I: 0-8), whatever it is mapped to
 // the 3D picture being shown at the DS's resolution (RGB666, alpha in bits 18-22), rows top
 // first; false without OpenGL (a headless run with no picture: no window, hidden or not)

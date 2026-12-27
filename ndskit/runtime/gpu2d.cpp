@@ -55,6 +55,7 @@ static void reload_refs(int e) {
 void gpu2d_reset() {
     std::memset(&g_2d, 0, sizeof g_2d);
     std::memset(g_ref, 0, sizeof g_ref);
+    gpu2d_keeps_lost();
 }
 
 void gpu2d_written(uint32_t off) {
@@ -105,6 +106,76 @@ static inline uint32_t darker(uint32_t a, uint32_t evy) {
     return out;
 }
 
+// ---- the captured pictures the host keeps (nds.h, gpu2d_keep) ----------------------------------
+// The lines only read these; they change where no line is being drawn: at a capture (line 192), between frames, and as
+// VRAM a line may read is written (gpu2d_sync comes first).
+namespace {
+struct Keep {
+    bool live = false;                              // VRAM has some of it
+    bool ready = false;                             // ... and the host all of it
+    bool only3d = false;
+    uint32_t at = 0, bank = 0;                      // where it begins: the offset in the bank, the bank's own in VRAM
+    int shift = 8, h = 0;                           // its width (1 << shift) and height
+    bool gone[192] = {};                            // the rows written over since
+    uint16_t px[256 * 192];                         // what the capture wrote
+};
+Keep g_keep[kKeeps];
+bool g_keeps_on;
+int g_keep_now = -1;                                // this frame's capture, not yet taken by the host
+bool g_keep_own;                                    // ... its words are g_keep_words
+uint32_t g_keep_words[192][256][2];
+std::atomic<uint32_t> g_keep_shown{0};              // the slots this frame's lines name (a bit each)
+
+const uint32_t KEPT = 1u << 31, KEPT_3D = 1u << 17;
+// Where in a kept picture the direct-colour pixel c at `off` of an area is; 0: in none.
+inline uint32_t kept_at(int area, uint32_t off, uint16_t c) {
+    const VramPage& P = g_vram_map[area][vram_pg(area, off)];
+    if (P.n != 1) return 0;                         // (two banks at once: neither's pixel)
+    const uint32_t in = (uint32_t)(P.p[0] - vram_bank(0)) + (off & 0x3FFEu);
+    for (int k = 0; k < kKeeps; ++k) {
+        const Keep& K = g_keep[k];
+        if (!K.live || !K.ready || in - K.bank >= 0x20000u) continue;
+        const uint32_t i = ((in - K.bank - K.at) & 0x1FFFFu) >> 1, y = i >> K.shift;
+        if (y >= (uint32_t)K.h || K.gone[y] || K.px[i] != c) continue;
+        return KEPT | (K.only3d ? KEPT_3D : 0) | (uint32_t)k << 16 | y << 8 | (i & ((1u << K.shift) - 1));
+    }
+    return 0;
+}
+void keep_any() {
+    g_keep_any = false;
+    for (const Keep& K : g_keep) g_keep_any = g_keep_any || K.live;
+}
+}  // namespace
+bool g_keep_any;
+
+void gpu2d_keep_written(const uint8_t* p, int size) {
+    const uint32_t in = (uint32_t)(p - vram_bank(0));
+    for (Keep& K : g_keep) {
+        if (!K.live || in - K.bank >= 0x20000u) continue;
+        for (uint32_t o : {in, in + (uint32_t)size - 1}) {
+            const uint32_t y = ((o - K.bank - K.at) & 0x1FFFFu) >> (K.shift + 1);
+            if (y < (uint32_t)K.h) K.gone[y] = true;
+        }
+    }
+}
+
+void gpu2d_keeps_lost() {
+    for (Keep& K : g_keep) K.live = false;
+    g_keep_any = false;
+    g_keep_now = -1;
+}
+void gpu2d_keeps(bool on) {
+    g_keeps_on = on;
+    if (!on) gpu2d_keeps_lost();
+}
+int gpu2d_keep() {
+    const int k = g_keep_now;
+    g_keep_now = -1;
+    return k;
+}
+void gpu2d_kept(int slot) { g_keep[slot].ready = true; }
+const uint32_t* gpu2d_keep_words() { return g_keep_own ? &g_keep_words[0][0][0] : nullptr; }
+
 // ---- one engine's line ------------------------------------------------------------------------
 // A layer's pixel: the colour (RGB666) and what it is.
 enum : uint32_t {
@@ -112,6 +183,7 @@ enum : uint32_t {
     PX_3D = 1u << 30,                               // the 3D layer: its colour is the compositor's
     PX_SEMI = 1u << 29,                             // a semi-transparent sprite
     PX_BMPA = 1u << 28,                             // a bitmap sprite: its alpha in bits 24-27
+    PX_KEPT = 1u << 23,                             // of a kept capture: Line::from has where
 };
 static const int PX_LAYER = 18;                     // bits 18-20, once on the line: 0-3 BG, 4 OBJ, 5 backdrop
 
@@ -149,6 +221,7 @@ struct Line {
     bool objs;                                      // some sprite is on the line
     uint8_t objprios;                               // the priorities its pixels were drawn with (bits 0-3)
     uint32_t top[256], below[256];                  // the two uppermost pixels, each with its layer
+    uint32_t from[3][256];                          // BG2's, BG3's and the sprites' pixels with PX_KEPT: kept_at's
 };
 
 // The colours a line handed over now draws with (the game's thread): the set made last, or a new one after the
@@ -254,7 +327,7 @@ static void bg_text(const Line& L, int bg, int y, uint32_t* out) {
 // An affine background's line (the reference point already in place); kind:
 // 0 affine (8-bit entries), 1 extended with 16-bit entries, 2 256-colour
 // bitmap, 3 direct-colour bitmap, 4 the large bitmap.
-static void bg_affine(const Line& L, int bg, int kind, uint32_t* out) {
+static void bg_affine(Line& L, int bg, int kind, uint32_t* out) {
     uint16_t cnt = L.r16(0x08 + 2 * bg);
     uint32_t pr = 0x20 + 0x10 * ((uint32_t)bg - 2);
     int32_t pa = (int16_t)L.r16(pr), pc = (int16_t)L.r16(pr + 4);
@@ -306,6 +379,8 @@ static void bg_affine(const Line& L, int bg, int kind, uint32_t* out) {
         }
         return;
     }
+    // (a captured picture neither turned nor stretched: pixel by pixel in a row, line by line under each other)
+    const bool straight = kind == 3 && g_keep_any && pa == 0x100 && !pc && !L.r16(pr + 2) && L.r16(pr + 6) == 0x100;
     for (int x = 0; x < 256; ++x, rx += pa, ry += pc) {
         int32_t tx = rx >> 8, ty = ry >> 8;
         if (wrap) { tx &= (int32_t)w - 1; ty &= (int32_t)h - 1; }
@@ -332,8 +407,10 @@ static void bg_affine(const Line& L, int bg, int kind, uint32_t* out) {
             break;
         }
         case 3: {
-            uint16_t c = vram_r16(L.abg, bmpbase + (uy * w + ux) * 2);
+            const uint32_t o = bmpbase + (uy * w + ux) * 2;
+            uint16_t c = vram_r16(L.abg, o);
             out[x] = (c & 0x8000) ? c666(c) | PX_OPAQUE : 0;
+            if (straight && out[x] && (L.from[bg - 2][x] = kept_at(L.abg, o, c))) out[x] |= PX_KEPT;
             break;
         }
         }
@@ -430,7 +507,7 @@ static void sprites(Line& L, int y) {
                 tx = (a1 & 0x1000) ? w - 1 - sx : sx;
                 ty = (a1 & 0x2000) ? h - 1 - dy : dy;
             }
-            uint32_t px;
+            uint32_t px, from = 0;
             if (mode == 3) {
                 uint32_t addr;
                 if (d & 0x40) addr = tile * (128u << ((d >> 22) & 1)) + ((uint32_t)ty * w + tx) * 2;
@@ -442,6 +519,7 @@ static void sprites(Line& L, int y) {
                 uint16_t c = vram_r16(L.aobj, addr);
                 if (!(c & 0x8000)) continue;
                 px = c666(c) | PX_OPAQUE | PX_BMPA | alpha << 24;
+                if (g_keep_any && !affine && !(a1 & 0x3000) && (from = kept_at(L.aobj, addr, c))) px |= PX_KEPT;
             } else {
                 uint32_t addr;
                 uint32_t tbytes = c256 ? 64 : 32;
@@ -460,7 +538,7 @@ static void sprites(Line& L, int y) {
                 px = c | PX_OPAQUE | (mode == 1 ? PX_SEMI : 0);
             }
             if (mode == 2) { L.objwin[X] = 1; continue; }
-            if (prio < L.objprio[X]) { L.obj[X] = px; L.objprio[X] = (uint8_t)prio; L.objs = true; L.objprios |= (uint8_t)(1u << prio); }
+            if (prio < L.objprio[X]) { L.obj[X] = px; L.from[2][X] = from; L.objprio[X] = (uint8_t)prio; L.objs = true; L.objprios |= (uint8_t)(1u << prio); }
         }
     }
 }
@@ -536,11 +614,19 @@ static void draw_line(int e, const LineJob& job) {
     if (dmode == 0) {                               // the display off: white
         for (int x = 0; x < 256; ++x) { outw[2 * x] = 0x3FFFF; outw[2 * x + 1] = w1base; }
     } else if (dmode == 2) {                        // VRAM display: a bank in the LCDC area, direct colour
-        uint32_t base = ((d >> 18) & 3) * 0x20000u + (uint32_t)y * 512;
+        uint32_t base = ((d >> 18) & 3) * 0x20000u + (uint32_t)y * 512, shown = 0;
         for (int x = 0; x < 256; ++x) {
-            outw[2 * x] = c666(vram_r16(VRAM_LCDC, base + 2 * x));
+            const uint16_t c = vram_r16(VRAM_LCDC, base + 2 * x);
+            outw[2 * x] = c666(c);
             outw[2 * x + 1] = w1base;
+            if (!g_keep_any) continue;
+            if (uint32_t k = kept_at(VRAM_LCDC, base + 2 * x, c)) {
+                outw[2 * x] |= 3u << 24;
+                outw[2 * x + 1] |= k & 0x3FFFF;
+                shown |= 1u << (k >> 16 & 1);
+            }
         }
+        if (shown) g_keep_shown.fetch_or(shown, std::memory_order_relaxed);
     } else {                                        // main memory display: what the FIFO got for the line
         for (int x = 0; x < 256; ++x) {
             outw[2 * x] = c666(g_mmem[y][x]);
@@ -602,19 +688,21 @@ static void layers(Line& L, int y, uint32_t* outw, uint32_t w1base) {
     uint32_t bmode = (bldcnt >> 6) & 3;
     uint32_t any = 0;
     for (int x = 0; x < 256; ++x) any |= L.top[x];
-    if (!(any & (PX_3D | PX_SEMI | PX_BMPA)) && (bmode == 0 || !(bldcnt & 0x3F))) {   // nothing to blend: most lines
+    if (!(any & (PX_3D | PX_SEMI | PX_BMPA | PX_KEPT)) && (bmode == 0 || !(bldcnt & 0x3F))) {   // nothing to blend: most lines
         for (int x = 0; x < 256; ++x) {
             outw[2 * x] = L.top[x] & 0x3FFFF;
             outw[2 * x + 1] = w1base;
         }
         return;
     }
+    uint32_t shown = 0;
     for (int x = 0; x < 256; ++x) {
         uint32_t t = L.top[x], b = L.below[x];
         uint32_t tl = t >> PX_LAYER & 7, bl = b >> PX_LAYER & 7;
         bool fx = L.win[x] & 0x20;
         bool first = bldcnt & (1u << tl), second = (bldcnt >> 8) & (1u << bl);
         uint32_t w0 = 0, w1 = w1base;
+        bool as_is = false;                         // the upper pixel's own colour
         if (t & PX_3D) {
             // the 3D on top: the compositor blends it with what lies under it
             w0 = (b & 0x3FFFF) | 1u << 24;
@@ -624,20 +712,30 @@ static void layers(Line& L, int y, uint32_t* outw, uint32_t w1base) {
             uint32_t a = eva, bb = evb;
             if (t & PX_BMPA) { a = ((t >> 24) & 15) + 1; bb = 16 - a; }
             if (b & PX_3D) { w0 = (t & 0x3FFFF) | 2u << 24; w1 |= a | bb << 8; }
-            else w0 = blend(t, b, a, bb);
+            else { w0 = blend(t, b, a, bb); as_is = a == 16 && !bb; }
         } else if (fx && first && bmode == 1 && second) {
             if (b & PX_3D) { w0 = (t & 0x3FFFF) | 2u << 24; w1 |= eva | evb << 8; }
             else w0 = blend(t, b, eva, evb);
         } else if (fx && first && bmode == 2) {
             w0 = brighter(t, evy);
+            as_is = !evy;
         } else if (fx && first && bmode == 3) {
             w0 = darker(t, evy);
+            as_is = !evy;
         } else {
             w0 = t & 0x3FFFF;
+            as_is = true;
+        }
+        if (as_is && (t & PX_KEPT)) {
+            const uint32_t k = L.from[tl == 4 ? 2 : tl - 2][x];
+            w0 |= 3u << 24;
+            w1 |= k & 0x3FFFF;
+            shown |= 1u << (k >> 16 & 1);
         }
         outw[2 * x] = w0;
         outw[2 * x + 1] = w1;
     }
+    if (shown) g_keep_shown.fetch_or(shown, std::memory_order_relaxed);
 }
 
 // ---- the threads ------------------------------------------------------------------------------
@@ -720,10 +818,12 @@ void gpu2d_threads(int n) {
 void gpu2d_abandon() { g_abandoned = true; }
 
 uint64_t g_2d_wait_ns;
+bool g_2d_lcdc;
 uint64_t g_capture_ns;
 
 void gpu2d_sync() {
     if (g_abandoned) return;
+    g_2d_lcdc = false;
     ++g_perf_count[4];
     const uint32_t head = g_head.load(std::memory_order_relaxed);
     if (g_done.load(std::memory_order_acquire) == head) return;
@@ -746,6 +846,10 @@ void gpu2d_line(int y) {
     if (y == 0) {
         uint32_t cnt = io_reg(9, 0x04000064u);
         g_cap = cnt >> 31 ? cnt : 0;
+        g_keep_shown.store(0, std::memory_order_relaxed);   // (the last frame's lines are all drawn)
+        g_keep_now = -1;                            // (a capture the host has not taken by now: its 3D is gone)
+        for (Keep& K : g_keep) K.live = K.live && K.ready;
+        keep_any();
     }
     if (!g_2d_on && !g_cap) return;                 // a capture needs the lines even when nothing is shown
     for (int e = 0; e < 2; ++e) {
@@ -762,6 +866,7 @@ void gpu2d_line(int y) {
         for (uint32_t i = 0; i < 0x38; ++i) job.io[i] = reg16(io + 2 * i);
         // the affine reference points move on a line where the engine draws its graphics
         uint32_t d = job.io[0] | (uint32_t)job.io[1] << 16;
+        if (e == 0 && (d >> 16 & 3) == 2) g_2d_lcdc = true;
         if ((job.pow & (e ? 0x200 : 0x2)) && !(d & 0x80) && (((d >> 16) & (e ? 1 : 3)) == 1 || (e == 0 && g_cap)))
             for (int k = 0; k < 2; ++k) {
                 g_ref[e][k][0] += (int16_t)job.io[(0x22 + 0x10 * k) / 2];
@@ -810,6 +915,24 @@ void gpu2d_capture() {
     uint32_t woff = (cnt >> 18 & 3) * 0x8000u;
     uint8_t* srcb = vram_bank(reg32(0x04000000u) >> 18 & 3);
     uint32_t roff = (cnt >> 26 & 3) * 0x8000u;
+    // what a kept picture had there is gone; this one may be kept in a slot this frame's lines do not name
+    const uint32_t bank = (uint32_t)(dst - vram_bank(0));
+    for (Keep& K : g_keep)
+        if (K.live && K.bank == bank)
+            for (int y = 0; y < K.h; ++y) {         // (rows of the two that meet, the bank's end going on at its start)
+                const uint32_t a = (K.at + ((uint32_t)y << (K.shift + 1)) - woff) & 0x1FFFF, n = 2u << K.shift, all = (uint32_t)(w * h * 2);
+                if (a < all || a + n > 0x20000) K.gone[y] = true;
+            }
+    Keep* keep = nullptr;
+    g_keep_now = -1;
+    if (g_keeps_on && src == 0) {
+        const uint32_t shown = g_keep_shown.load(std::memory_order_relaxed);
+        auto over = [](const Keep& K) { return !K.live || std::all_of(K.gone, K.gone + K.h, [](bool g) { return g; }); };
+        int k = -1;
+        for (int i = 0; i < kKeeps; ++i)
+            if (!(shown >> i & 1) && (k < 0 || (over(g_keep[i]) && !over(g_keep[k])))) k = i;
+        if (k >= 0) keep = &g_keep[k];
+    }
     static uint32_t p3[256 * 192];
     bool have3d = false;
     if (src != 1) {
@@ -860,6 +983,31 @@ void gpu2d_capture() {
             dst[o + 1] = (uint8_t)(out >> 8);
         }
     g_capture_ns += (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
+    if (keep && have3d) {
+        bool with3d = only3d, own = false;
+        for (int y = 0; y < h; ++y) {
+            own = own || (!only3d && g_cap_own[y]);
+            const uint32_t* wd = g_cap_own[y] ? &g_capline[y][0][0] : &g_2d.px[0][y][0][0];
+            for (int x = 0; x < w && !with3d; ++x) with3d = (uint32_t)((wd[2 * x] >> 24 & 3) - 1) < 2;
+        }
+        if (with3d) {                               // (the 2D alone is no better at another scale)
+            // (what the slot held is given up only for one that is kept; from here on what is written over it counts, the
+            // VBlank's own DMA too, before the host has it)
+            keep->live = g_keep_any = true;
+            keep->ready = false;
+            keep->only3d = only3d;
+            keep->bank = bank;
+            keep->at = woff;
+            keep->shift = w == 128 ? 7 : 8;
+            keep->h = h;
+            std::fill(keep->gone, keep->gone + 192, false);
+            for (int i = 0; i < w * h; ++i) std::memcpy(&keep->px[i], dst + ((woff + (uint32_t)i * 2) & 0x1FFFF), 2);
+            if (own)
+                for (int y = 0; y < 192; ++y) std::memcpy(g_keep_words[y], g_cap_own[y] ? g_capline[y] : g_2d.px[0][y], sizeof g_keep_words[y]);
+            g_keep_own = own;
+            g_keep_now = (int)(keep - g_keep);
+        }
+    }
     ++g_vram_writes;
     io_set16(9, 0x04000066u, io_reg16(9, 0x04000066u) & 0x7FFF);
 }

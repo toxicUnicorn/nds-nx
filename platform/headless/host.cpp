@@ -31,6 +31,8 @@ bool display_frame() { return true; }
 #ifndef NDS_HOST_3D                                 // (tests/captures.cpp has a 3D of its own)
 bool display_read3d(uint32_t*) { return false; }
 void display_read3d_soon() {}
+#else
+void host3d_frame(int n);                          // (after each frame)
 #endif
 void display_shot(const std::string&) {}
 
@@ -132,6 +134,9 @@ int main(int argc, char** argv) {
         if (!nds_run_frame()) break;
 #ifdef NDS_GX_TRACE
         gxt_frame_end();
+#endif
+#ifdef NDS_HOST_3D
+        host3d_frame(n);
 #endif
         input_replay_frame();
         sound_samples().clear();

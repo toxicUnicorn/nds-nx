@@ -85,6 +85,7 @@ def checks(full, out=None, seeds=None):
         ("tls", "no thread_local in the Switch's code", [PY, "tests/tls.py"]),
         ("scenes", "2D colours, 3D jobs and their pace", [PY, "tests/scenes.py", *to("scenes", "--out")]),
         ("captures", "display captures of the 3D, pixel by pixel", [PY, "tests/captures.py"]),
+        ("keeps", "captured pictures shown at the host's own scale", [PY, "tests/keeps.py"]),
         ("gpu-loads", "the known loads for the Switch's renderer, counted", [PY, "tests/gpu_loads.py"]),
         ("gx-trace", "who gave the geometry engine its commands", [PY, "tests/gx_trace.py"]),
         ("props", "properties, seed 1", [PY, "tests/props.py"]),

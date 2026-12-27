@@ -49,7 +49,7 @@ namespace {
 const uint32_t kW = 1280, kH = 720;                 // the layouts', the menu's and the touch screen's pixels
 uint32_t out_w = kW, out_h = kH;                     // the picture's: 1920x1080 in the dock
 const int kSlots = 2;
-const uint32_t kVtxBytes = 4u << 20, kTexBytes = 0x80000, kPalBytes = 0x18000, kWordBytes = 256 * 384 * 8;
+const uint32_t kVtxBytes = 4u << 20, kTexBytes = 0x80000, kPalBytes = 0x18000, kWordBytes = 256 * 384 * 8, kKeepBytes = kWordBytes / 2;
 // (the command memory: a scene's runs of alternating polygon IDs and shadows cost a few draws each; see kMaxRuns)
 const uint32_t kUboBytes = 0x1000, kCmdBytes = 0x100000;
 const size_t kMaxRuns = 3000;                        // past it, runs no longer split by polygon ID (~300 bytes a run)
@@ -93,7 +93,7 @@ Shader s_full, s_render_v, s_render_f, s_render_w, s_fog, s_comp, s_ovl;
 
 // the descriptors: images and samplers
 enum { IMG_WORDS, IMG_WIN_COL, IMG_WIN_ATTR, IMG_WIN_DEPTH, IMG_WIN_OUT,
-       IMG_ONE_COL, IMG_ONE_ATTR, IMG_ONE_DEPTH, IMG_ONE_OUT, IMG_OVL, IMG_COUNT };
+       IMG_ONE_COL, IMG_ONE_ATTR, IMG_ONE_DEPTH, IMG_ONE_OUT, IMG_OVL, IMG_KEPT_WORDS, IMG_KEPT, IMG_COUNT = IMG_KEPT + kKeeps };
 uint32_t desc_img_off, desc_smp_off;
 
 struct Target {
@@ -107,6 +107,13 @@ struct Target {
 Target t_view, t_one;                               // the 3D at the chosen scale, and at 1x for reading
 Target* t_win;
 DkImage words_img;
+bool desc_dirty;
+// The pictures captures took, at the 3D's scale (nds.h, gpu2d_keep): made with the first one of a scale over 1
+struct Kept {
+    Block mem;
+    DkImage pic[kKeeps], words;                     // words: engine A's of each, one under the other
+    int have = 0;                                   // the slots that hold one (a bit each)
+} kept3d;
 const int kImages = 3;                              // three, so that a frame a little late does not wait a whole VBlank
 DkImage fb[2][kImages];                             // 1280x720, and 1920x1080 for the dock
 DkSwapchain swapchain;
@@ -115,7 +122,7 @@ struct Slot {
     DkCmdBuf cmd;
     DkFence fence;
     bool busy = false;
-    uint32_t vtx, tex, pal, words, ubo, ovl;       // offsets in b_data
+    uint32_t vtx, tex, pal, words, keep, ubo, ovl; // offsets in b_data
     uint64_t tex_serial = 0;                       // the textures its copy holds
     uint32_t marks = 0;                            // where the GPU writes this list's times (b_time)
     GpuList list;                                  // ... and what they are of ("Measure the GPU")
@@ -653,6 +660,48 @@ int render_draw(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
 
 DkImage& image_of(Target& T, int id) { return id == T.id_out ? T.out : T.color; }
 
+// The kept pictures given back: another scale (the queue is idle), and none is asked for again before a capture.
+void kept_drop() {
+    gpu2d_keeps_lost();
+    if (kept3d.mem.mem) dkMemBlockDestroy(kept3d.mem.mem);
+    kept3d = Kept{};
+}
+
+// The frame just drawn was captured: its 3D (in `pic`) and engine A's words, copied on the GPU after the screens were
+// drawn (they may show what was kept before). At the DS's own size VRAM has it all.
+void keep_captured(Slot& S, int pic, bool atop) {
+    const int k = gpu2d_keep();
+    if (k < 0 || t_win->scale < 2) return;
+    const uint32_t w = 256 * (uint32_t)t_win->scale, h = 192 * (uint32_t)t_win->scale;
+    if (!kept3d.mem.mem) {
+        kept3d.mem.create(dev, (w * h * 4 + 256 * 192 * 8) * kKeeps + (2u << 20), DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image);
+        for (int i = 0; i < kKeeps; ++i) {
+            image(kept3d.pic[i], DkImageFormat_RGBA8_Unorm, w, h, DkImageFlags_Usage2DEngine, kept3d.mem);
+            describe(IMG_KEPT + i, kept3d.pic[i]);
+        }
+        image(kept3d.words, DkImageFormat_RG32_Uint, 256, 192 * kKeeps, 0, kept3d.mem);
+        describe(IMG_KEPT_WORDS, kept3d.words);
+        desc_dirty = true;                            // (read from the next picture on)
+    }
+    dkCmdBufBarrier(S.cmd, DkBarrier_Full, 0);
+    DkImageView from = view(image_of(*t_win, pic)), to = view(kept3d.pic[k]), words = view(kept3d.words);
+    const DkImageRect all{0, 0, 0, w, h, 1}, half{0, (uint32_t)k * 192, 0, 256, 192, 1};
+    dkCmdBufCopyImage(S.cmd, &from, &all, &to, &all, 0);
+    if (const uint32_t* own = gpu2d_keep_words()) {   // (engine A showed something else than it captured)
+        std::memcpy(b_data.cpu(S.keep), own, kKeepBytes);
+        const DkCopyBuf src{b_data.gpu(S.keep), 0, 0};
+        dkCmdBufCopyBufferToImage(S.cmd, &src, &words, &half, 0);
+    } else {
+        DkImageView shown = view(words_img);
+        const DkImageRect a{0, atop ? 0u : 192u, 0, 256, 192, 1};
+        dkCmdBufCopyImage(S.cmd, &shown, &a, &words, &half, 0);
+    }
+    dkCmdBufBarrier(S.cmd, DkBarrier_Full, DkInvalidateFlags_Image);
+    pass_end(S, PASS_KEEP);
+    kept3d.have |= 1 << k;
+    gpu2d_kept(k);
+}
+
 // ---- the frame's command buffer -----------------------------------------------------------
 Slot& begin() {
     Slot& S = slots[cur];
@@ -836,7 +885,6 @@ In read_input() {
 }
 
 // ---- the settings that act on the GPU and the CPU -------------------------------------------
-bool desc_dirty;
 
 bool docked() { return appletGetOperationMode() == AppletOperationMode_Console; }
 
@@ -937,6 +985,7 @@ void apply_settings() {
         dkQueueWaitIdle(queue);                       // the targets' descriptors change under the frames in flight
         for (Slot& S : slots) S.busy = false;
         make_target(t_view, res, IMG_WIN_COL);
+        kept_drop();
         t_win = &t_view;
         desc_dirty = true;
         nds_note("display: 3D at %dx (%s)", res, docked() ? "docked" : "handheld");
@@ -1084,16 +1133,20 @@ void draw_frame() {
     viewport(S.cmd, out_w, out_h);
     const DkShader* sh[] = {&s_full.sh, &s_comp.sh};
     dkCmdBufBindShaders(S.cmd, DkStageFlag_GraphicsMask, sh, 2);
-    struct { float rect[2][4]; float height; int32_t atop; float pad[2]; float cursor[4]; } u{};
+    struct { float rect[2][4]; float height; int32_t atop, kept; float pad; float cursor[4]; } u{};
     screen_rects(u.rect);
     for (auto& rc : u.rect) for (float& v : rc) v *= (float)out_h / kH;
     u.height = (float)out_h;
     u.atop = atop ? 1 : 0;
+    u.kept = kept3d.have;
     bool show_cursor = !menu_on && g_set.stick_pointer && cursor_seen && armTicksToNs(armGetSystemTick() - cursor_seen) < 2000000000ull;
     u.cursor[0] = cursor_x + 0.5f; u.cursor[1] = cursor_y + 0.5f; u.cursor[2] = show_cursor ? 1.0f : 0.0f;
     ubo(S.cmd, S, 0x800, &u, sizeof u, DkStage_Fragment);
-    DkResHandle hs[] = {tex(IMG_WORDS), tex(pic)};
-    dkCmdBufBindTextures(S.cmd, DkStage_Fragment, 0, hs, 2);
+    // (a slot with nothing in it is not read: any image stands there)
+    auto kept = [&](int i) { return tex(kept3d.have >> i & 1 ? IMG_KEPT + i : pic); };
+    DkResHandle hs[] = {tex(IMG_WORDS), tex(pic), tex(kept3d.have ? IMG_KEPT_WORDS : IMG_WORDS), kept(0), kept(1)};
+    static_assert(kKeeps == 2, "the shader's slots");
+    dkCmdBufBindTextures(S.cmd, DkStage_Fragment, 0, hs, 5);
     dkCmdBufBindVtxAttribState(S.cmd, nullptr, 0);
     dkCmdBufBindVtxBufferState(S.cmd, nullptr, 0);
     dkCmdBufDraw(S.cmd, DkPrimitive_Triangles, 3, 1, 0, 0);
@@ -1120,6 +1173,7 @@ void draw_frame() {
         dkCmdBufBindColorState(S.cmd, &cs);
     }
     pass_end(S, PASS_SCREEN);
+    if (!menu_on) keep_captured(S, pic, atop);
     submit(S, false);
     dkQueuePresentImage(queue, swapchain, slot);
     cur = (cur + 1) % kSlots;
@@ -1203,7 +1257,7 @@ bool display_open(bool vis) {
 
     b_code.create(dev, 256 * 1024, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_Code);
     b_img.create(dev, 72u << 20, DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image);
-    b_data.create(dev, (kSlots + 1) * (kVtxBytes + kTexBytes + kPalBytes + kWordBytes + kUboBytes + kCmdBytes + kW * kH * 4) + 0x20000,
+    b_data.create(dev, (kSlots + 1) * (kVtxBytes + kTexBytes + kPalBytes + kWordBytes + kKeepBytes + kUboBytes + kCmdBytes + kW * kH * 4) + 0x20000,
                   DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached);
     b_read.create(dev, 256 * 192 * 4, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached);
     read_off = b_read.take(256 * 192 * 4, 0x100);
@@ -1236,6 +1290,7 @@ bool display_open(bool vis) {
     describe(IMG_OVL, ovl_img);
     canvas.px = new uint32_t[(size_t)kW * kH]();
     canvas.touch(0, 0, kW, kH);                     // all clear on the GPU too
+    gpu2d_keeps(true);
     if (!font_open()) nds_note("display: the console's font does not load: the menu has no text");
 
     uint32_t fbflags = DkImageFlags_UsageRender | DkImageFlags_UsagePresent | DkImageFlags_HwCompression;
@@ -1249,6 +1304,7 @@ bool display_open(bool vis) {
         S.tex = b_data.take(kTexBytes, 0x100);
         S.pal = b_data.take(kPalBytes, 0x100);
         S.words = b_data.take(kWordBytes, 0x100);
+        S.keep = b_data.take(kKeepBytes, 0x100);
         S.ovl = b_data.take(kW * kH * 4, 0x100);
         S.marks = b_time.take(GpuList::kMarks * sizeof(GpuMark), 0x40);
         S.ubo = b_data.take(kUboBytes + kCmdBytes, DK_UNIFORM_BUF_ALIGNMENT);   // the command memory follows the uniforms
@@ -1297,9 +1353,7 @@ bool display_frame() {
     if (g_set.show_fps || g_set.show_load) {          // (a look at the whole picture: only while it is shown)
         // the two screens' pixels (as words of 32 bits: their own type), which engine is on top, and the 3D when
         // engine A shows it
-        uint64_t h = 0x9E3779B97F4A7C15ull;
-        const uint32_t* w = &g_2d.px[0][0][0][0];
-        for (size_t i = 0; i < sizeof g_2d.px / 4; i += 2) h = (h ^ (w[i] | (uint64_t)w[i + 1] << 32)) * 0x100000001B3ull;
+        uint64_t h = words_hash(&g_2d.px[0][0][0][0], sizeof g_2d.px / 4);
         h ^= gpu2d_top_is_a();
         uint64_t serial = (io_reg16(9, 0x04000000u) & 0x108) == 0x108 ? gx_job().serial : 0;   // DISPCNT: BG0 on, and the 3D
         if (h != new_2d_hash || serial != new_3d_serial) ++new_count;

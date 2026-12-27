@@ -4,10 +4,15 @@
 #version 460
 layout(binding = 0) uniform usampler2D u_words;   // 256x384: the upper screen's words, then the lower's
 layout(binding = 1) uniform sampler2D u_3d;       // engine A's 3D, rows bottom first
+// captured pictures kept at the 3D's own scale (ndskit's nds.h, gpu2d_keep): two slots
+layout(binding = 2) uniform usampler2D u_kept_words;   // 256x384: engine A's words of slot 0, then slot 1's
+layout(binding = 3) uniform sampler2D u_kept0;         // the 3D of each, rows bottom first
+layout(binding = 4) uniform sampler2D u_kept1;
 layout(std140, binding = 0) uniform Params {
     vec4 u_rect[2];                               // upper, lower screen: x, y (top), w, h, in pixels, y down
     float u_height;                               // the target's height (gl_FragCoord.y is up)
     int u_atop;                                   // engine A on the upper screen
+    int u_kept;                                   // the slots that hold a picture, a bit each
     vec4 u_cursor;                                // the right stick's pointer on the lower screen: x, y, shown
 };
 layout(location = 0) out vec4 o_col;
@@ -28,6 +33,33 @@ uint darker(uint a, uint evy) {
     return o;
 }
 
+// the 3D's pixel: RGB666, and its alpha (0-31)
+uint sampled(vec4 t, out uint a) {
+    uvec3 q = uvec3(round(t.rgb * 63.0));
+    a = uint(round(t.a * 31.0));
+    return q.r | q.g << 6 | q.b << 12;
+}
+// engine A's words with the 3D's pixel, before the master brightness
+uint composed(uvec2 w, uint c3, uint a3) {
+    uint c = w.x & 0x3FFFFu, mode = w.x >> 24 & 3u;
+    if (a3 == 0u) return c;
+    if (mode == 1u) {
+        if ((w.x & (1u << 26)) != 0u) {
+            uint eva = a3 + 1u, evb = 32u - eva, o = 0u;
+            for (int s = 0; s < 18; s += 6) o |= (((c3 >> s & 63u) * eva + (c >> s & 63u) * evb) >> 5) << s;
+            c = o;
+        } else {
+            c = c3;
+        }
+        uint bm = w.y >> 21 & 3u, evy = w.y >> 16 & 31u;
+        if (bm == 2u) c = brighter(c, evy);
+        else if (bm == 3u) c = darker(c, evy);
+    } else if (mode == 2u) {
+        c = blend(c, c3, w.y & 31u, w.y >> 8 & 31u);
+    }
+    return c;
+}
+
 void main() {
     vec2 px = vec2(gl_FragCoord.x, u_height - gl_FragCoord.y);
     int scr = -1;
@@ -44,28 +76,21 @@ void main() {
     bool isA = upper == (u_atop != 0);
     uint c = w.x & 0x3FFFFu, mode = w.x >> 24 & 3u;
     uint c3 = 0u, a3 = 0u;
-    if (isA && mode != 0u) {
-        vec2 uv = vec2(ds.x / 256.0, 1.0 - ds.y / 192.0);
-        vec4 t = texture(u_3d, uv);
-        uvec3 q = uvec3(round(t.rgb * 63.0));
-        c3 = q.r | q.g << 6 | q.b << 12;
-        a3 = uint(round(t.a * 31.0));
-    }
-    if (mode == 1u) {
-        if (a3 != 0u) {
-            if ((w.x & (1u << 26)) != 0u) {
-                uint eva = a3 + 1u, evb = 32u - eva, o = 0u;
-                for (int s = 0; s < 18; s += 6) o |= (((c3 >> s & 63u) * eva + (c >> s & 63u) * evb) >> 5) << s;
-                c = o;
-            } else {
-                c = c3;
-            }
-            uint bm = w.y >> 21 & 3u, evy = w.y >> 16 & 31u;
-            if (bm == 2u) c = brighter(c, evy);
-            else if (bm == 3u) c = darker(c, evy);
+    if (mode == 3u) {
+        // a captured pixel: the same place in the picture it was captured from, and 5 bits a colour, all a capture has
+        uint slot = w.y >> 16 & 1u;
+        if ((u_kept >> slot & 1) != 0) {
+            ivec2 at = ivec2(w.y & 255u, w.y >> 8 & 255u);
+            vec2 in_it = vec2(at) + fract(ds);
+            vec2 uv = vec2(in_it.x / 256.0, 1.0 - in_it.y / 192.0);
+            c3 = sampled(slot == 0u ? texture(u_kept0, uv) : texture(u_kept1, uv), a3);
+            if ((w.y & 0x20000u) != 0u) { if (a3 != 0u) c = c3; }      // the 3D alone was captured
+            else c = composed(texelFetch(u_kept_words, at + ivec2(0, int(slot) * 192), 0).rg, c3, a3);
+            c &= 0x3EFBEu;
         }
-    } else if (mode == 2u && a3 != 0u) {
-        c = blend(c, c3, w.y & 31u, w.y >> 8 & 31u);
+    } else if (isA && mode != 0u) {
+        c3 = sampled(texture(u_3d, vec2(ds.x / 256.0, 1.0 - ds.y / 192.0)), a3);
+        c = composed(w, c3, a3);
     }
     uint mm = w.y >> 24 & 3u, mf = w.y >> 26 & 31u;
     if (mm == 1u) c = brighter(c, mf);

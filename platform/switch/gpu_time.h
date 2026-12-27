@@ -17,9 +17,9 @@
 struct GpuMark { uint64_t value, at; };
 inline uint64_t gpu_ns(uint64_t ticks) { return ticks * 625 / 384; }    // (dkTimestampToNs)
 
-enum GpuPass { PASS_3D, PASS_FOG, PASS_2D, PASS_SCREEN, PASS_1X, PASS_1X_FOG, PASS_COPY, PASS_N };
+enum GpuPass { PASS_3D, PASS_FOG, PASS_2D, PASS_SCREEN, PASS_1X, PASS_1X_FOG, PASS_COPY, PASS_KEEP, PASS_N };
 inline const char* pass_name(int p) {
-    static const char* const n[PASS_N] = {"3D", "fog and edges", "2D up", "screens", "1x 3D", "1x fog and edges", "1x copied"};
+    static const char* const n[PASS_N] = {"3D", "fog and edges", "2D up", "screens", "1x 3D", "1x fog and edges", "1x copied", "captured kept"};
     return n[p];
 }
 

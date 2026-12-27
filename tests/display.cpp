@@ -341,7 +341,7 @@ static void gpu_times() {
     told(lines(w.tell(2)),
          "gpu, 2 pictures: 11.050 ms a frame with the captures; a picture 10.500 ms on average, P95 12.000, P99 12.000; the slowest 12.000 (at VBlank 101: 3D 10.000, fog and edges 1.000, 2D up 0.200, screens 0.800)\n"
          "gpu passes, ms: 3D 9.000 (P95 10.000, 2 times); fog and edges 1.000 (P95 1.000, 1 times); 2D up 0.200 (P95 0.200, 2 times); screens 0.800 (P95 0.800, 2 times); "
-         "1x 3D 1.000 (P95 1.000, 1 times); 1x fog and edges none; 1x copied 0.100 (P95 0.100, 1 times); 3 lists not whole, left out\n"
+         "1x 3D 1.000 (P95 1.000, 1 times); 1x fog and edges none; 1x copied 0.100 (P95 0.100, 1 times); captured kept none; 3 lists not whole, left out\n"
          "gpu fragments, pictures: 2.000 layers shaded, 0.750 passed (786432 and 294912 of 393216 pixels)\n"
          "gpu fragments, captures: no data for 1\n"
          "gpu captures: 2 waited for, 0 of a clear plane alone, 1 the same picture again; a wait 8.600 ms: the pictures before it 7.000, else before it 0.000, its 1x 3D 1.000, its copy 0.100, after 0.500; 1 not split\n",
@@ -566,7 +566,18 @@ static void borders() {
     }
 }
 
+// a new picture is counted by its 2D words: another colour, blend or brightness is one, where a captured pixel is kept is not
+static void picture_hash() {
+    const uint32_t c = 0x12345, bright = 1u << 24 | 8u << 26;
+    auto h = [](uint32_t a, uint32_t b) { const uint32_t w[4] = {7, 0, a, b}; return words_hash(w, 4); };
+    const uint64_t plain = h(c, bright);
+    check(h(c | 3u << 24, bright | 5 | 9 << 8) == plain && h(c | 3u << 24, bright | 1u << 16 | 1u << 17) == plain, "a captured pixel, kept or from VRAM: the same picture");
+    check(h(c + 1, bright) != plain && h((c + 1) | 3u << 24, bright) != plain && h(c | 3u << 24, 0) != plain, "another colour or brightness: another");
+    check(h(c | 1u << 24, bright) != plain && h(c | 2u << 24, bright | 5) != h(c | 2u << 24, bright | 6), "the 3D over it, another blend: another");
+}
+
 int main() {
+    picture_hash();
     scale();
     pace();
     intervals();

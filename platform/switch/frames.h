@@ -7,6 +7,18 @@
 #include <cstdio>
 #include "gpu_time.h"
 
+// Whether a picture is another one: a number of the 2D's words, two a pixel (ndskit's Gpu2dFrame). A captured pixel is the
+// same one whether the host shows it from VRAM or from a picture it keeps, and whichever slot that is in.
+inline uint64_t words_hash(const uint32_t* w, size_t n) {
+    uint64_t h = 0x9E3779B97F4A7C15ull;
+    for (size_t i = 0; i < n; i += 2) {
+        uint64_t v = w[i] | (uint64_t)w[i + 1] << 32;
+        if ((w[i] >> 24 & 3) == 3) v &= ~(0x3FFFFull << 32 | 3u << 24);
+        h = (h ^ v) * 0x100000001B3ull;
+    }
+    return h;
+}
+
 // Every frame's time since the one before, for the run: 0.1 ms steps up to 200 ms, 1 ms steps up to 5 s, then one more
 // (those kept as they were: their sum and the longest).
 struct FrameTimes {

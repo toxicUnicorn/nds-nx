@@ -221,14 +221,16 @@ static uint32_t vram_read(int cpu, uint32_t a, int size) {
 }
 
 static void vram_write(int cpu, uint32_t a, uint32_t v, int size) {
-    // the 2D engines read the BG and OBJ areas, and a bank in the LCDC area only when it is shown as it is
-    if (cpu == 9 && ((a & 0x00800000u) == 0 || (io_reg16(9, 0x04000002u) & 3) == 2)) gpu2d_sync();
+    // the 2D engines read the BG and OBJ areas, and a bank in the LCDC area only when it is shown as it is (by the lines
+    // handed over: DISPCNT may say another thing by now)
+    if (cpu == 9 && ((a & 0x00800000u) == 0 || g_2d_lcdc)) gpu2d_sync();
     bool any = false;
     ++g_vram_writes;
     for (int k = 0;; ++k) {
         uint8_t* p = vram_page(cpu, a, k);
         if (!p) break;
         std::memcpy(p, &v, size);
+        if (g_keep_any) gpu2d_keep_written(p, size);
         any = true;
     }
     if (!any) nds_once("vram", a >> 14, "ARM%d: write to unmapped VRAM %08X", cpu, a);
