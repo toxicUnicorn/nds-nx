@@ -40,7 +40,7 @@ uint rd16(uint a) { a &= 0x7FFFFu; return tex_w[a >> 2] >> ((a & 2u) * 8u) & 0xF
 // the clear image, as melonDS's software renderer reads it: colour from texture slot 2, depth and fog flag from
 // slot 3, 256x256 each, scrolled by CLRIMAGE_OFFSET; the polygon ID the clear colour's
 void clear_image() {
-    ivec2 q = ivec2(gl_FragCoord.xy) / u_scale;
+    ivec2 q = ivec2(gl_FragCoord.xy / float(u_scale));     // (a pixel's middle: never at a whole number, so no rounding tells. uam makes a division of integers of floats, not exact)
     uint x = (uint(q.x) + (u_fogoff >> 16)) & 255u, y = (uint(191 - q.y) + (u_fogoff >> 24)) & 255u;
     uint a = (y << 9) + (x << 1);
     uint c = rd16(0x40000u + a), d = rd16(0x60000u + a);
