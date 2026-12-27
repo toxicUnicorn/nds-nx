@@ -15,6 +15,7 @@
 //                                             played again on the PC (tools/repro.py); .prev: the run before
 // What an earlier version kept in sdmc:/nds-nx/saves/<code>/ is copied over at the first start (and left there).
 #include "display.h"
+#include "end_words.h"
 #include "menu.h"
 #include "nds.h"
 #include <switch.h>
@@ -28,9 +29,12 @@ bool display_start_screen();
 void display_session_report();                     // the run's frame times, before the log's exit line
 void display_game_time(uint64_t ticks);
 
+// (libnx's text console: drawn by the CPU, with nothing of deko3d, so it is there after a fault of the GPU too, once
+// display_close has given the window back)
 static void fail(const char* what) {
     consoleInit(nullptr);
     std::printf("nds-nx\n\n%s\n\nPress + to leave.\n", what);
+    consoleUpdate(nullptr);
     PadState pad;
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
     padInitializeDefault(&pad);
@@ -40,6 +44,15 @@ static void fail(const char* what) {
         consoleUpdate(nullptr);
     }
     consoleExit(nullptr);
+}
+
+// The game ended by a fault: said to the player, who else sees the homebrew menu come back and no word of why. (Its own
+// room: a stack may be what ran out, or the memory)
+static char g_folder[64], g_words[1024];
+static bool g_began;                                // the cartridge is in and its save read
+static void tell(const char* kind, bool saved) {
+    audio_close();
+    fail(end_words(g_words, sizeof g_words, kind, !g_began ? SAVE_NONE : saved ? SAVE_WRITTEN : SAVE_LOST, g_folder, nds_build_info ? nds_build_info : nullptr));
 }
 
 static bool exists(const std::string& p) {
@@ -176,6 +189,8 @@ int main(int argc, char** argv) {
     menu_read_banner(cfg.rom);
     g_exit_hook = display_close;                   // on a fatal error too the GPU is given back, or the console goes down
     g_session_hook = display_session_report;
+    std::snprintf(g_folder, sizeof g_folder, id.size() < 40 ? "switch/nds-nx/%s" : "switch/nds-nx", id.c_str());
+    g_told_hook = tell;
     bool ok = display_open(true);
     if (ok && g_set.start_screen && !display_start_screen()) {
         nds_note("recording: none (left from the start screen)");
@@ -192,6 +207,7 @@ int main(int argc, char** argv) {
         romfsExit();
         return 1;
     }
+    g_began = true;
     // the game on this core (0), the DS's two 2D engines on the other two a homebrew may use
     g_thread_hook = [](int n) { svcSetThreadCoreMask(CUR_THREAD_HANDLE, n, 1u << n); };
     gpu2d_threads(2);

@@ -50,6 +50,8 @@ void nds_coverage(const char* path);
 void nds_profile_write(const char* path);                 // NDS_PROFILE builds: what was measured (core.cpp)                      // the I/O registers, DMA modes and interrupts used, counted
 extern void (*g_session_hook)();                          // the host's summary of the run, before the log's exit line
 extern void (*g_exit_hook)();                             // called by nds_fatal before it leaves: the host's own things
+// ... and then, once, with all given back and the log at its end: the player is told. saved: the card has all the game saved
+extern void (*g_told_hook)(const char* kind, bool saved);
 void nds_once(const char* what, uint32_t key, const char* fmt, ...);   // the first time only
 
 // ---- the CPUs and time (machine.cpp) ---------------------------------------------------
@@ -249,6 +251,7 @@ uint32_t cart_data_word(int cpu);       // 0x04100010
 bool cart_word_ready(int cpu);
 size_t cart_words_left();               // the words of the read not yet taken              // words of the card's read waiting, for this CPU (the one that started it)
 void cart_save();
+bool cart_saved();                      // nothing the game saved is left unwritten
 void cart_autosave();                                     // each frame: ... once the game has finished writing it
 
 // ---- the ARM7's serial devices: SPI (power, firmware, touch) and the RTC (spi.cpp) -------

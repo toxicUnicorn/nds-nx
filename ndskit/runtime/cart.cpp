@@ -139,6 +139,8 @@ void cart_save() {
     nds_note(ok ? "backup memory written to %s" : "backup memory: %s cannot be written", g_save_path.c_str());
 }
 
+bool cart_saved() { return !g_save_dirty; }
+
 // Each frame: the save written once the game has left the backup memory alone for a second.
 void cart_autosave() {
     static uint64_t failed;                          // the card may be busy or full: again in five seconds

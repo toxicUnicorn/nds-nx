@@ -99,6 +99,7 @@ int main(int argc, char** argv) {
     g_arm_checking = on("NDS_CHECK");
 #endif
     g_count_io = std::getenv("NDS_COVERAGE") != nullptr;   // before boot: the loader's own I/O counts too
+    g_told_hook = [](const char* kind, bool saved) { std::fprintf(stderr, "told: %s, %s\n", kind, saved ? "saved" : "not saved"); };
     if (!nds_boot(cfg)) return 1;
 #ifdef NDS_CHECKED
     if (const char* f = std::getenv("NDS_REPLAY")) {

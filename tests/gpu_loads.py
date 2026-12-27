@@ -254,8 +254,9 @@ def program(these, period):
     return a
 
 
-def cartridge(these, period):
-    c9, c7 = program(these, period).assemble(), idle7().assemble()
+def cartridge(these, period, prog=None):
+    """prog: another program for the ARM9 in place of the loads' (tests/endings.py)."""
+    c9, c7 = (prog or program(these, period)).assemble(), idle7().assemble()
     o7 = 0x200 + (len(c9) + 0x1FF & ~0x1FF)
     h = bytearray(0x200)
     h[:16] = b"GPULOADS\0\0\0\0NGPU"
@@ -357,12 +358,12 @@ def said(paths):
 
 
 # ---- the check -------------------------------------------------------------------------------------------------------
-def played(out, name, jobs, period, these):
+def played(out, name, jobs, period, these, prog=None):
     """The cartridge built with the headless host: (the program, the cartridge)."""
     core = build.core() or sys.exit("the recompiler is not built: bash core/build.sh")
     rom, code, made = (os.path.join(out, name + x) for x in (".nds", "-code", "-build"))
     with open(rom, "wb") as f:
-        f.write(cartridge(these, period))
+        f.write(cartridge(these, period, prog))
     subprocess.run([core, "recompile", rom, "--out", code, "--jobs", "1"], check=True, stdout=subprocess.DEVNULL)
     subprocess.run(["cmake", "-G", "Ninja", "-S", os.path.join(ROOT, "platform", "headless"), "-B", made, "-DRECOMP_DIR=" + code, "-DCMAKE_BUILD_TYPE=None"],
                    check=True, stdout=subprocess.DEVNULL)

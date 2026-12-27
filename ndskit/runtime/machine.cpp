@@ -121,6 +121,7 @@ static void trail_interpreted(int cpu, const char* what, uint32_t key, uint32_t 
 }
 
 void (*g_exit_hook)();
+void (*g_told_hook)(const char* kind, bool saved);
 void (*g_session_hook)();
 
 // How the run ended, in the log's last line (`exit: KIND`): a log with none was cut short (INCOMPLETE_LOG).
@@ -143,7 +144,10 @@ void nds_fatal(const char* fmt, ...) {
     if (g_session_hook) g_session_hook();
     nds_note("exit: %s", g_exit_kind);          // (the log's last line)
     std::fflush(stderr);
-    if (g_exit_hook) g_exit_hook();
+    // (each once: a fault in one of them comes here again, and is not to find things half given back)
+    auto told = std::exchange(g_told_hook, nullptr);
+    if (auto close = std::exchange(g_exit_hook, nullptr)) close();
+    if (told) told(g_exit_kind, cart_saved());
     std::_Exit(1);
 }
 
