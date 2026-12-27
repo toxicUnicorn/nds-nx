@@ -576,7 +576,23 @@ static void picture_hash() {
     check(h(c | 1u << 24, bright) != plain && h(c | 2u << 24, bright | 5) != h(c | 2u << 24, bright | 6), "the 3D over it, another blend: another");
 }
 
+// depth.h: 1 / w in the depth buffer, and w back for the fog; the GPU's division may be off by a step or two of a float
+static void w_depths() {
+    auto near = [](float d, int by) { for (; by > 0; --by) d = std::nextafter(d, 2.0f); for (; by < 0; ++by) d = std::nextafter(d, 0.0f); return d; };
+    int bad = 0, order = 0;
+    for (uint32_t w = 1; w <= 1u << 21; ++w)
+        for (int by : {-1, 0, 1}) bad += w_back(near(w_depth((float)w), by)) != w;
+    check(bad == 0, "every whole w up to 2^21 comes back");
+    bad = 0;
+    for (uint32_t k = 0; k < 0x8000; ++k)
+        for (int by : {-1, 0, 1}) bad += w_back(near(clear_depth(k * 512.0 + 511.0, true), by)) != k * 512 + 511;
+    check(bad == 0, "every clear depth comes back");
+    for (uint32_t w = 1; w < 0xFFFFF0; w += 1 + w / 5000) order += !(w_depth((float)w) > w_depth((float)(w + 1 + (w >> 22))));
+    check(order == 0, "the nearer, the greater: by 1 up to 2^22, by a few to the end");
+}
+
 int main() {
+    w_depths();
     picture_hash();
     scale();
     pace();

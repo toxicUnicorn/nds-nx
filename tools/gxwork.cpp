@@ -111,7 +111,7 @@ int main(int argc, char** argv) {
             if (k == 1 || std::fabs(v.sx - (float)v.ix) > 1.5f || std::fabs(v.sy - (float)v.iy) > 1.5f) { v.sx = v.ix; v.sy = v.iy; }
         }
         const double z24 = J.cdepth * 512.0 + 511.0;
-        std::vector<float> depth((size_t)W * H, (float)(J.wbuf ? z24 / 16777215.0 : ((z24 / 512.0 - 0x3FFF) / 16384.0) * 0.5 + 0.5));
+        std::vector<float> depth((size_t)W * H, clear_depth(z24, J.wbuf));
         std::vector<uint8_t> st((size_t)W * H, (uint8_t)(J.clear >> 24 & 63));
         std::vector<std::vector<int>> on((size_t)W * H);        // the polygons a pixel shows, the opaque one first
         std::vector<Count> count(J.p.size());
@@ -167,8 +167,8 @@ int main(int argc, char** argv) {
                             ++C.covered;
                             double iwp = 0, zp = 0, wp = 0;
                             for (int i = 0; i < 3; ++i) { const double l = e[i] / area; zp += l * z[i]; iwp += l * iw[i]; wp += l * iw[i] * ww[i]; }
-                            const float d = J.wbuf ? (float)std::clamp(wp / iwp / 16777215.0, 0.0, 1.0) : (float)std::clamp(zp, 0.0, 1.0);
-                            const bool near = eq ? d <= depth[at] : d < depth[at];
+                            const float d = J.wbuf ? w_depth((float)(wp / iwp)) : (float)std::clamp(zp, 0.0, 1.0);
+                            const bool near = J.wbuf ? (eq ? d >= depth[at] : d > depth[at]) : eq ? d <= depth[at] : d < depth[at];
                             // the stencil's test, then the depth's (draw_polys)
                             bool pass;
                             const bool shadow = kind == 5 || kind == 6;
@@ -176,7 +176,8 @@ int main(int argc, char** argv) {
                             else if (stencil_kind == 1 || stencil_kind == 2) pass = (s & 0x7F) != (0x40 | id);
                             else pass = true;
                             if (pass && near) ++C.near;
-                            if ((pass && near) || J.wbuf) ++C.shaded;
+                            // (depth.h: that one gives its depth in the shader; a shadow's mask marks where it is hidden, if the shader keeps it)
+                            if ((pass && near) || (J.wbuf && eq) || kind == 4) ++C.shaded;
                             if (!pass || (!near && kind != 4)) continue;
                             // the shader: the texture's alpha and the polygon's, what it discards
                             uint32_t al = alpha;

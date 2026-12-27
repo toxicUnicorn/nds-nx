@@ -257,8 +257,9 @@ void ubo(DkCmdBuf cmd, Slot& S, uint32_t at, const void* data, uint32_t size, Dk
     dkCmdBufBindUniformBuffer(cmd, stage, 0, b_data.gpu(off), (size + 0xFF) & ~0xFFu);
 }
 
-void viewport(DkCmdBuf cmd, uint32_t w, uint32_t h) {
-    DkViewport vp{0, 0, (float)w, (float)h, 0.0f, 1.0f};
+// near -1, far 1: the depth buffer gets a position's own z / w (of -1..1, the device's), not half of it and a half
+void viewport(DkCmdBuf cmd, uint32_t w, uint32_t h, float near = 0.0f) {
+    DkViewport vp{0, 0, (float)w, (float)h, near, 1.0f};
     DkScissor sc{0, 0, w, h};
     dkCmdBufSetViewports(cmd, 0, &vp, 1);
     dkCmdBufSetScissors(cmd, 0, &sc, 1);
@@ -345,6 +346,7 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
             v.tc[0] = g.s; v.tc[1] = g.t;
             v.wraw = (float)g.w;
             if (p.attr & 0x4000) equal_depth(v.pos[2], v.wraw);
+            if (J.wbuffer) v.pos[2] = w_depth(v.wraw);
             v.poly[0] = p.attr; v.poly[1] = p.tex; v.poly[2] = p.pal; v.poly[3] = part;
             vs.push_back(v);
         };
@@ -421,8 +423,15 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
         {1, fixed, 16, DkVtxAttribSize_1x32, DkVtxAttribType_Float, 0},
     };
     static const DkVtxBufferState vbuf[2] = {{sizeof(Vtx), 0}, {sizeof(Side), 0}};
-    const DkShader* sh[] = {&s_render_v.sh, J.wbuffer ? &s_render_w.sh : &s_render_f.sh};
-    dkCmdBufBindShaders(cmd, DkStageFlag_GraphicsMask, sh, 2);
+    // (the shader that gives the depth itself: for the test "equal" in a frame whose depth is W alone, depth.h)
+    int bound = -1;
+    auto shaders = [&](bool own_depth) {
+        if (bound == own_depth) return;
+        bound = own_depth;
+        const DkShader* sh[] = {&s_render_v.sh, own_depth ? &s_render_w.sh : &s_render_f.sh};
+        dkCmdBufBindShaders(cmd, DkStageFlag_GraphicsMask, sh, 2);
+    };
+    shaders(false);
     dkCmdBufBindVtxAttribState(cmd, attribs, 7);
     dkCmdBufBindVtxBufferState(cmd, vbuf, marks_edges ? 2 : 1);
     dkCmdBufBindVtxBuffer(cmd, 0, b_data.gpu(S.vtx), (uint32_t)bytes);
@@ -489,7 +498,8 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
         DkDepthStencilState ds;
         dkDepthStencilStateDefaults(&ds);
         ds.depthTestEnable = 1;
-        ds.depthCompareOp = r.eq ? DkCompareOp_Lequal : DkCompareOp_Less;
+        ds.depthCompareOp = J.wbuffer ? (r.eq ? DkCompareOp_Gequal : DkCompareOp_Greater) : r.eq ? DkCompareOp_Lequal : DkCompareOp_Less;
+        shaders(J.wbuffer && r.eq);
         DkColorState cs;
         dkColorStateDefaults(&cs);
         DkColorWriteState cw;
@@ -582,11 +592,11 @@ int render_draw(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     DkImageView vc = view(T.color), va = view(T.attr), vd = view(T.depth);
     const DkImageView* cts[] = {&vc, &va};
     dkCmdBufBindRenderTargets(cmd, cts, 2, &vd);
-    viewport(cmd, w, h);
+    viewport(cmd, w, h, -1.0f);
     uint32_t cc = J.clear_color;
     auto c5 = [](uint32_t c) { return c == 0 ? 0.0f : (float)(c * 2 + 1) / 63.0f; };
     double z24 = J.clear_depth * 512.0 + 511.0;
-    float depth = (float)(J.wbuffer ? z24 / 16777215.0 : ((z24 / 512.0 - 0x3FFF) / 16384.0) * 0.5 + 0.5);
+    float depth = clear_depth(z24, J.wbuffer);
     dkCmdBufClearColorFloat(cmd, 0, DkColorMask_RGBA, c5(cc & 31), c5(cc >> 5 & 31), c5(cc >> 10 & 31), (float)(cc >> 16 & 31) / 31.0f);
     // the clear plane's fog flag and polygon ID (no opaque polygon drawn there)
     dkCmdBufClearColorFloat(cmd, 1, DkColorMask_RGBA, (cc & 0x8000) ? 1.0f : 0.0f, (float)(cc >> 24 & 63) / 63.0f, 0, 1);

@@ -2,8 +2,8 @@
 // Differences from the OpenGL one: the uniforms are a uniform block, and the
 // texture and palette slots are storage buffers of words (uam has no buffer
 // textures), read as bytes and halfwords here. The DS's maths are the same.
-// Built twice (CMakeLists.txt): with WBUFFER for the frames whose depth is w, which only the
-// shader can give; without, the shader leaves the depth alone, and what is hidden is not shaded.
+// Built twice (tools/build.py): with WBUFFER for the depth test "equal" in the frames whose depth is w, whose room only the
+// shader can give (depth.h); without, the shader leaves the depth alone, and what is hidden is not shaded.
 #version 460
 layout(location = 0) in vec3 v_col;
 layout(location = 1) in vec2 v_tc;
@@ -143,6 +143,6 @@ void main() {
         side = min(min(min(v_side.x, v_side.y), min(v_side.z, v_side.w)), v_side4) < 1.0 ? 1.0 : 0.0;
     o_attr = vec4((attr & 0x8000u) != 0u ? 1.0 : 0.0, float(attr >> 24 & 63u) / 63.0, side, 1.0);
 #ifdef WBUFFER
-    gl_FragDepth = clamp(v_wraw / 16777215.0, 0.0, 1.0);
+    gl_FragDepth = 1.0 / max(v_wraw, 1.0);
 #endif
 }

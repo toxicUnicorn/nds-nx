@@ -62,7 +62,7 @@ def loads():
            Load("2 layers, the farthest first", stack(2), (2, 2, 2, 2), 2),
            Load("4 layers, the farthest first", stack(4), (4, 4, 4, 4), 4),
            Load("4 layers, the nearest first", stack(4, True), (4, 1, 1, 1), 4),
-           Load("4 layers, the nearest first, depth is w", deep, (4, 4, 1, 1), 4, True),
+           Load("4 layers, the nearest first, depth is w", deep, (4, 1, 1, 1), 4, True),
            Load("2 translucent layers", stack(2, alpha=16), (2, 2, 2, 2), 2),
            Load("4 translucent layers", stack(4, alpha=16), (4, 4, 4, 4), 4)]
     # (a texture with an alpha of its own: drawn twice, its opaque pixels and then the rest, which finds none)

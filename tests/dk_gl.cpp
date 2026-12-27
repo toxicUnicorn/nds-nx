@@ -1,0 +1,354 @@
+// The Switch's renderer itself (platform/switch/display_dk.cpp, its shaders with it) run on the PC: the deko3d calls its 3D
+// makes, done with OpenGL 4.5 at once, in order, with no window (EGL's surfaceless platform; Mesa's llvmpipe will do).
+//   dk_gl SHADERS {JOB.3d SCALE OUT.rgba}...
+// JOB.3d: a 3D job as gx_dump_job saves it. OUT.rgba: 256x192 times SCALE, 8 bits a component, top row first. For each:
+// "job N shaded S passed P": the fragments the shader ran for and those that passed (as this OpenGL counts them).
+//
+// Only what the 3D uses is here; the rest of display_dk.cpp is compiled and dropped by the linker. What this cannot show:
+// uam's shader code, barriers, memory, time. What it can: the vertices, the states, the passes and the shaders' maths.
+// (libnx's clock is an ARM instruction: another one here, that stands still)
+#define armGetSystemTick libnx_tick
+#include <switch.h>
+#undef armGetSystemTick
+static inline u64 armGetSystemTick() { return 0; }
+#define display_open dk_display_open
+#define display_frame dk_display_frame
+#define display_shot dk_display_shot
+#include "../platform/switch/display_dk.cpp"
+#include <GL/glcorearb.h>
+#include <cstdarg>
+#include <cstdlib>
+#include <dlfcn.h>
+#include <fstream>
+#include <map>
+#include <sstream>
+
+Settings g_set;
+const char* const kGpuTests[] = {"", "", "", ""};
+void nds_note(const char* f, ...) { va_list a; va_start(a, f); std::vfprintf(stderr, f, a); va_end(a); std::fputc('\n', stderr); }
+void nds_once(const char*, uint32_t, const char* f, ...) { va_list a; va_start(a, f); std::vfprintf(stderr, f, a); va_end(a); std::fputc('\n', stderr); }
+void nds_fatal(const char* f, ...) { va_list a; va_start(a, f); std::vfprintf(stderr, f, a); va_end(a); std::fputc('\n', stderr); std::exit(1); }
+
+#define GL_ALL(X)                                                                                                             \
+    X(PFNGLGETSTRINGPROC, glGetString) X(PFNGLGETERRORPROC, glGetError) X(PFNGLENABLEPROC, glEnable) X(PFNGLDISABLEPROC, glDisable) \
+    X(PFNGLENABLEIPROC, glEnablei) X(PFNGLDISABLEIPROC, glDisablei) X(PFNGLVIEWPORTPROC, glViewport) X(PFNGLDEPTHRANGEPROC, glDepthRange) \
+    X(PFNGLCLIPCONTROLPROC, glClipControl) X(PFNGLDEPTHFUNCPROC, glDepthFunc) X(PFNGLDEPTHMASKPROC, glDepthMask)               \
+    X(PFNGLSTENCILFUNCSEPARATEPROC, glStencilFuncSeparate) X(PFNGLSTENCILOPSEPARATEPROC, glStencilOpSeparate)                 \
+    X(PFNGLSTENCILMASKPROC, glStencilMask) X(PFNGLCOLORMASKIPROC, glColorMaski) X(PFNGLBLENDEQUATIONSEPARATEIPROC, glBlendEquationSeparatei) \
+    X(PFNGLBLENDFUNCSEPARATEIPROC, glBlendFuncSeparatei) X(PFNGLDRAWARRAYSPROC, glDrawArrays) X(PFNGLCREATESHADERPROC, glCreateShader) \
+    X(PFNGLSHADERSOURCEPROC, glShaderSource) X(PFNGLCOMPILESHADERPROC, glCompileShader) X(PFNGLGETSHADERIVPROC, glGetShaderiv) \
+    X(PFNGLGETSHADERINFOLOGPROC, glGetShaderInfoLog) X(PFNGLCREATEPROGRAMPROC, glCreateProgram) X(PFNGLATTACHSHADERPROC, glAttachShader) \
+    X(PFNGLLINKPROGRAMPROC, glLinkProgram) X(PFNGLGETPROGRAMIVPROC, glGetProgramiv) X(PFNGLGETPROGRAMINFOLOGPROC, glGetProgramInfoLog) \
+    X(PFNGLUSEPROGRAMPROC, glUseProgram) X(PFNGLCREATEBUFFERSPROC, glCreateBuffers) X(PFNGLNAMEDBUFFERDATAPROC, glNamedBufferData) \
+    X(PFNGLBINDBUFFERBASEPROC, glBindBufferBase) X(PFNGLCREATEVERTEXARRAYSPROC, glCreateVertexArrays) X(PFNGLBINDVERTEXARRAYPROC, glBindVertexArray) \
+    X(PFNGLVERTEXARRAYVERTEXBUFFERPROC, glVertexArrayVertexBuffer) X(PFNGLENABLEVERTEXARRAYATTRIBPROC, glEnableVertexArrayAttrib) \
+    X(PFNGLDISABLEVERTEXARRAYATTRIBPROC, glDisableVertexArrayAttrib) X(PFNGLVERTEXARRAYATTRIBFORMATPROC, glVertexArrayAttribFormat) \
+    X(PFNGLVERTEXARRAYATTRIBIFORMATPROC, glVertexArrayAttribIFormat) X(PFNGLVERTEXARRAYATTRIBBINDINGPROC, glVertexArrayAttribBinding) \
+    X(PFNGLCREATETEXTURESPROC, glCreateTextures) X(PFNGLDELETETEXTURESPROC, glDeleteTextures) X(PFNGLTEXTURESTORAGE2DPROC, glTextureStorage2D) \
+    X(PFNGLTEXTUREPARAMETERIPROC, glTextureParameteri) X(PFNGLBINDTEXTUREUNITPROC, glBindTextureUnit) X(PFNGLGETTEXTUREIMAGEPROC, glGetTextureImage) \
+    X(PFNGLCREATEFRAMEBUFFERSPROC, glCreateFramebuffers) X(PFNGLNAMEDFRAMEBUFFERTEXTUREPROC, glNamedFramebufferTexture)       \
+    X(PFNGLNAMEDFRAMEBUFFERDRAWBUFFERSPROC, glNamedFramebufferDrawBuffers) X(PFNGLBINDFRAMEBUFFERPROC, glBindFramebuffer)     \
+    X(PFNGLCHECKNAMEDFRAMEBUFFERSTATUSPROC, glCheckNamedFramebufferStatus) X(PFNGLCLEARNAMEDFRAMEBUFFERFVPROC, glClearNamedFramebufferfv) \
+    X(PFNGLCLEARNAMEDFRAMEBUFFERIVPROC, glClearNamedFramebufferiv) X(PFNGLGENQUERIESPROC, glGenQueries) X(PFNGLBEGINQUERYPROC, glBeginQuery) \
+    X(PFNGLENDQUERYPROC, glEndQuery) X(PFNGLGETQUERYOBJECTUI64VPROC, glGetQueryObjectui64v) X(PFNGLPIXELSTOREIPROC, glPixelStorei)
+#define X(T, n) static T n;
+GL_ALL(X)
+#undef X
+
+// ---- OpenGL, with no window ---------------------------------------------------------------------------------
+static bool open_gl() {
+    void* e = dlopen("libEGL.so.1", RTLD_NOW);
+    if (!e) return false;
+    auto of = (void* (*)(const char*))dlsym(e, "eglGetProcAddress");
+    auto display = (void* (*)(int, void*, const int*))of("eglGetPlatformDisplayEXT");
+    if (!display) return false;
+    void* d = display(0x31DD, nullptr, nullptr);     // EGL_PLATFORM_SURFACELESS_MESA
+    int a, b;
+    if (!((unsigned (*)(void*, int*, int*))dlsym(e, "eglInitialize"))(d, &a, &b)) return false;
+    ((unsigned (*)(unsigned))dlsym(e, "eglBindAPI"))(0x30A2);
+    const int at[] = {0x3098, 4, 0x30FB, 5, 0x30FD, 1, 0x3038};    // 4.5, core
+    void* c = ((void* (*)(void*, void*, void*, const int*))dlsym(e, "eglCreateContext"))(d, nullptr, nullptr, at);
+    if (!c || !((unsigned (*)(void*, void*, void*, void*))dlsym(e, "eglMakeCurrent"))(d, nullptr, nullptr, c)) return false;
+#define X(T, n) if (!(n = (T)of(#n))) return false;
+    GL_ALL(X)
+#undef X
+    return true;
+}
+
+static std::string source(const std::string& folder, const char* name, bool w = false) {
+    std::ifstream f(folder + "/" + name + ".glsl");
+    std::stringstream s;
+    s << f.rdbuf();
+    std::string t = s.str();
+    const size_t v = t.find("#version 460");         // (Mesa's llvmpipe has 4.5; nothing of 4.6 is used)
+    if (v == std::string::npos) nds_fatal("%s/%s.glsl: not there", folder.c_str(), name);
+    return t.replace(v, 12, w ? "#version 450\n#define WBUFFER 1" : "#version 450");
+}
+static GLuint compiled(GLenum type, const std::string& text, const char* name) {
+    GLuint s = glCreateShader(type);
+    const char* t = text.c_str();
+    glShaderSource(s, 1, &t, nullptr);
+    glCompileShader(s);
+    GLint ok = 0;
+    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+    char log[4096] = "";
+    glGetShaderInfoLog(s, sizeof log, nullptr, log);
+    if (!ok) nds_fatal("%s: %s", name, log);
+    return s;
+}
+static std::map<const DkShader*, GLuint> g_shaders;
+
+// ---- deko3d's calls -------------------------------------------------------------------------------------------
+// A memory block is the CPU's memory, an address on the GPU the same address. A buffer is copied as it is bound: whatever
+// display_dk.cpp binds is written by then.
+struct Img { GLuint tex; GLenum format; uint32_t w, h; };
+static_assert(sizeof(Img) <= sizeof(DkImage));
+static Img& of(const DkImage* i) { return *(Img*)i; }
+struct Lay { DkImageFormat format; uint32_t w, h; };
+static struct {
+    GLuint fbo, vao, program;
+    DkDepthStencilState ds;
+    uint32_t write = 0xFF, ref = 0, mask = 0xFF;
+    std::map<uint32_t, DkBufExtents> vbo;
+    std::vector<DkVtxAttribState> attribs;
+    std::vector<DkVtxBufferState> buffers;
+    std::vector<GLuint> dead;
+} G;
+static std::map<uint32_t, GLuint> g_described;       // the image descriptors
+
+static GLuint buffer(DkGpuAddr a, uint32_t size) {
+    GLuint b;
+    glCreateBuffers(1, &b);
+    glNamedBufferData(b, size, (const void*)a, GL_STATIC_DRAW);
+    return b;
+}
+static GLenum compare(DkCompareOp op) { return GL_NEVER + (op - DkCompareOp_Never); }
+static GLenum stencil_op(DkStencilOp op) {
+    static const GLenum k[] = {0, GL_KEEP, GL_ZERO, GL_REPLACE, GL_INCR, GL_DECR, GL_INVERT, GL_INCR_WRAP, GL_DECR_WRAP};
+    return k[op];
+}
+static void on(GLenum what, bool yes) { yes ? glEnable(what) : glDisable(what); }
+
+extern "C" {
+DkMemBlock dkMemBlockCreate(DkMemBlockMaker const* m) { return (DkMemBlock)std::aligned_alloc(0x1000, m->size); }
+void dkMemBlockDestroy(DkMemBlock m) { std::free(m); }
+void* dkMemBlockGetCpuAddr(DkMemBlock m) { return m; }
+DkGpuAddr dkMemBlockGetGpuAddr(DkMemBlock m) { return (DkGpuAddr)m; }
+void dkImageLayoutInitialize(DkImageLayout* l, DkImageLayoutMaker const* m) { *(Lay*)l = {m->format, m->dimensions[0], m->dimensions[1]}; }
+uint64_t dkImageLayoutGetSize(DkImageLayout const*) { return 0x1000; }
+uint32_t dkImageLayoutGetAlignment(DkImageLayout const*) { return 0x200; }
+void dkImageInitialize(DkImage* i, DkImageLayout const* l, DkMemBlock, uint32_t) {
+    const Lay& L = *(const Lay*)l;
+    Img& I = of(i);
+    I = {0, L.format == DkImageFormat_ZF32_X24S8 ? (GLenum)GL_DEPTH32F_STENCIL8 : L.format == DkImageFormat_RG32_Uint ? (GLenum)GL_RG32UI : (GLenum)GL_RGBA8, L.w, L.h};
+    glCreateTextures(GL_TEXTURE_2D, 1, &I.tex);
+    glTextureStorage2D(I.tex, 1, I.format, L.w, L.h);
+    for (GLenum p : {GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER}) glTextureParameteri(I.tex, p, GL_NEAREST);
+}
+void dkImageDescriptorInitialize(DkImageDescriptor* d, DkImageView const* v, bool, bool) {
+    g_described[(uint32_t)(((uint8_t*)d - (uint8_t*)b_data.cpu(desc_img_off)) / sizeof(DkImageDescriptor))] = of(v->pImage).tex;
+}
+void dkCmdBufBarrier(DkCmdBuf, DkBarrier, uint32_t) {}
+void dkCmdBufReportCounter(DkCmdBuf, DkCounter, DkGpuAddr) {}
+void dkCmdBufBindRenderTargets(DkCmdBuf, DkImageView const* const* c, uint32_t n, DkImageView const* d) {
+    GLenum to[4];
+    for (uint32_t i = 0; i < 4; ++i) {
+        glNamedFramebufferTexture(G.fbo, GL_COLOR_ATTACHMENT0 + i, i < n ? of(c[i]->pImage).tex : 0, 0);
+        to[i] = i < n ? GL_COLOR_ATTACHMENT0 + i : GL_NONE;
+    }
+    glNamedFramebufferTexture(G.fbo, GL_DEPTH_STENCIL_ATTACHMENT, d ? of(d->pImage).tex : 0, 0);
+    glNamedFramebufferDrawBuffers(G.fbo, 4, to);
+    glBindFramebuffer(GL_FRAMEBUFFER, G.fbo);
+    if (glCheckNamedFramebufferStatus(G.fbo, GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) nds_fatal("the framebuffer is not complete");
+}
+void dkCmdBufSetViewports(DkCmdBuf, uint32_t, DkViewport const v[], uint32_t) {
+    glViewport((GLint)v->x, (GLint)v->y, (GLsizei)v->width, (GLsizei)v->height);
+    // (the device's depth is -1..1: near -1 and far 1 leave a position's depth as it is, which OpenGL has as a mode)
+    if (v->near == -1 && v->far == 1) glClipControl(GL_LOWER_LEFT, GL_ZERO_TO_ONE);
+    else if (v->near == 0 && v->far == 1) glClipControl(GL_LOWER_LEFT, GL_NEGATIVE_ONE_TO_ONE);
+    else nds_fatal("a depth range not known here: %g to %g", v->near, v->far);
+}
+void dkCmdBufSetScissors(DkCmdBuf, uint32_t, DkScissor const[], uint32_t) {}
+void dkCmdBufClearColor(DkCmdBuf, uint32_t id, uint32_t mask, const void* c) {
+    for (int k = 0; k < 4; ++k) (void)mask;
+    glColorMaski(id, 1, 1, 1, 1);
+    glClearNamedFramebufferfv(G.fbo, GL_COLOR, (GLint)id, (const float*)c);
+}
+void dkCmdBufClearDepthStencil(DkCmdBuf, bool depth, float d, uint8_t mask, uint8_t s) {
+    glDepthMask(1);
+    glStencilMask(mask);
+    if (depth) glClearNamedFramebufferfv(G.fbo, GL_DEPTH, 0, &d);
+    const GLint v = s;
+    if (mask) glClearNamedFramebufferiv(G.fbo, GL_STENCIL, 0, &v);
+}
+void dkCmdBufBindShaders(DkCmdBuf, uint32_t, DkShader const* const s[], uint32_t) {
+    static std::map<std::pair<GLuint, GLuint>, GLuint> made;
+    GLuint& p = made[{g_shaders.at(s[0]), g_shaders.at(s[1])}];
+    if (!p) {
+        p = glCreateProgram();
+        glAttachShader(p, g_shaders.at(s[0]));
+        glAttachShader(p, g_shaders.at(s[1]));
+        glLinkProgram(p);
+        GLint ok = 0;
+        glGetProgramiv(p, GL_LINK_STATUS, &ok);
+        char log[2048] = "";
+        glGetProgramInfoLog(p, sizeof log, nullptr, log);
+        if (!ok) nds_fatal("the shaders do not link: %s", log);
+    }
+    glUseProgram(p);
+}
+void dkCmdBufBindUniformBuffers(DkCmdBuf, DkStage, uint32_t first, DkBufExtents const b[], uint32_t n) {
+    for (uint32_t i = 0; i < n; ++i) glBindBufferBase(GL_UNIFORM_BUFFER, first + i, buffer(b[i].addr, b[i].size));
+}
+void dkCmdBufBindStorageBuffers(DkCmdBuf, DkStage, uint32_t first, DkBufExtents const b[], uint32_t n) {
+    for (uint32_t i = 0; i < n; ++i) glBindBufferBase(GL_SHADER_STORAGE_BUFFER, first + i, buffer(b[i].addr, b[i].size));
+}
+void dkCmdBufBindTextures(DkCmdBuf, DkStage, uint32_t first, DkResHandle const h[], uint32_t n) {
+    for (uint32_t i = 0; i < n; ++i) glBindTextureUnit(first + i, g_described.at(h[i] & 0xFFFFF));
+}
+void dkCmdBufBindRasterizerState(DkCmdBuf, DkRasterizerState const* r) {
+    if (r->cullMode != DkFace_None) nds_fatal("culling: not known here");
+    glDisable(GL_CULL_FACE);
+    on(GL_DEPTH_CLAMP, r->depthClampEnable);
+}
+void dkCmdBufBindDepthStencilState(DkCmdBuf, DkDepthStencilState const* s) { G.ds = *s; }
+void dkCmdBufSetStencil(DkCmdBuf, DkFace, uint8_t write, uint8_t ref, uint8_t mask) { G.write = write; G.ref = ref; G.mask = mask; }
+void dkCmdBufBindColorState(DkCmdBuf, DkColorState const* c) {
+    for (uint32_t i = 0; i < 2; ++i) (c->blendEnableMask >> i & 1) ? glEnablei(GL_BLEND, i) : glDisablei(GL_BLEND, i);
+}
+void dkCmdBufBindColorWriteState(DkCmdBuf, DkColorWriteState const* c) {
+    for (uint32_t i = 0; i < 2; ++i) { const uint32_t m = c->masks >> i * 4; glColorMaski(i, m & 1, m >> 1 & 1, m >> 2 & 1, m >> 3 & 1); }
+}
+void dkCmdBufBindBlendStates(DkCmdBuf, uint32_t first, DkBlendState const b[], uint32_t n) {
+    static const GLenum op[] = {0, GL_FUNC_ADD, GL_FUNC_SUBTRACT, GL_FUNC_REVERSE_SUBTRACT, GL_MIN, GL_MAX};
+    static const GLenum f[] = {0, GL_ZERO, GL_ONE, GL_SRC_COLOR, GL_ONE_MINUS_SRC_COLOR, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_DST_ALPHA, GL_ONE_MINUS_DST_ALPHA};
+    for (uint32_t i = 0; i < n; ++i) {
+        glBlendEquationSeparatei(first + i, op[b[i].colorBlendOp], op[b[i].alphaBlendOp]);
+        glBlendFuncSeparatei(first + i, f[b[i].srcColorBlendFactor], f[b[i].dstColorBlendFactor], f[b[i].srcAlphaBlendFactor], f[b[i].dstAlphaBlendFactor]);
+    }
+}
+void dkCmdBufBindVtxAttribState(DkCmdBuf, DkVtxAttribState const a[], uint32_t n) { G.attribs.assign(a, a + n); }
+void dkCmdBufBindVtxBufferState(DkCmdBuf, DkVtxBufferState const b[], uint32_t n) { G.buffers.assign(b, b + n); }
+void dkCmdBufBindVtxBuffers(DkCmdBuf, uint32_t first, DkBufExtents const b[], uint32_t n) {
+    for (uint32_t i = 0; i < n; ++i) {
+        const GLuint v = buffer(b[i].addr, b[i].size);
+        glVertexArrayVertexBuffer(G.vao, first + i, v, 0, (GLsizei)G.buffers.at(first + i).stride);
+    }
+}
+void dkCmdBufDraw(DkCmdBuf, DkPrimitive prim, uint32_t count, uint32_t, uint32_t first, uint32_t) {
+    for (GLuint i = 0; i < 16; ++i) {
+        if (i >= G.attribs.size() || G.attribs[i].isFixed) { glDisableVertexArrayAttrib(G.vao, i); continue; }
+        const DkVtxAttribState& a = G.attribs[i];
+        const GLint n = a.size == DkVtxAttribSize_4x32 ? 4 : a.size == DkVtxAttribSize_3x32 ? 3 : a.size == DkVtxAttribSize_2x32 ? 2 : 1;
+        glEnableVertexArrayAttrib(G.vao, i);
+        if (a.type == DkVtxAttribType_Uint) glVertexArrayAttribIFormat(G.vao, i, n, GL_UNSIGNED_INT, a.offset);
+        else glVertexArrayAttribFormat(G.vao, i, n, GL_FLOAT, 0, a.offset);
+        glVertexArrayAttribBinding(G.vao, i, a.bufferId);
+    }
+    const DkDepthStencilState& s = G.ds;
+    // (OpenGL writes no depth where it tests none; deko3d's way is the same hardware's)
+    on(GL_DEPTH_TEST, s.depthTestEnable);
+    glDepthMask(s.depthWriteEnable);
+    glDepthFunc(compare(s.depthCompareOp));
+    on(GL_STENCIL_TEST, s.stencilTestEnable);
+    glStencilMask(G.write);
+    glStencilFuncSeparate(GL_FRONT, compare(s.stencilFrontCompareOp), (GLint)G.ref, G.mask);
+    glStencilFuncSeparate(GL_BACK, compare(s.stencilBackCompareOp), (GLint)G.ref, G.mask);
+    glStencilOpSeparate(GL_FRONT, stencil_op(s.stencilFrontFailOp), stencil_op(s.stencilFrontDepthFailOp), stencil_op(s.stencilFrontPassOp));
+    glStencilOpSeparate(GL_BACK, stencil_op(s.stencilBackFailOp), stencil_op(s.stencilBackDepthFailOp), stencil_op(s.stencilBackPassOp));
+    glDrawArrays((GLenum)prim, (GLint)first, (GLsizei)count);
+}
+}
+
+// ---- a job from its file (gx.cpp, gx_dump_job) ------------------------------------------------------------------
+struct Reader {
+    std::string b;
+    size_t at = 0;
+    template <class T> T get() {
+        T v{};
+        if (at + sizeof(T) > b.size()) nds_fatal("a job cut short");
+        std::memcpy(&v, &b[at], sizeof(T));
+        at += sizeof(T);
+        return v;
+    }
+};
+static Render3dJob load(const char* path) {
+    std::ifstream f(path, std::ios::binary);
+    std::stringstream s;
+    s << f.rdbuf();
+    Reader in{s.str()};
+    if (in.b.compare(0, 8, std::string("NDS3D2\0\0", 8))) nds_fatal("%s: not a 3D job", path);
+    in.at = 8;
+    Render3dJob J;
+    J.valid = true;
+    J.verts.resize(in.get<uint32_t>());
+    J.polys.resize(in.get<uint32_t>());
+    J.disp3dcnt = in.get<uint16_t>(); J.wbuffer = in.get<uint8_t>(); J.clear_color = in.get<uint32_t>();
+    J.clear_depth = in.get<uint16_t>(); J.clrimage_offset = in.get<uint16_t>(); J.alpha_ref = in.get<uint8_t>();
+    for (auto& e : J.edge) e = in.get<uint16_t>();
+    J.fog_color = in.get<uint32_t>(); J.fog_offset = in.get<uint16_t>();
+    for (auto& t : J.fog_table) t = in.get<uint8_t>();
+    for (auto& t : J.toon) t = in.get<uint16_t>();
+    for (GxVertex& v : J.verts) {
+        v.x = in.get<int32_t>(); v.y = in.get<int32_t>(); v.z = in.get<int32_t>(); v.w = in.get<int32_t>();
+        v.ix = in.get<int16_t>(); v.iy = in.get<int16_t>();
+        v.r = in.get<float>(); v.g = in.get<float>(); v.b = in.get<float>(); v.s = in.get<float>(); v.t = in.get<float>();
+        // the exact position is not in the file: worked out for a viewport of the whole screen, else the rounded one
+        const double w = std::max(v.w, 1), x = (v.x + w) * 256 / (w * 2), y = (-v.y + w) * 192 / (w * 2);
+        const bool whole = std::fabs(x - v.ix) <= 1.01 && std::fabs(y - v.iy) <= 1.01;
+        v.sx = whole ? (float)x : v.ix;
+        v.sy = whole ? (float)y : v.iy;
+    }
+    for (GxPoly& p : J.polys) {
+        p.first = in.get<uint32_t>(); p.n = in.get<uint32_t>(); p.attr = in.get<uint32_t>(); p.tex = in.get<uint32_t>(); p.pal = in.get<uint32_t>();
+        p.translucent = in.get<uint8_t>(); p.front = in.get<uint8_t>(); p.sortkey = 0;
+        if ((size_t)p.first + p.n > J.verts.size()) nds_fatal("%s: a polygon with no vertices", path);
+    }
+    J.tex.assign(in.b.begin() + (long)in.at, in.b.begin() + (long)in.at + 0x80000);
+    J.texpal.assign(in.b.begin() + (long)in.at + 0x80000, in.b.begin() + (long)in.at + 0x98000);
+    return J;
+}
+
+int main(int argc, char** argv) {
+    if (argc < 5 || (argc - 2) % 3) { std::fprintf(stderr, "usage: %s SHADERS {JOB.3d SCALE OUT.rgba}...\n", argv[0]); return 2; }
+    setenv("LIBGL_ALWAYS_SOFTWARE", "1", 0);
+    if (!open_gl()) { std::printf("no OpenGL 4.5 here\n"); return 77; }
+    std::printf("%s\n", (const char*)glGetString(GL_RENDERER));
+    const std::string dir = argv[1];
+    g_shaders = {{&s_full.sh, compiled(GL_VERTEX_SHADER, source(dir, "full_vsh"), "full_vsh")},
+                 {&s_render_v.sh, compiled(GL_VERTEX_SHADER, source(dir, "render_vsh"), "render_vsh")},
+                 {&s_render_f.sh, compiled(GL_FRAGMENT_SHADER, source(dir, "render_fsh"), "render_fsh")},
+                 {&s_render_w.sh, compiled(GL_FRAGMENT_SHADER, source(dir, "render_fsh", true), "render_fsh, WBUFFER")},
+                 {&s_fog.sh, compiled(GL_FRAGMENT_SHADER, source(dir, "fog_fsh"), "fog_fsh")}};
+    glCreateFramebuffers(1, &G.fbo);
+    glCreateVertexArrays(1, &G.vao);
+    glBindVertexArray(G.vao);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    b_data.create(dev, kVtxBytes + kTexBytes + kPalBytes + kUboBytes + 0x20000, 0);
+    desc_img_off = b_data.take(IMG_COUNT * sizeof(DkImageDescriptor), 0x100);
+    Slot& S = slots[0];
+    S.vtx = b_data.take(kVtxBytes, 0x100); S.tex = b_data.take(kTexBytes, 0x100); S.pal = b_data.take(kPalBytes, 0x100); S.ubo = b_data.take(kUboBytes, 0x100);
+    GLuint q[2];
+    glGenQueries(2, q);
+    for (int k = 2, n = 1; k < argc; k += 3, ++n) {
+        Render3dJob J = load(argv[k]);
+        J.serial = J.tex_serial = (uint64_t)n;
+        const int scale = std::atoi(argv[k + 1]);
+        Target& T = scale == 1 ? t_one : t_view;
+        if (T.scale != scale) make_target(T, scale, scale == 1 ? IMG_ONE_COL : IMG_WIN_COL);
+        glBeginQuery(GL_FRAGMENT_SHADER_INVOCATIONS, q[0]);
+        glBeginQuery(GL_SAMPLES_PASSED, q[1]);
+        const int id = render_draw(nullptr, S, J, T);
+        glEndQuery(GL_FRAGMENT_SHADER_INVOCATIONS);
+        glEndQuery(GL_SAMPLES_PASSED);
+        GLuint64 c[2] = {};
+        for (int i = 0; i < 2; ++i) glGetQueryObjectui64v(q[i], GL_QUERY_RESULT, &c[i]);
+        const size_t W = 256 * (size_t)scale, H = 192 * (size_t)scale;
+        std::vector<uint8_t> px(W * H * 4);
+        glGetTextureImage(of(&image_of(T, id)).tex, 0, GL_RGBA, GL_UNSIGNED_BYTE, (GLsizei)px.size(), px.data());
+        std::ofstream o(argv[k + 2], std::ios::binary);
+        for (size_t y = H; y--;) o.write((const char*)&px[y * W * 4], (std::streamsize)(W * 4));
+        if (GLenum e = glGetError()) nds_fatal("OpenGL error %x", e);
+        std::printf("job %d shaded %llu passed %llu\n", n, (unsigned long long)c[0], (unsigned long long)c[1]);
+    }
+}

@@ -105,6 +105,7 @@ rest as fast as before.
 | `tests/optimisations.py` | Each optimisation on small programs where it acts and where it must not: the code, and the result written down by hand, with every set of them off |
 | `tests/sessions.py` | The files sessions leave on the console (log, input, starting save) one after another, and what `tools/repro.py` makes of them and of two ends |
 | `tests/display.py` | The parts of the Switch's renderer that need no GPU: which pixels edge marking may touch, the room of the depth test "equal", when "Lower it when slow" acts, the words of a display capture |
+| `tests/render.py` | The Switch's renderer itself (`display_dk.cpp`, its shaders) run on the PC, OpenGL under deko3d's calls (`tests/dk_gl.cpp`): polygons, shadows and depth tests in Z and W against melonDS's colours, made-up triangles against each pixel's nearest; needs devkitPro's headers |
 | `tests/keeps.py` | Captured pictures shown at the 3D's own scale: both screens drawn in turn stay still at 1x to 6x, VRAM is as without, and what was written over, blended or stretched is shown from VRAM |
 | `tests/tls.py` | No `thread_local` in what runs on the Switch: the sources, and the machine code of each file at -O1 to -O3 by the compiler that is there (Arm's GCC takes the thread pointer from a register libnx does not use); `--built FILE`: a built game's |
 | `tests/scenes.py` | Small 2D pictures and 3D jobs with the colours worked out by hand; the raster part against melonDS where it is built, else skipped; the VBlanks that bring a new 3D picture |
@@ -139,8 +140,9 @@ The deko3d device is created with OpenGL's conventions (depth -1..1, origin at t
 maths stayed unchanged. Two frames can be in flight: each has its own memory for vertices, textures, 2D words and
 uniforms, and its own fence.
 
-The vertex gives the depth, so the GPU rejects hidden pixels before the fragment shader. Only frames with a w-buffer
-have a second shader variant (`WBUFFER`) that writes the depth itself.
+The vertex gives the depth, so the GPU can reject hidden pixels before the fragment shader. In frames with a w-buffer the depth
+is 1/w, which goes straight across the screen as w does not, with the comparison turned round (`depth.h`). Only the test
+"equal" in such a frame has a second shader variant (`WBUFFER`) that writes the depth itself.
 
 Two of the DS's rules the GPU does not have are worked out per vertex. Edge marking touches only pixels on a polygon's
 own sides, so in frames that use it each vertex carries its distance to them (`edges.h`). The depth test "equal" lets a

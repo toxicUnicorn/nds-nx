@@ -27,6 +27,14 @@ uint id_at(ivec2 q, out float d) {
     return uint(round(texelFetch(u_attr, q, 0).g * 63.0));
 }
 
+// W back out of the depth buffer's 1 / w, whole (depth.h's w_back, which says how near and is tested)
+uint w_back(float d) {
+    float r = 1.0 / d;
+    if (r < 1048576.0) return uint(r + r * 4e-7);
+    float s = round((r - 511.0) / 512.0) * 512.0 + 511.0;
+    return uint(min(abs(floatBitsToInt(1.0 / s) - floatBitsToInt(d)) <= 1 ? s : r + 0.5, 16777215.0));
+}
+
 uint rd16(uint a) { a &= 0x7FFFFu; return tex_w[a >> 2] >> ((a & 2u) * 8u) & 0xFFFFu; }
 
 // the clear image, as melonDS's software renderer reads it: colour from texture slot 2, depth and fog flag from
@@ -39,7 +47,7 @@ void clear_image() {
     o_col = vec4(vec3(c6(c & 31u), c6(c >> 5 & 31u), c6(c >> 10 & 31u)) / 63.0, (c & 0x8000u) != 0u ? 1.0 : 0.0);
     o_attr = vec4((d & 0x8000u) != 0u ? 1.0 : 0.0, float(u_clear_id) / 63.0, 0.0, 1.0);
     float z24 = float(d & 0x7FFFu) * 512.0 + 511.0;
-    gl_FragDepth = u_wbuf != 0u ? z24 / 16777215.0 : ((z24 / 512.0 - 16383.0) / 16384.0) * 0.5 + 0.5;
+    gl_FragDepth = u_wbuf != 0u ? 1.0 / z24 : ((z24 / 512.0 - 16383.0) / 16384.0) * 0.5 + 0.5;
 }
 
 void main() {
@@ -58,7 +66,7 @@ void main() {
         for (int k = 0; k < 4; ++k) {
             ivec2 o = k == 0 ? ivec2(-u_scale, 0) : k == 1 ? ivec2(u_scale, 0) : k == 2 ? ivec2(0, -u_scale) : ivec2(0, u_scale);
             uint n = id_at(p + o, dn);
-            if (n != id && d < dn) edge = true;
+            if (n != id && (u_wbuf != 0u ? d > dn : d < dn)) edge = true;      // (it lies deeper: depth.h)
         }
         if (edge) {
             uint e = u_edge[id >> 5][(id >> 3) & 3u];
@@ -68,7 +76,7 @@ void main() {
     o_col = c;
     if ((u_disp & 0x80u) == 0u || at.r < 0.5) return;
     float d = texelFetch(u_depth, p, 0).r;
-    uint z = u_wbuf != 0u ? uint(clamp(d * 16777215.0, 0.0, 16777215.0))
+    uint z = u_wbuf != 0u ? w_back(d)
                           : uint(clamp(((d * 2.0 - 1.0) * 16384.0 + 16383.0) * 512.0, 0.0, 16777215.0));
     uint off = (u_fogoff & 0x7FFFu) * 0x200u, id = 0u, frac = 0u;
     if (z >= off) {
