@@ -177,7 +177,10 @@ int main(int argc, char** argv) {
                             else pass = true;
                             if (pass && near) ++C.near;
                             // (depth.h: that one gives its depth in the shader; a shadow's mask marks where it is hidden, if the shader keeps it)
-                            if ((pass && near) || (J.wbuf && eq) || kind == 4) ++C.shaded;
+                            // (and the second part of a polygon drawn in two is shaded where its own first part has just hidden it, at
+                            // the same depth: so the console counted for tests/gpu_loads.py's A3I5 and A5I3; why is not known.
+                            // An approximation: another polygon of that ID and depth there would be taken for the first part)
+                            if ((pass && near) || (J.wbuf && eq) || kind == 4 || (split && part == 2 && pass && d == depth[at])) ++C.shaded;
                             if (!pass || (!near && kind != 4)) continue;
                             // the shader: the texture's alpha and the polygon's, what it discards
                             uint32_t al = alpha;

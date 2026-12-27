@@ -66,7 +66,7 @@ def loads():
            Load("2 translucent layers", stack(2, alpha=16), (2, 2, 2, 2), 2),
            Load("4 translucent layers", stack(4, alpha=16), (4, 4, 4, 4), 4)]
     # (a texture with an alpha of its own: drawn twice, its opaque pixels and then the rest, which finds none)
-    out += [Load("texture: " + gxwork.FORMATS[f], one(fmt=f), (2 if f in (1, 6) else 1, 1, 1, 1)) for f in range(1, 8)]
+    out += [Load("texture: " + gxwork.FORMATS[f], one(fmt=f), (2, 2, 1, 1) if f in (1, 6) else (1, 1, 1, 1)) for f in range(1, 8)]
     return out + [Load("64 strips, one draw", [Quad(rect=r) for r in strips], (1, 1, 1, 1)),
                   Load("64 strips, 64 draws", [Quad(rect=r, id=1 + i % 2) for i, r in enumerate(strips)], (1, 1, 1, 1), 64),
                   Load("one layer, captured every other frame", one(), (1, 1, 1, 1), 1, False, 2),
