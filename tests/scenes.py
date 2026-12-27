@@ -208,7 +208,8 @@ def cartridge(scenes):
 class Machine:
     """The cartridge, built; its runs."""
 
-    def __init__(self, scenes, out, jobs):
+    def __init__(self, scenes, out, jobs, host3d=None):
+        """host3d: a file with a 3D for the headless host, which has none (tests/captures.cpp)."""
         self.scenes, self.out, self.number = scenes, out, {s.name: k + 1 for k, s in enumerate(scenes)}
         if len(self.number) != len(scenes):
             raise ValueError("two scenes of one name")
@@ -221,18 +222,19 @@ class Machine:
         self.crc = zlib.crc32(data)
         subprocess.run([core, "recompile", self.rom, "--out", code, "--jobs", "1"], check=True, stdout=subprocess.DEVNULL)
         srcs = ([os.path.join(RT, s + ".cpp") for s in RUNTIME] + [os.path.join(HOST, "coro_x64.cpp"), os.path.join(HOST, "host.cpp")]
-                + [os.path.join(code, f) for f in sorted(os.listdir(code)) if f.endswith(".cpp")] + [os.path.join(ROOT, "tests", "scenes.cpp")])
+                + [os.path.join(code, f) for f in sorted(os.listdir(code)) if f.endswith(".cpp")] + [os.path.join(ROOT, "tests", "scenes.cpp")]
+                + ([host3d] if host3d else []))
 
         def obj(k):
             o = os.path.join(objs, "%d.o" % k)
-            subprocess.run(["g++", "-O1", "-std=c++20", "-w", "-DNDS_CHECKED", "-DNDS_NO_DEBUG", "-I" + RT, "-c", srcs[k], "-o", o], check=True)
+            subprocess.run(["g++", "-O1", "-std=c++20", "-w", "-DNDS_CHECKED", "-DNDS_NO_DEBUG", *(["-DNDS_HOST_3D"] if host3d else []), "-I" + RT, "-c", srcs[k], "-o", o], check=True)
             return o
         with concurrent.futures.ThreadPoolExecutor(jobs) as ex:
             made = dict(zip((os.path.basename(s) for s in srcs), ex.map(obj, range(len(srcs)))))
-        host, compose = made.pop("host.cpp"), made.pop("scenes.cpp")
+        host, compose, own3d = made.pop("host.cpp"), made.pop("scenes.cpp"), [made.pop(os.path.basename(host3d))] if host3d else []
         self.exe, self.compose = os.path.join(out, "headless"), os.path.join(out, "compose")
-        for exe, own in ((self.exe, host), (self.compose, compose)):
-            subprocess.run(["g++", own, *made.values(), "-lpthread", "-o", exe], check=True)
+        for exe, own in ((self.exe, [host, *own3d]), (self.compose, [compose])):
+            subprocess.run(["g++", *own, *made.values(), "-lpthread", "-o", exe], check=True)
 
     def held(self, scene):
         n = self.number[scene.name]

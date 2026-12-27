@@ -1,4 +1,4 @@
-// What the Switch's renderer does that needs no GPU (platform/switch/depth.h, edges.h, pace.h, frames.h).
+// What the Switch's renderer does that needs no GPU (platform/switch/depth.h, edges.h, pace.h, frames.h, gpu_time.h).
 //
 // edges.h: which pixels edge marking may touch. Every polygon is drawn as the renderer draws it (a
 // fan, each corner carrying its distances, interpolated inside each triangle) and each pixel is held to the distance
@@ -6,6 +6,7 @@
 #include "../platform/switch/depth.h"
 #include "../platform/switch/edges.h"
 #include "../platform/switch/frames.h"
+#include "../platform/switch/gpu_time.h"
 #include "../platform/switch/pace.h"
 #include <cstdio>
 #include <random>
@@ -256,6 +257,147 @@ static void intervals() {
     check(c.frame(9016700, gap) && gap == 16700, "and on after it");
 }
 
+// Ten seconds of one scene: every frame's time, and whether anything changed meanwhile.
+static void windows() {
+    SceneWindow w;
+    auto told = [&](const std::string& want, const char* what) {
+        char out[384] = "nothing";
+        w.tell(out, sizeof out);
+        ++ran;
+        if (out != want) { ++bad; std::printf("FAILED: %s:\n    %s\nnot %s\n", what, out, want.c_str()); }
+    };
+    const SceneWindow::Conditions stock{1020, 307, 1331, 5, false, 0};
+    auto frames = [&] { for (int i = 0; i < 100; ++i) w.frame(i == 40 ? 20000000 : i == 7 ? 40000000 : 16000000); };
+    // 98 of 16 ms, one of 20, one of 40: by hand, 1628 ms in all; the 95th of them 16 ms, the 99th 20 ms
+    const std::string numbers = "window: 100 frames in 1.63 s: 61.43 FPS on average; from one to the next 16.280 ms, P95 16.000, P99 20.000, the longest 40.000; ";
+    told("nothing", "no frames, no line");
+    frames();
+    w.look(stock);
+    w.look(stock);
+    told(numbers + "nothing changed", "the first window");
+    frames();
+    SceneWindow::Conditions c = stock;
+    c.gpu = 768;
+    w.look(c);
+    told(numbers + "changed: clocks", "other clocks than at the end of the window before");
+    frames();
+    w.look(c);
+    told(numbers + "nothing changed", "the new clocks all along");
+    frames();
+    w.look(stock);
+    w.look(c);
+    told(numbers + "changed: clocks", "changed and changed back");
+    frames();
+    c.scale = 4; c.docked = true; c.test = 1;
+    w.look(c);
+    w.paused();
+    told(numbers + "changed: the 3D's scale, the dock, the menu, the GPU test", "all the others");
+    Samples s;
+    for (uint64_t i = 1; i <= 200; ++i) s.add(201 - i);
+    check(s.percentile(95) == 190 && s.percentile(99) == 198 && s.percentile(100) == 200 && s.percentile(0) == 1, "1 to 200: the percentiles");
+    Samples one;
+    one.add(7);
+    check(one.percentile(95) == 7 && one.percentile(99) == 7 && Samples{}.percentile(95) == 0, "one number, and none");
+}
+
+// The GPU's times: made up here, in its ticks (384 of them are 625 ns).
+static uint64_t us(uint64_t n) { return n * 1000 * 384 / 625; }
+static GpuList list_of(std::initializer_list<GpuPass> passes, bool capture, int scale, uint64_t frame) {
+    GpuList L;
+    L.on = true; L.capture = capture; L.drew = true; L.scale = scale; L.frame = frame;
+    for (GpuPass p : passes) L.pass[L.n++] = p;
+    return L;
+}
+static void gpu_times() {
+    auto lines = [](const std::vector<std::string>& v) { std::string t; for (auto& s : v) t += s + "\n"; return t; };
+    auto told = [&](const std::string& got, const std::string& want, const char* what) {
+        ++ran;
+        if (got != want) { ++bad; std::printf("FAILED: %s:\n%s\nnot\n%s\n", what, got.c_str(), want.c_str()); }
+    };
+    GpuWindow w;
+    told(lines(w.tell(0)), "", "nothing measured, nothing told");
+    // two pictures at 2x (196608 pixels), the second with fog; a capture
+    const uint64_t px = 256 * 192 * 4;
+    GpuMark a[GpuList::kMarks] = {{0, us(1000)}, {0, us(9000)}, {0, us(9200)}, {0, us(10000)}, {}, {}, {5, 1}, {5 + px, 1}, {9, 1}, {9 + px / 2, 1}};
+    GpuMark b[GpuList::kMarks] = {{0, us(20000)}, {0, us(30000)}, {0, us(31000)}, {0, us(31200)}, {0, us(32000)}, {}, {0, 1}, {3 * px, 1}, {0, 1}, {px, 1}};
+    GpuMark c[GpuList::kMarks] = {{0, us(32000)}, {0, us(33000)}, {0, us(33100)}, {}, {}, {}, {0, 1}, {0, 1}, {0, 1}, {0, 1}};
+    const GpuList A = list_of({PASS_3D, PASS_2D, PASS_SCREEN}, false, 2, 100), B = list_of({PASS_3D, PASS_FOG, PASS_2D, PASS_SCREEN}, false, 2, 101),
+                  C = list_of({PASS_1X, PASS_COPY}, true, 1, 102);
+    check(w.list(A, a) && w.list(B, b) && w.list(C, c), "three whole lists");
+    // lists that are not whole: a pass with no time, an earlier time after a later one, no start, never sent
+    GpuMark gap[GpuList::kMarks], back[GpuList::kMarks], none[GpuList::kMarks] = {};
+    std::copy(a, a + GpuList::kMarks, gap);
+    std::copy(a, a + GpuList::kMarks, back);
+    gap[2].at = 0;
+    back[3].at = us(9100);
+    GpuList off = A;
+    off.on = false;
+    check(!w.list(A, gap) && !w.list(A, back) && !w.list(A, none) && !w.list(off, a), "a missing mark, one out of order, none, and a list with none asked for");
+    const Span wait{gpu_ns(us(25000)), gpu_ns(us(33600))};
+    const CaptureWait s = split_wait(wait, gpu_ns(c[0].at), gpu_ns(c[1].at), gpu_ns(c[2].at), {{gpu_ns(a[0].at), gpu_ns(a[3].at)}, {gpu_ns(b[0].at), gpu_ns(b[4].at)}});
+    w.wait(wait, &s);
+    w.wait({0, 9000000}, nullptr);                  // (one that cannot be split: counted, in no mean)
+    ++w.same;
+    told(lines(w.tell(2)),
+         "gpu, 2 pictures: 11.050 ms a frame with the captures; a picture 10.500 ms on average, P95 12.000, P99 12.000; the slowest 12.000 (at VBlank 101: 3D 10.000, fog and edges 1.000, 2D up 0.200, screens 0.800)\n"
+         "gpu passes, ms: 3D 9.000 (P95 10.000, 2 times); fog and edges 1.000 (P95 1.000, 1 times); 2D up 0.200 (P95 0.200, 2 times); screens 0.800 (P95 0.800, 2 times); "
+         "1x 3D 1.000 (P95 1.000, 1 times); 1x fog and edges none; 1x copied 0.100 (P95 0.100, 1 times); 3 lists not whole, left out\n"
+         "gpu fragments, pictures: 2.000 layers shaded, 0.750 passed (786432 and 294912 of 393216 pixels)\n"
+         "gpu fragments, captures: no data for 1\n"
+         "gpu captures: 2 waited for, 0 of a clear plane alone, 1 the same picture again; a wait 8.600 ms: the pictures before it 7.000, else before it 0.000, its 1x 3D 1.000, its copy 0.100, after 0.500; 1 not split\n",
+         "two pictures and a capture");
+    told(lines(w.tell(2)), "", "and begun anew");
+    // ten seconds that end while two lists are still out: theirs, told when both are looked at, and none in the next
+    GpuWindows ws;
+    GpuList early = A, late1 = A, late2 = B, next = B, stray = A;
+    early.window = late1.window = late2.window = ws.number;
+    ws.list(early, a);
+    ws.close(3);
+    check(ws.wants(late1) && ws.wants(late2), "they wait for their own");
+    next.window = ws.number;
+    check(ws.settle(true).empty(), "not while a list of theirs is out");
+    ws.list(next, b);
+    ws.list(late1, a);
+    ws.list(late2, b);
+    const auto first = ws.settle(false);
+    check(!first.empty() && first[0].rfind("gpu, 3 pictures: 10.000 ms a frame", 0) == 0, "all three of the first window, over its three frames");
+    check(ws.settle(false).empty(), "told once");
+    ws.close(1);
+    const auto second = ws.settle(false);
+    check(!second.empty() && second[0].rfind("gpu, 1 pictures: 12.000 ms a frame", 0) == 0, "the next one's own list alone");
+    stray.window = ws.number;
+    ws.reset();
+    ws.list(stray, a);
+    ws.close(1);
+    check(!ws.wants(stray), "a list made before a new beginning keeps nobody waiting");
+    check(ws.settle(false).empty(), "begun anew: a list made before is nobody's");
+    // one window never told before the next one ends: left out, not told as the next
+    GpuList mine = A;
+    mine.window = ws.number;
+    ws.list(mine, a);
+    ws.close(1);
+    ws.close(1);
+    check(ws.settle(false).empty(), "a window never told is not taken for the next");
+    check(ws.spans.size() <= 4, "the last pictures' times alone are kept");
+    // the parts add up to the wait wherever it begins and ends; what the GPU did not do before it is told apart
+    std::mt19937 rng(1);
+    auto r = [&](uint64_t n) { return (uint64_t)rng() % n; };
+    for (int k = 0; k < 2000; ++k) {
+        std::vector<Span> before;
+        uint64_t t = 1000;
+        for (int i = 0; i < 3; ++i) { const uint64_t from = t + r(50), to = from + r(100); before.push_back({from, to}); t = to; }
+        const uint64_t start = t + r(50), drawn = start + r(50), copied = drawn + r(20), from = 950 + r(600);
+        const Span span{from, from + r(700)};
+        const CaptureWait x = split_wait(span, start, drawn, copied, before);
+        if (x.pictures + x.other + x.small + x.copy + x.after != span.b - span.a) { check(false, ("a wait's parts add up, case " + std::to_string(k)).c_str()); break; }
+    }
+    check(true, "a wait's parts add up, 2000 cases");
+    const CaptureWait idle = split_wait({100, 500}, 300, 350, 360, {{0, 180}});
+    check(idle.pictures == 80 && idle.other == 120 && idle.small == 50 && idle.copy == 10 && idle.after == 140, "the picture before, then the GPU waiting");
+    const CaptureWait late = split_wait({400, 410}, 300, 350, 360, {{0, 180}});
+    check(late.after == 10 && !late.pictures && !late.other && !late.small && !late.copy, "all done before it was waited for");
+}
+
 // capture_words against the formula written out, for every value of a byte in each place
 static void words() {
     std::vector<uint8_t> px(256 * 192 * 4);
@@ -428,6 +570,8 @@ int main() {
     scale();
     pace();
     intervals();
+    windows();
+    gpu_times();
     words();
     decals();
     room();

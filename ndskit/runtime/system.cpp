@@ -10,6 +10,7 @@
 // of 16 words, with their interrupts. The maths unit answers at once, with
 // the results melonDS gives (division by zero included).
 #include "nds.h"
+#include "gxtrace.h"
 #include <cstdio>
 #include <algorithm>
 #include <cstring>
@@ -130,10 +131,11 @@ static void dma_run(int cpu, int ch) {
     if (cpu == 9 && unit == 4 && (t & 0xFFFFFFC0u) == 0x04000400u && (ds == 0 || (ds > 0 && (t & 0x3Fu) + 4 * d.count <= 0x40)) &&
         !g_count_io && !watched && !nds_fast<9>(t)) {
         // to GXFIFO (most of a 3D game's DMA): each word straight to the geometry engine
-        for (uint32_t i = 0; i < d.count; ++i, s += ss) gx_fifo(nds9::ld32(s & ~3u));
+        for (uint32_t i = 0; i < d.count; ++i, s += ss) { GXT(gxt_dma_at(cpu, ch, s);) gx_fifo(nds9::ld32(s & ~3u)); }
         t += (uint32_t)(ds * (int32_t)d.count);
     } else
     for (uint32_t i = 0; i < d.count; ++i) {
+        GXT(gxt_dma_at(cpu, ch, s);)
         if (unit == 4) {
             uint32_t v = cpu == 9 ? nds9::ld32(s & ~3u) : nds7::ld32(s & ~3u);
             cpu == 9 ? nds9::st32(t & ~3u, v) : nds7::st32(t & ~3u, v);
@@ -143,6 +145,7 @@ static void dma_run(int cpu, int ch) {
         }
         s += ss; t += ds;
     }
+    GXT(gxt_dma_end();)
     d.src = s;
     d.dst = dctl == 3 ? io_reg(cpu, base + 4) : t;
     uint32_t mode = dma_mode(cpu, ctl);
@@ -170,6 +173,7 @@ void dma_write(int cpu, int ch) {
     if (!(ctl & 0x8000)) { d.on = false; return; }
     if (d.on) return;
     d.on = true;
+    GXT(gxt_dma_set(cpu, ch);)
     d.src = io_reg(cpu, base) & (cpu == 9 ? 0x0FFFFFFFu : 0x07FFFFFFu);
     d.dst = io_reg(cpu, base + 4) & (cpu == 9 ? 0x0FFFFFFFu : 0x07FFFFFFu);
     d.count = dma_count(cpu, ch, ctl);

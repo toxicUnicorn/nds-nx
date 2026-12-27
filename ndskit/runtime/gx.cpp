@@ -21,6 +21,7 @@
 // as on the DS, and DISP3DCNT's overflow bit set).
 #include "nds.h"
 #include "render3d.h"
+#include "gxtrace.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -51,7 +52,7 @@ static bool shine_table_on;
 static uint8_t shine_table[128];
 
 // the lists being built, and the rendering engine's
-struct Lists { std::vector<GxVertex> verts; std::vector<GxPoly> polys; uint32_t nverts_ds = 0; };
+struct Lists { std::vector<GxVertex> verts; std::vector<GxPoly> polys; uint32_t nverts_ds = 0; GXT(std::vector<uint32_t> owner;) };
 static Lists g_build, g_render;
 static bool g_render_wbuf, g_render_manual;
 static uint64_t g_swaps;
@@ -69,7 +70,8 @@ static uint32_t g_cmds;                             // the packed command bytes 
 static int g_ncmds;
 static int g_cur = -1, g_need, g_got;
 static uint32_t g_params[32];
-struct Queued { uint8_t cmd; uint8_t n; uint32_t p[32]; };
+struct Queued { uint8_t cmd; uint8_t n; uint32_t p[32]; GXT(uint32_t id;) };
+GXT(static uint32_t g_running;)                     // the command being run, by its number in the trace
 static std::deque<Queued> g_queue;
 
 static const uint8_t kParams[256] = {
@@ -280,6 +282,7 @@ static void submit_poly(const V* in, int n) {
     ybot = std::clamp(ybot, 0, 255);
     P.sortkey = (uint32_t)ybot << 8 | (uint32_t)ytop;
     g_build.polys.push_back(P);
+    GXT(g_build.owner.push_back(g_running);)
     ++g_gx_count[GX_KEPT];
     g_build.nverts_ds += (uint32_t)n;
 }
@@ -531,6 +534,16 @@ static void exec(uint32_t cmd, const uint32_t* p) {
 
 static void fifo_irq();
 
+#ifdef NDS_GX_TRACE
+static void run(uint32_t id, uint32_t cmd, const uint32_t* p) {
+    uint64_t before[GX_N];
+    std::copy(g_gx_count, g_gx_count + GX_N, before);
+    g_running = id;
+    exec(cmd, p);
+    gxt_ran(id, before, g_gx_count);
+}
+#endif
+
 // A whole command: now, or behind a swap.
 static void command(uint32_t cmd, const uint32_t* p) {
     if (g_swap_pending) {
@@ -538,15 +551,19 @@ static void command(uint32_t cmd, const uint32_t* p) {
         q.cmd = (uint8_t)cmd;
         q.n = kParams[cmd & 0xFF];
         std::memcpy(q.p, p, q.n * 4);
+        GXT(q.id = gxt_command(cmd);)
         g_queue.push_back(q);
         fifo_irq();                                 // (no longer below half, or empty: its request may go)
         return;
     }
+    GXT(const uint32_t id = gxt_command(cmd);)
+    GXT(run(id, cmd, p); return;)
     exec(cmd, p);
 }
 
 static void fifo_word(uint32_t v) {
     ++g_gx_count[GX_WORDS];
+    GXT(gxt_word(-1);)
     if (g_cur >= 0) {                               // a parameter of the command being gathered
         g_params[g_got++] = v;
         if (g_got < g_need) return;
@@ -584,6 +601,7 @@ static uint32_t g_port_params[0x80][32];
 
 static void port_write(uint32_t cmd, uint32_t v) {
     ++g_gx_count[GX_WORDS];
+    GXT(gxt_word((int)cmd);)
     int need = kParams[cmd];
     if (need == 0) { command(cmd, g_port_params[cmd]); return; }
     g_port_params[cmd][g_port_got[cmd]++] = v;
@@ -666,12 +684,14 @@ void gx_vblank() {
     g_build.verts.clear();
     g_build.polys.clear();
     g_build.nverts_ds = 0;
+    GXT(g_build.owner.clear();)
     g_render_manual = g_swap_param & 1;
     g_render_wbuf = g_swap_param & 2;
     ++g_swaps;
     while (!g_queue.empty() && !g_swap_pending) {
         Queued q = g_queue.front();
         g_queue.pop_front();
+        GXT(run(q.id, q.cmd, q.p); continue;)
         exec(q.cmd, q.p);
     }
     fifo_irq();
@@ -712,6 +732,12 @@ void gx_render_start() {
         J.polys.swap(polys);
         changed = true;
     }
+#ifdef NDS_GX_TRACE
+    std::vector<uint32_t> of(J.verts.size()), owner;
+    for (size_t i = 0; i < g_render.polys.size(); ++i) of[g_render.polys[i].first] = g_render.owner[i];
+    for (const GxPoly& p : J.polys) owner.push_back(of[p.first]);
+    gxt_job(owner.data(), owner.size());
+#endif
     set(J.wbuffer, g_render_wbuf);
     set(J.disp3dcnt, io_reg16(9, 0x04000060u));
     uint32_t w;

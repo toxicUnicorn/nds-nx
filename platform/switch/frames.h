@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include "gpu_time.h"
 
 // Every frame's time since the one before, for the run: 0.1 ms steps up to 200 ms, 1 ms steps up to 5 s, then one more
 // (those kept as they were: their sum and the longest).
@@ -82,6 +83,50 @@ struct TenSeconds {
         if (frames > 0) std::snprintf(out, size, "; in %.0f s: %.2f FPS, game %.2f ms, GPU %.2f ms", secs, frames / secs, game / frames, wait / frames);
         else if (size) *out = 0;
         *this = {};
+    }
+};
+
+// The same ten seconds, for one scene to be compared with another: how the frames' times lie, and whether what they
+// depend on stayed as it was. (FrameTimes is of the whole run, in steps; here each time is kept.) The mean of its frame
+// rate is over the ten seconds; the "speed:" line's first number is of its last second alone.
+struct SceneWindow {
+    struct Conditions {
+        uint32_t cpu, gpu, mem;                       // MHz
+        int scale;
+        bool docked;
+        int test;                                     // the GPU test chosen (menu.h)
+    };
+    Samples ns;
+    Conditions was{};
+    bool some = false, clocks = false, scale = false, dock = false, menu = false, test = false;
+    void frame(uint64_t t) { ns.add(t); }
+    void paused() { menu = true; }
+    // once a second. A change since the last look, the one of the window before included, is this window's.
+    void look(const Conditions& c) {
+        if (some) {
+            clocks = clocks || c.cpu != was.cpu || c.gpu != was.gpu || c.mem != was.mem;
+            scale = scale || c.scale != was.scale;
+            dock = dock || c.docked != was.docked;
+            test = test || c.test != was.test;
+        }
+        was = c;
+        some = true;
+    }
+    // the log's line, false: no frames; begins anew
+    bool tell(char* out, size_t size) {
+        const bool any = !ns.v.empty();
+        if (any) {
+            const uint64_t p95 = ns.percentile(95), p99 = ns.percentile(99);
+            std::string how;
+            for (auto [on, what] : {std::pair{clocks, "clocks"}, {scale, "the 3D's scale"}, {dock, "the dock"}, {menu, "the menu"}, {test, "the GPU test"}})
+                if (on) how += (how.empty() ? "" : ", ") + std::string(what);
+            std::snprintf(out, size, "window: %zu frames in %.2f s: %.2f FPS on average; from one to the next %.3f ms, P95 %.3f, P99 %.3f, the longest %.3f; %s%s",
+                          ns.v.size(), (double)ns.sum / 1e9, (double)ns.v.size() * 1e9 / (double)ns.sum, ns.mean() / 1e6, (double)p95 / 1e6,
+                          (double)p99 / 1e6, (double)ns.longest() / 1e6, how.empty() ? "nothing changed" : "changed: ", how.c_str());
+        }
+        ns.clear();
+        clocks = scale = dock = menu = test = false;
+        return any;
     }
 };
 

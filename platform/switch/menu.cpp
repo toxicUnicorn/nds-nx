@@ -12,6 +12,7 @@
 Settings g_set;
 const char* const kLayoutNames[] = {"Side by side", "Stacked", "Upper large", "Lower large", "Upper only", "Lower only"};
 const int kLayoutCount = 6;
+const char* const kGpuTests[] = {"Nothing", "Textures", "Translucent polygons", "Fog and edges"};
 
 // ---- the settings file: key=value lines ----------------------------------------------------
 namespace {
@@ -22,7 +23,7 @@ struct Key { const char* name; int (*get)(); void (*set)(int); int lo, hi; };
 const Key kKeys[] = {
     KEY(layout, 0, kLayoutCount - 1), KEY(res_handheld, 1, 5), KEY(res_docked, 1, 6), KEY(auto_res, 0, 1),
     KEY(show_fps, 0, 1), KEY(show_load, 0, 1), KEY(cpu_boost, 0, 1), KEY(gpu_boost, 0, 1), KEY(stick_pointer, 0, 1),
-    KEY(zl_action, 0, 2), KEY(swap, 0, 1), KEY(start_screen, 0, 1), KEY(slot, 1, kSlotCount),
+    KEY(zl_action, 0, 2), KEY(swap, 0, 1), KEY(start_screen, 0, 1), KEY(gpu_time, 0, 1), KEY(slot, 1, kSlotCount),
 };
 #undef KEY
 }  // namespace
@@ -249,6 +250,10 @@ const Option kCpu = {"CPU boost", "The CPU at 1785 MHz: for a game that is slow 
     [] { return (int)g_set.cpu_boost; }, [](int v) { g_set.cpu_boost = v; }, 2, on_off};
 const Option kGpu = {"GPU boost", "The GPU at 460 MHz in your hands and 768 MHz in the dock, the memory at 1600 MHz: for a high resolution. Horizon OC and sys-clk, when installed, set the clocks themselves.",
     [] { return (int)g_set.gpu_boost; }, [](int v) { g_set.gpu_boost = v; }, 2, on_off};
+const Option kMeasure = {"Measure the GPU", "For a report of a slow game: how long the GPU works on each part of the picture, in log.txt every 10 seconds. It costs a little speed itself.",
+    [] { return (int)g_set.gpu_time; }, [](int v) { g_set.gpu_time = v; }, 2, on_off};
+const Option kTest = {"Leave out of the 3D", "For a measurement alone: the picture is wrong on purpose, so that the log shows what that part costs. Not kept: the next start draws everything.",
+    [] { return g_set.gpu_test; }, [](int v) { g_set.gpu_test = v; }, TEST_N, [](int i) { return std::string(kGpuTests[i]); }};
 const Option kDefaults = {"Restore the defaults", "Every setting as it was at first. The saves are not touched.",
     nullptr, nullptr, 0, nullptr};
 
@@ -340,12 +345,14 @@ void menu_begin(bool game) {
     g_secs.clear();
     if (game) {
         g_secs = {{"General", {&kFps, &kLoad, &kCpu, &kGpu, &kDefaults}}, {"Graphics", {&kResHand, &kResDock, &kAuto}},
-                  {"Screens", {&kLayout, &kSwap}}, {"Controls", {&kStick, &kZl}}, {"Start screen", {&kStart}}};
+                  {"Screens", {&kLayout, &kSwap}}, {"Controls", {&kStick, &kZl}}, {"Start screen", {&kStart}},
+                  {"Diagnostics", {&kMeasure, &kTest}}};
         g_buttons = {"Back to the game", "Close the game"};
     } else {
         look_at_slots();
         g_secs = {{"General", {&kSlot, &kFps, &kLoad, &kCpu, &kGpu, &kDefaults}}, {"Graphics", {&kResHand, &kResDock, &kAuto}},
-                  {"Screens", {&kLayout, &kSwap}}, {"Controls", {&kStick, &kZl}}, {"Start screen", {&kStart}}};
+                  {"Screens", {&kLayout, &kSwap}}, {"Controls", {&kStick, &kZl}}, {"Start screen", {&kStart}},
+                  {"Diagnostics", {&kMeasure, &kTest}}};
         g_buttons = {"Start the game"};
     }
 }

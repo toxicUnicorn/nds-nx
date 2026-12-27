@@ -63,6 +63,23 @@ def main():
     check("a damaged number is not read", switch_logs.parse("[ 1:0 -] speed: 1.2.3 FPS, x", "X")["fps"], None)
     check("the entry itself unchanged", entry["build"], "v0.5.0")
 
+    # the lines of a measured window (gpu_time.h's and frames.h's own words, as tests/display.cpp has them)
+    measured = """[  1:0 -] display: left out of the 3D's picture, for a measurement: Textures
+[  2:0 -] window: 100 frames in 1.63 s: 61.43 FPS on average; from one to the next 16.280 ms, P95 16.000, P99 20.000, the longest 40.000; %s
+[  2:0 -] gpu, 2 pictures: 11.050 ms a frame with the captures; a picture 10.500 ms on average, P95 12.000, P99 12.500; the slowest 13.000 (at VBlank 101: 3D 10.000, fog and edges 1.000, 2D up 0.200, screens 0.800)
+[  2:0 -] gpu passes, ms: 3D 9.000 (P95 10.000, 2 times); fog and edges %s; 2D up 0.200 (P95 0.200, 2 times); screens 0.800 (P95 0.800, 2 times); 1x 3D 1.000 (P95 1.000, 1 times); 1x fog and edges none; 1x copied 0.100 (P95 0.100, 1 times)
+[  2:0 -] gpu fragments, pictures: 2.000 layers shaded, 0.750 passed (786432 and 294912 of 393216 pixels)
+[  2:0 -] gpu captures: 1 waited for, 0 of a clear plane alone, 1 the same picture again; a wait 8.600 ms: the pictures before it 7.000, else before it 0.000, its 1x 3D 1.000, its copy 0.100, after 0.500
+"""
+    m = switch_logs.parse(measured % ("nothing changed", "1.500 (P95 1.500, 1 times)"), "A2DE")
+    check("the window's and the GPU's numbers", {k: m[k] for k, _, _ in switch_logs.WINDOW},
+          {"p95": 16.0, "p99": 20.0, "own": 11.05, "own95": 12.0, "own99": 12.5, "g3d": 9.0, "gfog": 1.5, "gscr": 0.8, "g1x": 1.0, "layers": 2.0,
+           "capw": 8.6, "cappic": 7.0})
+    check("nothing changed, and what was left out", (m["changed"], m["test"]), ([], "Textures"))
+    m = switch_logs.parse(measured % ("changed: clocks, the menu", "none"), "A2DE")
+    check("a pass that was not there is none, not 0", (m["gfog"], m["changed"]), (None, ["clocks, the menu"]))
+    check("an older log has none of it", (g["p95"], g["own"], g["changed"]), (None, None, []))
+
     # a series of runs: 4 scenes, 3 each, in the folder as the card has it
     def session(fps, scale=6, windows=9, how="; docked, the 3D's scale fixed", clocks="1020/768/1600", end="NORMAL_EXIT", whole="; in 10 s: %.2f FPS, game 9.00 ms, GPU %.2f ms"):
         out = ["[ 0:000 -] build: 0123456789ab; commit abc; cartridge A2DE rev 0, sha256 00; x"]
@@ -134,6 +151,33 @@ def main():
     for clocks in ("1020/921/1600", "1020/0/0"):
         check("all at %s: told of each" % clocks, len(series([session(f, s, clocks=clocks) for f, s in plan])[0]), 12)
     check("another build: told", len(series(ok[:1] + [ok[1].replace("0123456789ab", "ffffffffffff")] + ok[2:])[0]), 1)
+
+    # in the hands, one clock raised at a time, and a test
+    hand = "; handheld, the 3D's scale fixed"
+    window = "[ 5:0 -] window: 356 frames in 10.01 s: 35.56 FPS on average; from one to the next 28.120 ms, P95 33.400, P99 33.500, the longest 50.100; %s\n"
+
+    def hands(sessions, plan=("map 5x", "map 5x 1963/307/1331", "map 5x test textures")):
+        with tempfile.TemporaryDirectory() as d:
+            for n, s in zip(("log-0001.txt", "log.txt.prev", "log.txt"), sessions):
+                with open(os.path.join(d, n), "w") as f:
+                    f.write(s)
+            with contextlib.redirect_stdout(io.StringIO()) as said:
+                return switch_logs.runs(d, list(plan), 1, 60, None, True)[0], said.getvalue()
+    left = "[ 1:0 -] display: left out of the 3D's picture, for a measurement: Textures\n"
+
+    def with_window(s, how):                            # (in the fifth of its windows)
+        at = s.index("[ 5:0 -] perf")
+        return s[:at] + window % how + s[at:]
+    good = [with_window(session(35, 5, how=hand, clocks="1020/307/1331"), "nothing changed"), session(36, 5, how=hand, clocks="1963/307/1331"),
+            left + session(50, 5, how=hand, clocks="1020/307/1331")]
+    wrong, said = hands(good)
+    check("in the hands, other clocks and a test, as planned", wrong, [])
+    check("the P95 told", "map 5x       P95      33.40 (33.40 to 33.40, 1 runs)" in said, True)
+    check("other clocks not said in the plan", len(hands([good[0], good[1], good[2]], ("map 5x", "again 5x", "map 5x test"))[0]), 2)
+    check("a test not said in the plan, and one said and not made", len(hands([good[2], good[1], good[0]])[0]), 2)
+    check("docked, where the hands were asked for", len(hands([session(35, 5)] + good[1:])[0]), 2)
+    check("something changed in the measurement", [w for w in hands([with_window(good[2][len(left):], "changed: the menu")] + good[1:])[0]],
+          ["log-0001.txt (map 5x): changed in the measurement: the menu"])
 
     print("cases: %d run, %d failed" % (len(ran), len(bad)))
     print("\n".join(bad) if bad else "switch_logs: all as expected")

@@ -162,6 +162,19 @@ sound, other), each part timed on its own (time in a part entered from another i
 P95, P99 and the slowest frame, and how often the interpreter was entered. It costs up to some 6% of a game's speed,
 so it runs only while the load is shown.
 
+Every 10 seconds the log also has a `window:` line: every frame of them counted (mean, P95, P99, the longest), and whether
+the clocks, the 3D's scale, the dock or the menu changed meanwhile. A window in which something changed is not to be compared
+with another. "GPU waited for" is the CPU's time at a fence, with all the GPU had to do before in it. The GPU's own time is
+measured with "Measure the GPU" (menu, Diagnostics; off otherwise, and then no command more is sent): the GPU writes the time
+as each pass ends (the 3D, fog and edges, the 2D going up, the two screens; the small 3D of a capture and its copy), and the
+`gpu` lines give each pass, the fragments shaded and passed in layers of the whole picture, and what a capture's wait was made
+of: the pictures before it in the queue, what else was before it (the GPU idle, or waiting for the display to give an image back),
+its own 3D, its copy. "Leave out of the 3D" draws a wrong picture on purpose, to see what a part costs. The clean part of this is
+`platform/switch/gpu_time.h`, held by `tests/display.py`; that the numbers are right only the console can say.
+
+`tools/gxwork.py` counts the same work on the PC from a saved 3D job, and says which of the game's functions asked for it.
+`tests/gpu_loads.py` makes one cartridge of 20 known loads, reads the console's logs of it and holds two builds to each other.
+
 ## Clocks
 
 `appletSetCpuBoostMode(FastLoad)` raises the CPU clock but at the same time **drops the GPU to its minimum**: it is the

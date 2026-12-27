@@ -31,6 +31,7 @@
 #include "depth.h"
 #include "edges.h"
 #include "frames.h"
+#include "gpu_time.h"
 #include "pace.h"
 #include <deko3d.h>
 #include <switch.h>
@@ -85,7 +86,7 @@ struct Block {
 
 DkDevice dev;
 DkQueue queue;
-Block b_data, b_img, b_code, b_read;
+Block b_data, b_img, b_code, b_read, b_time;
 
 struct Shader { DkShader sh; };
 Shader s_full, s_render_v, s_render_f, s_render_w, s_fog, s_comp, s_ovl;
@@ -116,6 +117,8 @@ struct Slot {
     bool busy = false;
     uint32_t vtx, tex, pal, words, ubo, ovl;       // offsets in b_data
     uint64_t tex_serial = 0;                       // the textures its copy holds
+    uint32_t marks = 0;                            // where the GPU writes this list's times (b_time)
+    GpuList list;                                  // ... and what they are of ("Measure the GPU")
 };
 Slot slots[kSlots + 1];                             // the frames' (taken in turn: cur), then the 3D read-back's own
 int cur;
@@ -158,6 +161,8 @@ int fps_frames = 1;                                   // ... and its frames, for
 
 FrameTimes frame_times;                               // the run's (frames.h), for the log's last line
 FrameClock frame_clock;
+SceneWindow scene_window;                             // the ten seconds' (frames.h), for the "window:" line
+GpuWindows gpu_windows;                               // ... and the GPU's (gpu_time.h), when it is measured
 
 void session_report() {
     char line[512];
@@ -250,6 +255,50 @@ void viewport(DkCmdBuf cmd, uint32_t w, uint32_t h) {
     DkScissor sc{0, 0, w, h};
     dkCmdBufSetViewports(cmd, 0, &vp, 1);
     dkCmdBufSetScissors(cmd, 0, &sc, 1);
+}
+
+// ---- the GPU's own time ("Measure the GPU") -----------------------------------------------
+// The GPU writes the time as each pass ends into memory neither side caches, which is read once its fence has been
+// waited for anyway: nothing more is waited for. Off, not one command more is recorded.
+GpuMark* marks_of(Slot& S) { return (GpuMark*)b_time.cpu(S.marks); }
+void report(Slot& S, DkCounter what, int at) { dkCmdBufReportCounter(S.cmd, what, b_time.gpu(S.marks) + (uint32_t)at * sizeof(GpuMark)); }
+
+void list_begin(Slot& S, bool capture, int scale) {
+    S.list = GpuList{};
+    if (!g_set.gpu_time || menu_on) return;          // (a picture under the menu is no part of the game's)
+    S.list.on = true;
+    S.list.window = gpu_windows.number;
+    static uint64_t sent;
+    S.list.sent = ++sent;
+    S.list.capture = capture;
+    S.list.scale = scale;
+    S.list.frame = nds_vblanks();
+    std::memset((void*)marks_of(S), 0, GpuList::kMarks * sizeof(GpuMark));
+    report(S, DkCounter_Timestamp, 0);
+}
+void pass_end(Slot& S, GpuPass p) {
+    if (!S.list.on || S.list.n == GpuList::kPasses) return;
+    S.list.pass[S.list.n++] = p;
+    report(S, DkCounter_Timestamp, S.list.n);
+}
+// before the 3D's draws (0) and after them (1)
+void fragments(Slot& S, int k) {
+    if (!S.list.on) return;
+    report(S, DkCounter_FragmentShaderInvocations, GpuList::kShaded + k);
+    report(S, DkCounter_SamplesPassed, GpuList::kPassed + k);
+}
+// the list's fence has been waited for: its times into the window, once
+void list_done(Slot& S) {
+    // (a capture begun and never read is done too when a list sent after it is: one queue)
+    if (Slot& c = slots[kSlots]; &c != &S && S.list.on && c.list.on && c.list.sent < S.list.sent) {
+        gpu_windows.list(c.list, marks_of(c));
+        c.list.on = false;
+    }
+    gpu_windows.list(S.list, marks_of(S));
+    S.list.on = false;
+    bool some = false;
+    for (const Slot& o : slots) some = some || gpu_windows.wants(o.list);
+    for (const std::string& s : gpu_windows.settle(some)) nds_note("%s", s.c_str());
 }
 
 // ---- the 3D frame (render_gl.cpp's render_draw and draw_polys) ----------------------------
@@ -375,6 +424,7 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     dkCmdBufBindStorageBuffer(cmd, DkStage_Fragment, 1, b_data.gpu(S.pal), kPalBytes);
     struct { uint32_t disp, alpharef, wbuf, pad; uint32_t toon[32]; } u{};
     u.disp = J.disp3dcnt; u.alpharef = J.alpha_ref; u.wbuf = J.wbuffer ? 1 : 0;
+    if (&T != &t_one && g_set.gpu_test == TEST_NO_TEXTURES) u.disp &= ~1u;
     for (int i = 0; i < 32; ++i) u.toon[i] = J.toon[i];
     ubo(cmd, S, &T == &t_one ? 0x200 : 0, &u, sizeof u, DkStage_Fragment);
 
@@ -417,6 +467,8 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
         dkCmdBufBindColorWriteState(cmd, &none);
         dkCmdBufDraw(cmd, DkPrimitive_Triangles, count, 1, first, 0);
     };
+    // (a measurement's: "Leave out of the 3D", of the picture alone, never of what a game captures)
+    const bool no_translucent = &T != &t_one && g_set.gpu_test == TEST_NO_TRANSLUCENT;
     // a mask that follows anything but a mask starts from no marks (melonDS: PrevIsShadowMask); none were set before
     // the first one
     bool marks = false;
@@ -424,6 +476,7 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
 
     for (const Run& r : runs) {
         if (r.first >= limit) break;
+        if (no_translucent && r.kind != 0 && r.kind != 3) continue;
         uint32_t count = (uint32_t)std::min<size_t>(r.n, limit - r.first);
 
         DkDepthStencilState ds;
@@ -515,7 +568,8 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
 int render_draw(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     if (T.serial == J.serial) return T.pic;         // it is there already
     T.serial = J.serial;
-    T.pic = (J.disp3dcnt & 0xA0) ? T.id_out : T.id_col;
+    const bool post = (J.disp3dcnt & 0xA0) && !(&T != &t_one && g_set.gpu_test == TEST_NO_FOG);
+    T.pic = post ? T.id_out : T.id_col;
     dkCmdBufBarrier(cmd, DkBarrier_Fragments, 0);   // the last frame may still be reading the target
     uint32_t w = 256 * T.scale, h = 192 * T.scale;
     DkImageView vc = view(T.color), va = view(T.attr), vd = view(T.depth);
@@ -573,8 +627,12 @@ int render_draw(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
         dkCmdBufDraw(cmd, DkPrimitive_Triangles, 3, 1, 0, 0);
         dkCmdBufBarrier(cmd, DkBarrier_Fragments, 0);
     }
-    if (J.valid && !J.polys.empty()) draw_polys(cmd, S, J, T);
-    if (!(J.disp3dcnt & 0xA0)) return T.id_col;
+    fragments(S, 0);
+    S.list.drew = J.valid && !J.polys.empty();
+    if (S.list.drew) draw_polys(cmd, S, J, T);
+    fragments(S, 1);
+    pass_end(S, &T == &t_one ? PASS_1X : PASS_3D);
+    if (!post) return T.id_col;
 
     // edge marking and fog: a pass over the picture into T.out
     dkCmdBufBarrier(cmd, DkBarrier_Fragments, DkInvalidateFlags_Image);
@@ -589,6 +647,7 @@ int render_draw(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     dkCmdBufBindVtxAttribState(cmd, nullptr, 0);
     dkCmdBufBindVtxBufferState(cmd, nullptr, 0);
     dkCmdBufDraw(cmd, DkPrimitive_Triangles, 3, 1, 0, 0);
+    pass_end(S, &T == &t_one ? PASS_1X_FOG : PASS_FOG);
     return T.id_out;
 }
 
@@ -603,6 +662,7 @@ Slot& begin() {
         gpu_wait += armGetSystemTick() - t;
     }
     S.busy = false;
+    list_done(S);
     return S;
 }
 
@@ -638,6 +698,32 @@ uint32_t clear_px(const Render3dJob& J) {
 std::vector<uint32_t> kept;                         // the last answer, for as long as the picture is the same
 uint64_t kept_serial = ~0ull, read_serial = ~0ull;  // ... and the picture being read (~0: none)
 
+// A capture's wait, split by what the GPU did in it. Its times and the CPU's are of two clocks: both are looked at once,
+// as the capture is sent (sent_gpu, 0: not to be had; sent_cpu).
+uint64_t sent_gpu;
+u64 sent_cpu;
+void capture_waited(Slot& S, u64 from, u64 to) {
+    if (!S.list.on) return;
+    const GpuList L = S.list;
+    const GpuMark* m = marks_of(S);
+    // the pictures before it: those of the lists done and looked at, and those not yet (sent before it, so done too;
+    // one sent after it begins after its end, and is no part of the wait before it)
+    std::vector<Span> before = gpu_windows.spans;
+    for (int i = 0; i < kSlots; ++i)
+        if (const GpuList& P = slots[i].list; P.on && P.n) {
+            const GpuMark* pm = marks_of(slots[i]);
+            if (pm[0].at && pm[P.n].at) before.push_back({gpu_ns(pm[0].at), gpu_ns(pm[P.n].at)});
+        }
+    const Span wait{gpu_ns(sent_gpu) + armTicksToNs(from - sent_cpu), gpu_ns(sent_gpu) + armTicksToNs(to - sent_cpu)};
+    bool whole = sent_gpu && L.n >= 2;
+    for (int i = 0; i <= L.n; ++i) whole = whole && m[i].at;
+    if (GpuWindow* its = gpu_windows.of(L.window)) {
+        const CaptureWait w = whole ? split_wait(wait, gpu_ns(m[0].at), gpu_ns(m[L.n - 1].at), gpu_ns(m[L.n].at), before) : CaptureWait{};
+        its->wait(wait, whole ? &w : nullptr);
+    }
+    list_done(S);                                   // (last: it may be the one its window was waiting for)
+}
+
 void read3d_start() {
     const uint64_t serial = gx_job().serial;
     if (serial == read_serial || (serial == kept_serial && !kept.empty()) || plain_clear(gx_job())) return;
@@ -648,29 +734,39 @@ void read3d_start() {
         read_wait += armGetSystemTick() - t;
         S.busy = false;
     }
+    list_done(S);                                   // (one begun and never read)
     dkCmdBufClear(S.cmd);
     dkCmdBufAddMemory(S.cmd, b_data.mem, S.ubo + kUboBytes, kCmdBytes);
+    list_begin(S, true, 1);
     int id = render_draw(S.cmd, S, gx_job(), t_one);
     dkCmdBufBarrier(S.cmd, DkBarrier_Full, DkInvalidateFlags_Image);
     DkImageView v = view(image_of(t_one, id));
     DkImageRect rect{0, 0, 0, 256, 192, 1};
     DkCopyBuf dst{b_read.gpu(read_off), 0, 0};
     dkCmdBufCopyImageToBuffer(S.cmd, &v, &rect, &dst, 0);
+    if (S.list.on) {
+        dkCmdBufBarrier(S.cmd, DkBarrier_Full, 0);  // (the copy is not the 3D engine's: its end is seen only so)
+        pass_end(S, PASS_COPY);
+        sent_gpu = dkDeviceGetCurrentTimestamp(dev);
+        sent_cpu = armGetSystemTick();
+    }
     submit(S, false, true);
     dkQueueFlush(queue);                            // sent now: its fence is waited for before anything else is sent
     read_serial = serial;
 }
 
 void read3d(uint32_t* out) {
-    if (plain_clear(gx_job())) { std::fill(out, out + 256 * 192, clear_px(gx_job())); return; }   // (no GPU: read3d_start sent none)
-    if (kept_serial == gx_job().serial && !kept.empty()) { std::memcpy(out, kept.data(), kept.size() * 4); return; }
+    if (plain_clear(gx_job())) { std::fill(out, out + 256 * 192, clear_px(gx_job())); ++gpu_windows.now.plain; return; }   // (no GPU: read3d_start sent none)
+    if (kept_serial == gx_job().serial && !kept.empty()) { std::memcpy(out, kept.data(), kept.size() * 4); ++gpu_windows.now.same; return; }
     read3d_start();
     Slot& S = slots[kSlots];
     if (S.busy) {
         u64 t = armGetSystemTick();
         dkFenceWait(&S.fence, -1);
-        read_wait += armGetSystemTick() - t;
+        const u64 end = armGetSystemTick();
+        read_wait += end - t;
         S.busy = false;
+        capture_waited(S, t, end);
     }
     read_serial = ~0ull;
     u64 t0 = armGetSystemTick();
@@ -826,6 +922,14 @@ void apply_settings() {
             nds_perf_report();
         }
     }
+    static bool measured;
+    static int tested;
+    if (measured != g_set.gpu_time) { measured = g_set.gpu_time; gpu_windows.reset(); }
+    if (tested != g_set.gpu_test) {
+        tested = g_set.gpu_test;
+        t_view.serial = ~0ull;                        // drawn again, the same 3D or not
+        nds_note("display: left out of the 3D's picture, for a measurement: %s", kGpuTests[tested]);
+    }
     int want = docked() ? g_set.res_docked : g_set.res_handheld;
     if (want != chosen || !g_set.auto_res) { chosen = want; res_cap = 6; scale_watch.reset(); }
     int res = std::min(want, res_cap);
@@ -899,6 +1003,7 @@ void load_tell() {
     static int second, slow;
     static TenSeconds ten;
     slow += fps_exact < 58;
+    scene_window.look({clk_cpu.rate() / 1000000, clk_gpu.rate() / 1000000, clk_mem.rate() / 1000000, t_win->scale, docked(), g_set.gpu_test});
     ten.add(n, fps_exact, game, wait);
     if (++second % 10 == 0) {
         char fresh[32] = "";
@@ -914,6 +1019,12 @@ void load_tell() {
                  docked() ? "docked" : "handheld", g_set.auto_res ? "lowered when slow" : "fixed", whole);
         std::string perf = nds_perf_report();
         if (!perf.empty()) nds_note("%s", perf.c_str());
+        const size_t shown = scene_window.ns.v.size();
+        char window[384];
+        if (scene_window.tell(window, sizeof window)) nds_note("%s", window);
+        if (g_set.gpu_time)
+            gpu_windows.close(shown);                 // (told when its last lists are done: list_done)
+        else gpu_windows.now = {};                    // (its counts of captures alone)
         slow = 0;
     }
     emu_time = draw_time = shown_wait = read_wait = read_conv = 0;
@@ -939,6 +1050,7 @@ void draw_frame() {
     Slot& S = begin();
     dkCmdBufClear(S.cmd);
     dkCmdBufAddMemory(S.cmd, b_data.mem, S.ubo + kUboBytes, kCmdBytes);
+    list_begin(S, false, t_win->scale);
     if (desc_dirty) {
         dkCmdBufBarrier(S.cmd, DkBarrier_None, DkInvalidateFlags_Descriptors);
         desc_dirty = false;
@@ -960,6 +1072,7 @@ void draw_frame() {
     dkCmdBufCopyBufferToImage(S.cmd, &src, &wv, &wr, 0);
     ovl_upload(S.cmd, S);
     dkCmdBufBarrier(S.cmd, DkBarrier_Fragments, DkInvalidateFlags_Image);
+    pass_end(S, PASS_2D);
 
     // 3. both screens into the swapchain's image
     u64 t = armGetSystemTick();
@@ -1006,6 +1119,7 @@ void draw_frame() {
         dkColorStateDefaults(&cs);
         dkCmdBufBindColorState(S.cmd, &cs);
     }
+    pass_end(S, PASS_SCREEN);
     submit(S, false);
     dkQueuePresentImage(queue, swapchain, slot);
     cur = (cur + 1) % kSlots;
@@ -1068,6 +1182,7 @@ bool run_menu(bool in_game) {
     // (the menu's time is no frame's: the counts start again)
     fps_count = new_count = 0;
     frame_clock.pause();
+    if (in_game) scene_window.paused();
     worst_gap = 0;
     fps_since = armGetSystemTick();
     return keep;
@@ -1092,6 +1207,7 @@ bool display_open(bool vis) {
                   DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached);
     b_read.create(dev, 256 * 192 * 4, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached);
     read_off = b_read.take(256 * 192 * 4, 0x100);
+    b_time.create(dev, 4096, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuUncached);
 
     if (!load_shader(s_full, "romfs:/shaders/full_vsh.dksh") || !load_shader(s_render_v, "romfs:/shaders/render_vsh.dksh") ||
         !load_shader(s_render_f, "romfs:/shaders/render_fsh.dksh") || !load_shader(s_render_w, "romfs:/shaders/render_w_fsh.dksh") ||
@@ -1134,6 +1250,7 @@ bool display_open(bool vis) {
         S.pal = b_data.take(kPalBytes, 0x100);
         S.words = b_data.take(kWordBytes, 0x100);
         S.ovl = b_data.take(kW * kH * 4, 0x100);
+        S.marks = b_time.take(GpuList::kMarks * sizeof(GpuMark), 0x40);
         S.ubo = b_data.take(kUboBytes + kCmdBytes, DK_UNIFORM_BUF_ALIGNMENT);   // the command memory follows the uniforms
         DkCmdBufMaker cm;
         dkCmdBufMakerDefaults(&cm, dev);
@@ -1175,6 +1292,7 @@ bool display_frame() {
     if (frame_clock.frame(now, gap)) {
         worst_gap = std::max(worst_gap, gap);
         frame_times.add(armTicksToNs(gap));
+        scene_window.frame(armTicksToNs(gap));
     }
     if (g_set.show_fps || g_set.show_load) {          // (a look at the whole picture: only while it is shown)
         // the two screens' pixels (as words of 32 bits: their own type), which engine is on top, and the 3D when
@@ -1246,11 +1364,12 @@ void display_close() {
     gpu2d_threads(0);                                // no thread may outlive the program
     if (!dev) return;
     dkQueueWaitIdle(queue);
+    for (Slot& S : slots) list_done(S);              // (the ten seconds that ended last may still wait for theirs)
     if (swapchain) dkSwapchainDestroy(swapchain);
     swapchain = nullptr;
     for (Slot& S : slots) if (S.cmd) dkCmdBufDestroy(S.cmd);
     dkQueueDestroy(queue);
-    for (Block* b : {&b_data, &b_img, &b_code, &b_read, &t_view.mem, &t_one.mem})
+    for (Block* b : {&b_data, &b_img, &b_code, &b_read, &b_time, &t_view.mem, &t_one.mem})
         if (b->mem) dkMemBlockDestroy(b->mem), b->mem = nullptr;
     dkDeviceDestroy(dev);
     dev = nullptr;

@@ -18,6 +18,7 @@
 //     caller's check (ARM_RET) decides;
 //   * safe points at calls and backward jumps, as in recompiled code.
 #include "rt.h"
+#include "gxtrace.h"
 
 int g_arm_interp_only;                  // the self-test's --interp: no recompiled code, callees interpreted too
 
@@ -120,9 +121,9 @@ template <int CPU> struct Interp {
     static uint32_t ld8(uint32_t a) { return nds_ld8<CPU>(a); }
     static uint32_t ld16(uint32_t a) { return nds_ld16<CPU>(a); }
     static uint32_t ld32(uint32_t a) { return nds_ld32<CPU>(a); }
-    static void st8(uint32_t a, uint32_t v) { nds_st8<CPU>(a, v); }
-    static void st16(uint32_t a, uint32_t v) { nds_st16<CPU>(a, v); }
-    static void st32(uint32_t a, uint32_t v) { nds_st32<CPU>(a, v); }
+    static void st8(uint32_t a, uint32_t v) { GXT(gxt_store(CPU, a, v, 1);) nds_st8<CPU>(a, v); }
+    static void st16(uint32_t a, uint32_t v) { GXT(gxt_store(CPU, a, v, 2);) nds_st16<CPU>(a, v); }
+    static void st32(uint32_t a, uint32_t v) { GXT(gxt_store(CPU, a, v, 4);) nds_st32<CPU>(a, v); }
     static uint32_t ldr32(uint32_t a) { return arm_ror(ld32(a & ~3u), (a & 3u) * 8); }
     static uint32_t ldrh(uint32_t a) {
         if (CPU == 9 || !(a & 1)) return ld16(a & ~1u);
@@ -731,6 +732,7 @@ template <int CPU> struct Interp {
             uint32_t size;
             // the ARM7 running VRAM no bank is in (a bank taken from it meanwhile): a line, once a place
             if (ARM_UNLIKELY(pc >> 24 == 6) && CPU == 7) arm_interp_vram7(pc, c.r[14]);
+            GXT(g_gxt_pc[CPU == 7] = key();)
             if (t) size = thumb(ld16(pc));
             else { arm(ld32(pc)); size = 4; }
             switch (flow) {

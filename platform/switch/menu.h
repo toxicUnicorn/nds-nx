@@ -19,12 +19,16 @@ struct Settings {
     int zl_action = 0;       // 0: next layout, 1: swap the screens, 2: nothing
     bool swap = false;       // the lower screen where the upper is
     bool start_screen = true;    // the screen before the game
+    bool gpu_time = false;   // the GPU's own time by pass, in log.txt (gpu_time.h)
+    int gpu_test = 0;        // one thing left out of the 3D's picture, to see what it costs (kGpuTests); never saved
     int slot = 1;            // the save in use, 1..kSlotCount (read when the game starts)
 };
 
 extern Settings g_set;
 extern const char* const kLayoutNames[];
 extern const int kLayoutCount;
+enum { TEST_NONE, TEST_NO_TEXTURES, TEST_NO_TRANSLUCENT, TEST_NO_FOG, TEST_N };
+extern const char* const kGpuTests[];
 const int kSlotCount = 9;
 
 void settings_load(const std::string& path);

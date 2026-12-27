@@ -1,4 +1,4 @@
-# The game with no window (host.cpp): cmake -G Ninja -S platform/headless -B DIR -DRECOMP_DIR=... [-DOPT=-O1] [-DCHECKED=1]
+# The game with no window (host.cpp): cmake -G Ninja -S platform/headless -B DIR -DRECOMP_DIR=... [-DOPT=-O1] [-DCHECKED=1] [-DGXTRACE=1]
 cmake_minimum_required(VERSION 3.20)
 project(nds_headless CXX)
 set(CMAKE_CXX_STANDARD 20)
@@ -30,6 +30,10 @@ target_link_libraries(headless recomp Threads::Threads)
 if(PROFILE)                            # what the game spends its time on (NDS_PROFILE=FILE)
   target_compile_definitions(headless PRIVATE NDS_PROFILE)
   target_compile_definitions(recomp PRIVATE NDS_PROFILE)
+endif()
+if(GXTRACE)                            # who gave the geometry engine what (NDS_GX_TRACE=FROM-TO, interpreted)
+  target_sources(headless PRIVATE gxtrace.cpp)
+  target_compile_definitions(headless PRIVATE NDS_GX_TRACE)
 endif()
 if(CHECKED)                            # each function against the interpreter, as the game runs
   target_compile_definitions(headless PRIVATE NDS_CHECKED)

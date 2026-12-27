@@ -9,6 +9,8 @@
 // NDS_CHECK=1 (built with CHECKED: each function's first calls, recompiled, against the interpreter; exit code 3 if some differ;
 // those are kept in NDS_OUT as case-*.bin), NDS_REPLAY=FILE (no game: such a call alone, compared again),
 // NDS_SERIALS=1 (after each frame "serial VBLANK N": its 3D job's number, another one when the 3D changed; tests/scenes.py),
+// NDS_GX_TRACE=FROM-TO (built with GXTRACE, with NDS_INTERP=1: who gave the geometry engine what in those frames, into
+// NDS_OUT/gx.trace: gxtrace.cpp),
 // NDS_INPUT_FILE=FILE (a session's input.txt from the console, played again).
 #include "rt.h"
 #include "display.h"
@@ -26,9 +28,16 @@ extern std::string g_arm_cases;                 // (core.cpp)
 
 bool display_open(bool) { return true; }
 bool display_frame() { return true; }
+#ifndef NDS_HOST_3D                                 // (tests/captures.cpp has a 3D of its own)
 bool display_read3d(uint32_t*) { return false; }
 void display_read3d_soon() {}
+#endif
 void display_shot(const std::string&) {}
+
+#ifdef NDS_GX_TRACE
+bool gxt_frame(int n, const std::string& folder);  // (gxtrace.cpp)
+void gxt_frame_end();
+#endif
 
 // NDS_FRAME_INFO=n,m...: what the picture of those frames is made of, for a fault of how it looks: each engine's
 // display registers, the blending, the 3D's control and clear colour, and its polygons grouped by what tells
@@ -112,9 +121,18 @@ int main(int argc, char** argv) {
     uint32_t pic = 0, polys = 0, drawn = 0;
     uint64_t last = ~0ull;
     auto t0 = std::chrono::steady_clock::now();
+#ifndef NDS_GX_TRACE
+    if (const char* v = std::getenv("NDS_GX_TRACE"); v && *v) { std::fprintf(stderr, "NDS_GX_TRACE: this host is not built with GXTRACE\n"); return 1; }
+#endif
     for (; n < frames; ++n) {
         g_2d_on = true;
+#ifdef NDS_GX_TRACE
+        if (!gxt_frame(n, cfg.out)) std::_Exit(1);
+#endif
         if (!nds_run_frame()) break;
+#ifdef NDS_GX_TRACE
+        gxt_frame_end();
+#endif
         input_replay_frame();
         sound_samples().clear();
         cart_autosave();

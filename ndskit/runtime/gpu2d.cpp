@@ -26,6 +26,7 @@
 // Colours are kept as the DS keeps them inside, 6 bits a component: a
 // palette's 5-bit component c is 2c.
 #include "nds.h"
+#include "render3d.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -819,6 +820,9 @@ void gpu2d_capture() {
             std::memset(p3, 0, sizeof p3);
         }
     }
+    if (g_cfg.trace)                                // (what a scene captures, and what its banks are for)
+        nds_trace("capture: DISPCAPCNT %08X, 3D %llu, DISPCNT %08X, VRAMCNT %08X, POWCNT1 %04X", cnt, (unsigned long long)gx_job().serial,
+                  reg32(0x04000000u), io_reg(9, 0x04000240u), io_reg16(9, 0x04000304u));
     auto t0 = std::chrono::steady_clock::now();
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {

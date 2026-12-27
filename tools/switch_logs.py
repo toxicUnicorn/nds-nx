@@ -3,7 +3,7 @@
     python tools/switch_logs.py summary DIR              a line a game of DIR's logs (DIR/<CODE>/log.txt, as on the
                                                          card's nds-nx/saves; log.txt.prev, the session before, too)
     python tools/switch_logs.py compare OLD NEW          the same games of two sets, was -> is (a baseline and now)
-    python tools/switch_logs.py runs DIR --plan "map 1x, map 6x, level 1x, level 6x" [--each 3] [--last 60] [--first NNNN]
+    python tools/switch_logs.py runs DIR --plan "map 1x, map 6x, level 1x, level 6x" [--each 3] [--last 60] [--first NNNN] [--handheld]
                                                          one game's folder, the same scenes measured several times, a
                                                          session each, in the plan's order (each of the plan's EACH
                                                          times before the next): a line a run, then each scene's mean
@@ -21,12 +21,19 @@ The numbers: the session line ("session: ... FPS on average, 1% low ...", builds
 the 3D, the captures, the 2D's waits and the interpreter (the mean of the windows, and the interpreter's highest
 frame), the GPU's wait from the "speed:" lines; the 3D's scale and the clocks as last logged.
 
+With "Measure the GPU" on (Diagnostics in the menu), the GPU's own time a frame, by pass, and what a capture's wait was
+made of. That is not the wait for the GPU: the wait has in it whatever the GPU had to do before.
+
 runs reads the session's log, the one before and logs/0001.txt... (the sessions before those, kept by the game), and of
 each only the last LAST seconds but the very last 10 (the way into the scene and out of it are not the scene's).
 Shorter sessions are left out. --first says which log the series begins with (0007, log.txt.prev): there must then be
 as many runs as the plan has. Without it the last ones are taken, and a short session among them is told, for it may be
 one of the plan's, with an older run in its place.
-"""
+
+A plan's scene says its scale ("map 5x"), its clocks when they are not the stock ones ("map 5x 1963/307/1331", CPU/GPU/
+memory), and "test" when something is left out of the 3D on purpose ("map 5x test textures"). --handheld: the console
+was in the hands all along, not in the dock. A window in which something changed (the clocks, the scale, the menu) is no
+measurement: the run is told."""
 import argparse
 import datetime
 import json
@@ -41,6 +48,14 @@ ENDS = ("NORMAL_EXIT", "GUEST_FATAL", "HOST_EXCEPTION", "OUT_OF_MEMORY", "STACK_
 # (key, what the table calls it, a regular expression on a "perf," line), each a frame's time in ms
 PERF = [("arm9", "ARM9", r": ARM9 (\d+(?:\.\d+)?)"), ("gx", "3D", r", 3D (\d+(?:\.\d+)?)"), ("cap", "captures", r"captures (\d+(?:\.\d+)?)"),
         ("wait2d", "2D waits", r"waiting for its threads (\d+(?:\.\d+)?)"), ("interp", "interpreter", r"interpreter (\d+(?:\.\d+)?) \(")]
+# the same on the "window:" lines and the "gpu" ones, each the mean of the windows
+WINDOW = [("p95", "P95", r"^window: .* ms, P95 (\d+\.\d+)"), ("p99", "P99", r"^window: .* P99 (\d+\.\d+)"),
+          ("own", "GPU", r"^gpu, \d+ pictures: (\d+\.\d+) ms a frame"), ("own95", "GPU P95", r"^gpu, .* on average, P95 (\d+\.\d+)"),
+          ("own99", "GPU P99", r"^gpu, .* on average, P95 [\d.]+, P99 (\d+\.\d+)"),
+          ("g3d", "GPU 3D", r"^gpu passes, ms: 3D (\d+\.\d+)"), ("gfog", "GPU fog", r"^gpu passes, .*?; fog and edges (\d+\.\d+)"),
+          ("gscr", "screens", r"^gpu passes, .*; screens (\d+\.\d+)"), ("g1x", "1x 3D", r"^gpu passes, .*; 1x 3D (\d+\.\d+)"),
+          ("layers", "layers", r"^gpu fragments, pictures: (\d+\.\d+) layers"),
+          ("capw", "a capture", r"^gpu captures: .*; a wait (\d+\.\d+)"), ("cappic", "its queue", r"^gpu captures: .*; a wait .* the pictures before it (\d+\.\d+)")]
 
 
 def mean(v):
@@ -53,13 +68,13 @@ def parse(text, code=None, last=None):
     lines = text.splitlines()
     g = {"code": code, "rev": None, "low_seconds": False, "build": None, "end": "INCOMPLETE_LOG", "fps": None, "low": None, "late": None, "longest": None,
          "scale": None, "clocks": None, "gpu": None, "interp_max": None, "seconds": 0,
-         "scales": [], "all_clocks": [], "how": [], "game": None, "measured": 0, "whole": 0}
-    fps, gpu, perf, imax, game = [], [], {k: [] for k, _, _ in PERF}, [], []
+         "scales": [], "all_clocks": [], "how": [], "windows": 0, "changed": [], "test": "Nothing", "game": None, "measured": 0, "whole": 0}
+    fps, gpu, perf, imax, game = [], [], {k: [] for k, _, _ in PERF + WINDOW}, [], []
     if last:
         at = [i for i, ln in enumerate(lines) if "] speed: " in ln]
         g["seconds"] = 10 * len(at)
         at = at[-last - 1:]
-        lines = [ln for i, ln in enumerate(lines) if len(at) > last and at[0] <= i < at[-1] or not re.search(r"\] (speed: |perf, |session: )", ln)]
+        lines = [ln for i, ln in enumerate(lines) if len(at) > last and at[0] <= i < at[-1] or not re.search(r"\] (speed: |perf, |session: |window: |gpu)", ln)]
     for ln in lines:
         body = ln.split("] ", 1)[1] if ln.startswith("[") and "] " in ln else ln
         if body.startswith("build: "):
@@ -97,6 +112,18 @@ def parse(text, code=None, last=None):
             m = re.search(r"a frame: game (\d+(?:\.\d+)?)", body)
             if m and not whole:
                 game.append(float(m.group(1)))
+        elif body.startswith(("window: ", "gpu")):
+            for k, _, rx in WINDOW:
+                m = re.search(rx, body)
+                if m:
+                    perf[k].append(float(m.group(1)))
+            if body.startswith("window: "):
+                g["windows"] += 1
+                m = re.search(r"; changed: (.*)$", body)
+                if m:
+                    g["changed"].append(m.group(1))
+        elif body.startswith("display: left out of the 3D's picture"):
+            g["test"] = body.rsplit(": ", 1)[1].strip()
         elif body.startswith("perf, "):
             for k, _, rx in PERF:
                 m = re.search(rx, body)
@@ -111,7 +138,7 @@ def parse(text, code=None, last=None):
         g["seconds"] = 10 * len(fps)
     g["gpu"], g["game"] = mean(gpu), mean(game)
     g["measured"] = len(perf["arm9"])                   # (its windows with a perf line)
-    for k, _, _ in PERF:
+    for k, _, _ in PERF + WINDOW:
         g[k] = mean(perf[k])
     g["interp_max"] = max(imax) if imax else None
     return g
@@ -155,7 +182,7 @@ def summary(top):
     return rows
 
 
-RUNS = [("fps", "FPS", "%.1f"), ("low", "slowest", "%.1f"), ("game", "game", "%.2f")] + COLUMNS[2:]
+RUNS = [("fps", "FPS", "%.1f"), ("low", "slowest", "%.1f"), ("game", "game", "%.2f")] + COLUMNS[2:] + [(k, t, "%.2f") for k, t, _ in WINDOW]
 
 
 def series(top):
@@ -168,9 +195,10 @@ def series(top):
 
 
 STOCK = "1020/768/1600"                                 # the console's own clocks in the dock (CPU/GPU/memory, MHz)
+STOCK_HAND = "1020/307/1331"                            # ... and in the hands
 
 
-def runs(top, plan, each, last, first=None):
+def runs(top, plan, each, last, first=None, handheld=False):
     """The plan's scenes, each measured `each` times: (what was not as it should be, {scene: its runs})."""
     wrong, good, short, lost = [], [], [], []
     files = series(top)
@@ -211,22 +239,28 @@ def runs(top, plan, each, last, first=None):
         wrong.append("a log was lost, as %s says: a run of the series may be missing" % ", ".join(f for n, f in lost if n >= begun))
     if not first:
         good = good[skipped:]
-    print("%-14s %-12s " % ("", "scene") + " ".join("%7s" % t for _, t, _ in RUNS))
+    shown = [c for c in RUNS if c[0] not in {k for k, _, _ in WINDOW} or any(g[c[0]] is not None for g in good)]
+    print("%-14s %-12s " % ("", "scene") + " ".join("%7s" % t for _, t, _ in shown))
     of = {s: [] for s in plan}
     for s, g in zip(want, good):
         of[s].append(g)
-        print("%-14s %-12s " % (g["file"], s) + " ".join("%7s" % num(g[k], f) for k, _, f in RUNS))
+        print("%-14s %-12s " % (g["file"], s) + " ".join("%*s" % (max(7, len(t)), num(g[k], f)) for k, t, f in shown))
         scale = re.search(r"(\d)x", s)
+        asked = re.search(r"\d+/\d+/\d+", s)
+        clocks = asked.group(0) if asked else STOCK_HAND if handheld else STOCK
+        held = "handheld" if handheld else "docked"
         for bad, why in ((scale and set(g["scales"]) != {int(scale.group(1))}, "3D at %s, not %s" % (", ".join("%dx" % x for x in sorted(set(g["scales"]))), scale and scale.group(0))),
-                         (set(g["how"]) != {"docked, fixed"}, "not docked with a fixed scale all along: %s" % "; ".join(sorted({x or "not said (an older build)" for x in g["how"]}))),
-                         (len(set(g["all_clocks"])) != 1 or g["all_clocks"][0] != STOCK, "clocks %s, not the stock %s all along" % (", ".join(sorted(set(g["all_clocks"]))), STOCK)),
+                         (set(g["how"]) != {held + ", fixed"}, "not %s with a fixed scale all along: %s" % (held, "; ".join(sorted({x or "not said (an older build)" for x in g["how"]})))),
+                         (len(set(g["all_clocks"])) != 1 or g["all_clocks"][0] != clocks, "clocks %s, not %s%s all along" % (", ".join(sorted(set(g["all_clocks"]))), "" if asked else "the stock ", clocks)),
+                         (g["changed"], "changed in the measurement: %s" % "; ".join(g["changed"])),
+                         ((g["test"] != "Nothing") != ("test" in s.lower().split()), "left out of the 3D: %s" % g["test"]),
                          (g["whole"] != last // 10, "%d of %d lines say what their whole 10 s were (an older build, or a pause)" % (g["whole"], last // 10)),
                          (g["measured"] != last // 10, '%d of %d "perf" lines: "Show clocks and load" was off' % (g["measured"], last // 10)),
                          (g["end"] != "NORMAL_EXIT", "ended %s" % g["end"])):
             if bad:
                 wrong.append("%s (%s): %s" % (g["file"], s, why))
     for what, k in (("builds", "build"), ("clocks", "clocks")):
-        if len({g[k] for g in good}) > 1:
+        if len({g[k] for g in good}) > 1 and not (k == "clocks" and any(re.search(r"\d+/\d+/\d+", s) for s in plan)):
             wrong.append("different %s: %s" % (what, ", ".join(sorted({str(g[k]) for g in good}))))
     print()
     for s in plan:
@@ -339,6 +373,7 @@ def main(argv=None):
     r.add_argument("--each", type=int, default=3)
     r.add_argument("--last", type=int, default=60)
     r.add_argument("--first")
+    r.add_argument("--handheld", action="store_true")
     a = ap.parse_args(argv)
     if a.what == "summary":
         summary(a.dir)
@@ -346,7 +381,7 @@ def main(argv=None):
         plan = [s.strip() for s in a.plan.split(",") if s.strip()]
         if not plan or len(set(plan)) != len(plan) or a.each < 1 or a.last < 10 or a.last % 10:
             ap.error("a plan of different scenes, at least one run each, and tens of seconds")
-        return 1 if runs(a.dir, plan, a.each, a.last, a.first)[0] else 0
+        return 1 if runs(a.dir, plan, a.each, a.last, a.first, a.handheld)[0] else 0
     elif a.what == "compare":
         compare(a.old, a.new)
     else:

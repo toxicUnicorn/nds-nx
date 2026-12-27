@@ -213,6 +213,7 @@ below them. Use the D-pad or touch. Settings are kept per game.
 | Screens | screen layout; swap the screens |
 | Controls | cursor on the right stick (ZR touches); what ZL does |
 | Start screen | whether to show the screen before the game |
+| Diagnostics | for a report of a slow game: the GPU's own time in `log.txt`; one part of the 3D left out, to see its cost |
 
 With "Show clocks and load" on, the log also gets a `perf` line every 10 seconds: where the frame's time goes (ARM9, ARM7,
 interpreter, 2D, 3D, sound).
