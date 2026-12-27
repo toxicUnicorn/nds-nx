@@ -238,9 +238,23 @@ static void submit_poly(const V* in, int n) {
     if (!(attr & 0x1000))
         for (int i = 0; i < n; ++i)
             if (v[i].p[2] > v[i].p[3]) return;      // past the far plane, and not to be drawn cut
-    n = clip_axis<2>(v, n);
-    if (n) n = clip_axis<0>(v, n);
-    if (n) n = clip_axis<1>(v, n);
+    // Most polygons are whole inside or whole beyond one plane: those are not cut to be told so. Only what the cuts would
+    // find, in their order: an axis is looked at once those before it have left the corners as they were.
+    static const int order[3] = {2, 0, 1};
+    int axis = 0;
+    for (; axis < 3; ++axis) {
+        int beyond = 0, before = 0;                 // how many corners are past the one plane, past the other
+        for (int i = 0; i < n; ++i) {
+            const int32_t at = v[i].p[order[axis]], w = v[i].p[3], minus = (int32_t)(0u - (uint32_t)w);
+            beyond += at > w;
+            before += at < minus;
+        }
+        if (beyond == n || (before == n && !beyond)) return;
+        if (beyond | before) break;
+    }
+    if (axis == 0) n = clip_axis<2>(v, n);
+    if (axis <= 1 && n) n = clip_axis<0>(v, n);
+    if (axis <= 2 && n) n = clip_axis<1>(v, n);
     if (n < 3) return;
 
     if (g_build.polys.size() >= 2048 || g_build.nverts_ds + (uint32_t)n > 6144) {
