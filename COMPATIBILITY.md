@@ -4,7 +4,7 @@ What each game was seen to do on a Switch, with the build it was played with. Ma
 
 Only the games listed here were tested; nothing is said of the rest of the DS library. A new build makes a game *untested* until it is played again.
 
-🟢 Playable: 10 · 🟡 Minor issues: 10 · ⚪ Untested: 17
+🟢 Playable: 11 · 🟡 Minor issues: 10 · ⚪ Untested: 17
 
 | Game | Code | Status | FPS | Graphics | Audio | Saves | Resolution | Build | Tested |
 |---|---|---|---|---|---|---|---|---|---|
@@ -16,6 +16,7 @@ Only the games listed here were tested; nothing is said of the rest of the DS li
 | Kirby Super Star Ultra | YKWE USA | 🟢 Playable | 60 (1% low 44.7) | — | — | — | max, docked (6x) | `v1.0.1, 00a3bff1cc0c` | 2026-12-23 |
 | Mario & Luigi: Bowser's Inside Story | CLJE USA | 🟢 Playable | 60 (1% low 44.1) | — | — | — | max, docked (6x) | `v1.0.1, 96fbddb25dde` | 2026-12-23 |
 | Metal Slug 7 | YM7E USA | 🟢 Playable | 60 (1% low 36.1) | — | — | — | max, docked (6x) | `v1.0.1, e21e346329ce` | 2026-12-23 |
+| Ridge Racer DS | ARRE USA/EUR | 🟢 Playable | — | — | — | — | — | `v1.0.4` | 2026-12-27 |
 | Yoshi's Island DS | AYWE USA rev 1 | 🟢 Playable | 60.1 (1% low 44.7) | — | — | — | max, docked (6x) | `v1.0.1, ff40ff358352` | 2026-12-23 |
 | Ōkamiden | BOOE USA | 🟢 Playable | 59.4 (1% low 21.7) | — | — | — | max, docked (6x) | `v1.0.1, 3e290cc5ba12` | 2026-12-23 |
 | Animal Crossing: Wild World | ADME USA rev 1 | 🟡 Minor issues | 59.8 (1% low 26.1) | — | — | — | handheld (4x → 2x), mixed clocks | `v1.0.1, 93276c75c4a6` | 2026-12-23 |
@@ -76,6 +77,9 @@ Only the games listed here were tested; nothing is said of the rest of the DS li
 **Metal Slug 7**
 - 60 FPS at the fixed maximum.
 - Seen with an earlier build: v0.5.0, max, docked (6x), Minor issues: FPS drops in the menus (screen captures take most of the frame); fine in play. Before that: FPS drops (Dec 2026).
+
+**Ridge Racer DS**
+- Community report, not checked by the project: Darkman361985 on GBAtemp (post #21) says that the USA, Europe version runs at full speed and that everything seems to work. The report gives no measured FPS, settings, cartridge revision or build ID.
 
 **Yoshi's Island DS**
 - 60 FPS at the fixed maximum.

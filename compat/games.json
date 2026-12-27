@@ -604,6 +604,29 @@
     "issues": []
   },
   {
+    "name": "ridgeracer",
+    "title": "Ridge Racer DS",
+    "game_code": "ARRE",
+    "region": "USA/EUR",
+    "revision": 0,
+    "build": "v1.0.4",
+    "tested_at": "2026-12-27",
+    "status": "playable",
+    "fps_average": null,
+    "fps_1_percent_low": null,
+    "resolution": null,
+    "overclock": false,
+    "graphics": null,
+    "audio": null,
+    "save": null,
+    "issues": [
+      "Community report, not checked by the project: Darkman361985 on GBAtemp (post #21) says that the USA, Europe version runs at full speed and that everything seems to work. The report gives no measured FPS, settings, cartridge revision or build ID."
+    ],
+    "issues_uk": [
+      "Повідомлення спільноти, проєкт його не перевіряв: Darkman361985 на GBAtemp (допис #21) пише, що версія USA, Europe працює на повній швидкості й що, схоже, усе працює. Виміряного FPS, налаштувань, ревізії картриджа та ID збірки в повідомленні немає."
+    ]
+  },
+  {
     "name": "sonicrush",
     "title": "Sonic Rush",
     "game_code": "ASCE",
