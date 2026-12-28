@@ -185,11 +185,12 @@ measured with "Measure the GPU" (menu, Diagnostics; off otherwise, and then no c
 as each pass ends (the 3D, fog and edges, the 2D going up, the two screens; the small 3D of a capture and its copy), and the
 `gpu` lines give each pass, the fragments shaded and passed in layers of the whole picture, and what a capture's wait was made
 of: the pictures before it in the queue, what else was before it (the GPU idle, or waiting for the display to give an image back),
-its own 3D, its copy. "Leave out of the 3D" draws a wrong picture on purpose, to see what a part costs. The clean part of this is
+its own 3D, its copy. "Leave out of the 3D" draws a wrong picture on purpose, to see what a part costs ("The depth drawn first" alone: the same picture, by more work). The clean part of this is
 `platform/switch/gpu_time.h`, held by `tests/display.py`; that the numbers are right only the console can say.
 
 `tools/gxwork.py` counts the same work on the PC from a saved 3D job, and says which of the game's functions asked for it.
-`tests/gpu_loads.py` makes one cartridge of 20 known loads, reads the console's logs of it and holds two builds to each other.
+`tests/gpu_loads.py` makes one cartridge of 20 known loads, reads the console's logs of it and holds two builds to each other. With
+`--passes` it makes another, of scenes with edges marked, with fog and with both.
 
 ## Clocks
 
