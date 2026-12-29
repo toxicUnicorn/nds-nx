@@ -148,9 +148,23 @@ struct Slot {
     uint64_t tex_serial = 0;                       // the textures its copy holds
     uint32_t marks = 0;                            // where the GPU writes this list's times (b_time)
     GpuList list;                                  // ... and what they are of ("Measure the GPU")
+    uint64_t number = 0;                           // of the list it holds, in the order they are written (0: none yet)
+    bool given = false;                            // ... given to the GPU: list.sent says when
 };
 Slot slots[kSlots + 1];                             // the frames' (taken in turn: cur), then the 3D read-back's own
 int cur;
+// The lists of the one queue are done in the order they were given. What the CPU knows to be done: all up to the last one
+// whose fence it waited for.
+uint64_t gpu_sent, gpu_done;                        // (GpuList::sent)
+uint64_t lists;                                     // written, or begun (Slot::number)
+void list_new(Slot& S) { S.number = ++lists; S.given = false; }
+// The least number of a list that the GPU may still have to do: given and not known to be done, held back, or being written.
+// A capture's list is written after a frame's that is held back and given before it, so the last fence alone does not say it.
+uint64_t oldest_list() {
+    uint64_t n = lists + 1;
+    for (const Slot& S : slots) if (S.number && !(S.given && S.list.sent <= gpu_done)) n = std::min(n, S.number);
+    return n;
+}
 
 uint32_t read_off;                                  // the read-back buffer, 256x192 RGBA8
 
@@ -339,10 +353,14 @@ Decoded g_decoded;
 // decoded texture's first word.
 int kind_of(const Render3dJob& J, const GxPoly& p, uint32_t disp3dcnt, uint32_t& place) {
     const uint32_t mode = p.attr >> 4 & 3, fmt = disp3dcnt & 1 ? p.tex >> 26 & 7 : 0;
-    if (g_set.gpu_test == TEST_NO_SHORT) return 0;          // (a measurement's: the same picture by the shaders for any)
-    if (!(p.attr >> 16 & 31) || mode == 2) return 0;        // (a wireframe; toon and highlight)
+    auto older = [](OlderWay why) { ++g_decoded.count.older[why]; return 0; };
+    if (g_set.gpu_test == TEST_NO_SHORT) return older(OLDER_OFF);
+    if (!(p.attr >> 16 & 31)) return older(OLDER_LINES);
+    if (mode == 2) return older(OLDER_TOON);
     if (!fmt) return 1;
-    if (mode & 1 || (place = g_decoded.at(J, p.tex, p.pal)) == Decoded::kNone) return 0;       // (a decal, a shadow with a texture)
+    if (mode & 1) return older(OLDER_DECAL);
+    OlderWay why;
+    if ((place = g_decoded.at(J, p.tex, p.pal, &why)) == Decoded::kNone) return older(why);
     const bool turned = (p.tex & 0x50000) == 0x50000 || (p.tex & 0xA0000) == 0xA0000;
     return (fmt == 1 || fmt == 6 ? 4 : 2) + turned;
 }
@@ -375,7 +393,7 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     struct Run { uint32_t first, n; int kind, id; bool eq, solid; int by = 0; bool foggy = true; Box box = {}; };  // by: kind_of; foggy: all have the fog flag
     static std::vector<Run> runs;
     static PixelKinds pixels;
-    g_decoded.job();
+    g_decoded.job(S.number, oldest_list());
     vs.clear();
     sides.clear();
     runs.clear();
@@ -534,6 +552,7 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     auto shaders = [&](const Shader& f) {
         if (bound == &f) return;
         bound = &f;
+        ++g_decoded.count.switches;
         const DkShader* sh[] = {&s_render_v.sh, &f.sh};
         dkCmdBufBindShaders(cmd, DkStageFlag_GraphicsMask, sh, 2);
     };
@@ -879,16 +898,15 @@ void keep_captured(Slot& S, int pic, bool atop) {
 // waited: the list just waited for: done with no fault, it and all sent before it.
 void queue_check(const Slot* waited = nullptr) {
     static bool in;
-    static uint64_t done;
     if (in) return;
     if (!dkQueueIsInErrorState(queue)) {
-        if (waited) done = std::max(done, waited->list.sent);
+        if (waited) gpu_done = std::max(gpu_done, waited->list.sent);
         return;
     }
     in = true;
     std::vector<GpuLeft> left;
     for (Slot& S : slots) {
-        if (!S.busy || S.list.sent <= done) continue;
+        if (!S.busy || S.list.sent <= gpu_done) continue;
         GpuLeft l{S.list, -1};
         if (S.list.on)
             for (l.ended = 0; l.ended < S.list.n && marks_of(S)[l.ended + 1].at; ++l.ended) {}
@@ -910,19 +928,19 @@ Slot& begin() {
     }
     S.busy = false;
     list_done(S);
+    list_new(S);
     return S;
 }
 
 // flush: the GPU's caches written out before the fence is signalled, for the CPU to read what it wrote (a 3D read
 // back); without it, parts of the last read could still be found there
 void submit(Slot& S, bool wait, bool flush = false) {
-    static uint64_t sent;
     queue_check();
-    S.list.sent = ++sent;                           // (the queue's order, not the one they were written in)
+    S.list.sent = ++gpu_sent;                           // (the queue's order, not the one they were written in)
     dkCmdBufSignalFence(S.cmd, &S.fence, flush);
     dkQueueSubmitCommands(queue, dkCmdBufFinishList(S.cmd));
-    S.busy = true;
-    if (wait) { dkQueueWaitIdle(queue); queue_check(); S.busy = false; }
+    S.busy = S.given = true;
+    if (wait) { dkQueueWaitIdle(queue); queue_check(&S); S.busy = false; }
 }
 
 // A frame's picture written and not sent yet. While a game captures its 3D, each frame's picture is sent only once the
@@ -945,6 +963,7 @@ void wait_all() {
     send_held();
     dkQueueWaitIdle(queue);
     queue_check();
+    gpu_done = gpu_sent;
     for (Slot& S : slots) S.busy = false;
 }
 
@@ -1009,6 +1028,7 @@ void read3d_start() {
         S.busy = false;
     }
     list_done(S);                                   // (one begun and never read)
+    list_new(S);
     dkCmdBufClear(S.cmd);
     dkCmdBufAddMemory(S.cmd, b_data.mem, S.ubo + kUboBytes, kCmdBytes);
     list_begin(S, true, 1);
@@ -1204,7 +1224,12 @@ void apply_settings() {
         if (gx_is_deferred() != g_set.gx_threads) g_set.gx_threads = false;       // (no memory for it)
         nds_note("display: the 3D's geometry %s", gx_is_deferred() ? "on the 2D's cores" : "on the game's core");
     }
-    if (measured != g_set.gpu_time) { measured = g_set.gpu_time; gpu_windows.reset(); }
+    if (measured != g_set.gpu_time) {
+        measured = g_set.gpu_time;
+        gpu_windows.reset();
+        g_decoded.told();
+        g_decoded.clock = measured ? +[] { return (uint64_t)armGetSystemTick(); } : nullptr;
+    }
     if (tested != g_set.gpu_test) {
         tested = g_set.gpu_test;
         t_view.serial = ~0ull;                        // drawn again, the same 3D or not
@@ -1301,9 +1326,12 @@ void load_tell() {
         const size_t shown = scene_window.ns.v.size();
         char window[384];
         if (scene_window.tell(window, sizeof window)) nds_note("%s", window);
-        if (g_set.gpu_time)
+        if (g_set.gpu_time) {
             gpu_windows.close(shown);                 // (told when its last lists are done: list_done)
-        else gpu_windows.now = {};                    // (its counts of captures alone)
+            g_decoded.settle();
+            if (const std::string t = g_decoded.tell((double)armTicksToNs(1000000) / 1e12); !t.empty()) nds_note("%s", t.c_str());
+        } else gpu_windows.now = {};                  // (its counts of captures alone)
+        g_decoded.told();
         slow = 0;
     }
     emu_time = draw_time = shown_wait = read_wait = read_conv = 0;
@@ -1327,6 +1355,7 @@ void ovl_upload(DkCmdBuf cmd, Slot& S) {
 // One picture on the screen: the 3D, the 2D, the overlay when there is one.
 void draw_frame() {
     Slot& S = begin();
+    g_decoded.frame();
     dkCmdBufClear(S.cmd);
     dkCmdBufAddMemory(S.cmd, b_data.mem, S.ubo + kUboBytes, kCmdBytes);
     list_begin(S, false, t_win->scale);

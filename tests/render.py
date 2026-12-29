@@ -95,15 +95,17 @@ def made(out):
     return exe, ""
 
 
-def drawn(exe, jobs, out, shaders=SHADERS, decoded=True):
-    """[(job file, scale)] -> [the picture's bytes, RGBA8], or None: no OpenGL here."""
+def drawn(exe, jobs, out, shaders=SHADERS, words=None, said=None):
+    """[(job file, scale)] -> [the picture's bytes, RGBA8], or None: no OpenGL here. said: a list for (decoded, older) of each."""
     names = [os.path.join(out, "%d.rgba" % k) for k in range(len(jobs))]
     p = subprocess.run([exe, shaders, *(str(x) for (j, s), n in zip(jobs, names) for x in (j, s, n))], capture_output=True, text=True, timeout=300,
-                       env=dict(os.environ, **({} if decoded else {"DK_GL_NOT_DECODED": "1"})))
+                       env=dict(os.environ, **({} if words is None else {"DK_GL_WORDS": str(words)})))
     if p.returncode == 77:
         return None
     if p.returncode:
         raise RuntimeError("dk_gl: exit code %d: %s" % (p.returncode, (p.stdout + p.stderr)[-600:]))
+    if said is not None:
+        said += [(int(a), int(b)) for a, b in re.findall(r"^job .* decoded (\d+) older (\d+)$", p.stdout, re.M)]
     pictures = []
     for n in names:
         with open(n, "rb") as f:
@@ -648,10 +650,82 @@ def decoded(n, out):
     n.check("decoded.cpp builds, with no warning", (p.returncode, p.stderr[-600:]), (0, ""))
     if p.returncode:
         return
-    runs = [("1", "400", "4194304"), ("2", "500", "200000"), ("3", "500", "60000"), ("4", "600", "400000"), ("5", "400", "20000")]    # (seed, jobs, words)
-    with concurrent.futures.ThreadPoolExecutor(len(runs)) as ex:
+    seeds = {"random": 5, "churn": 2, "largest": 7}         # (largest: each format)
+    runs = [(c, str(k)) for c in subprocess.run([exe, "list"], capture_output=True, text=True).stdout.split() for k in range(seeds.get(c, 1))]
+    n.check("the decoded textures' cases", len(runs), 20)
+    with concurrent.futures.ThreadPoolExecutor(8) as ex:
         for a, p in zip(runs, ex.map(lambda a: subprocess.run([exe, *a], capture_output=True, text=True, timeout=120), runs)):
-            n.check("the decoded textures, seed %s, %s jobs, %s words" % a, (p.returncode, p.stdout.split(", wrong")[-1:], p.stderr[-300:]), (0, [" 0, written over 0, made again 0\n"], ""))
+            n.check("the decoded textures, %s %s" % a, (p.returncode, [x for x in p.stdout.splitlines() if x.startswith("FAILED")][:3], p.stderr[-300:]), (0, [], ""))
+
+
+# ---- what a list reads stays until the GPU is done with it (display_dk.cpp, oldest_list) ----------------------------
+LIVES = {
+    "frame after frame": "lv" * 30, "a capture in every frame": "Lrv" * 30, "captures now and then": "lvlvLrvlvLrLrv" * 6,
+    "a picture held back, and captures behind it": "Lrv" + "LrvrLrLrv" * 8, "pictures and no 3D between them": "lvvvLrvvLvvv" * 6,
+    "the scale changed": "lvLrv2lvLrv3Lrvlv1lvLrv" * 2, "kept pictures": "LrkLrklklk" * 5, "all waited for": "LrvlvxLrvx" * 6}
+
+
+def lives(n, exe):
+    r = random.Random(3)
+    these = dict(LIVES, **{"steps at random %d" % k: "".join(r.choice(("lv", "Lrv", "Lr", "Lv", "v", "lk", "Lrk", "x")) for _ in range(60)) for k in range(6)})
+
+    def said(steps):
+        p = subprocess.run([exe, SHADERS, "order", steps], capture_output=True, text=True, timeout=100)
+        x = p.stdout.splitlines()
+        return p.returncode, x.count("written over"), [w for w in ("lost", "wait", "twice", "another", "none") if w in x], [int(v) for v in x[-1].split()[1::2] if v.isdigit()][:1] or [0], x[-1]
+    with concurrent.futures.ThreadPoolExecutor(6) as ex:
+        for (name, steps), (code, over, wrong, read, last) in zip(these.items(), ex.map(lambda s: said("t" + s), these.values())):
+            n.check("what the GPU still reads is left alone, %s" % name, (code, over, wrong, read[0] >= 10), (0, 0, [], True))
+        for (name, steps), (code, over, *_) in zip(LIVES.items(), ex.map(lambda s: said("T" + s), LIVES.values())):
+            if name != "all waited for":
+                n.check("lists forgotten are seen, %s" % name, over > 0, True)
+
+
+# ---- the short shaders and the older ones in one picture ------------------------------------------------------------
+def mixed(n, exe, out):
+    """Pictures of everything at once, in no order: each format and none, opaque, translucent, shadows, toon, decals, lines, the
+    test "equal", fog, edges, the alpha test, by Z and by W; more polygons than there are runs. With all textures decoded, with
+    room for some, for none: the same bytes."""
+    jobs = []
+    for k in range(36):
+        r = random.Random(100 + k)
+        tex, pal = r.randbytes(0x80000), r.randbytes(0x18000)
+        many = 3600 if k % 12 == 11 else r.randrange(20, 90)
+        tris, each = [], []
+        for i in range(many):
+            x, y, s = r.randrange(-40, 240), r.randrange(-40, 180), 12 if many > 1000 else r.randrange(20, 200)
+            w = r.randrange(0x800, 0x2000)
+            tris.append((((x, y, w, r.randrange(-w, w)), (x + s, y + r.randrange(20), w, 0), (x + r.randrange(20), y + s, w, 0)), r.getrandbits(15)))
+            fmt = r.choice((0, 1, 2, 3, 4, 5, 5, 5, 6, 7))
+            alpha = r.choice((31, 31, 31, 31, 0, 12, 24))
+            mode = r.choice((0,) * 8 + (1, 2, 3))
+            seen = mode == 3 or 0 < alpha < 31 or fmt in (1, 6)
+            attr = 0xC0 | mode << 4 | r.getrandbits(1) << 11 | (r.randrange(4) == 0) << 14 | r.getrandbits(1) << 15 | alpha << 16 | r.randrange(0, 8) << 24
+            param = r.randrange(12) << 9 | r.randrange(16) << 16 | r.randrange(4) << 20 | r.randrange(4) << 23 | fmt << 26 | r.getrandbits(1) << 29
+            each.append((attr, param, seen))
+        order = sorted(range(many), key=lambda i: each[i][2])       # (the translucent ones last, as the DS has them)
+        path = os.path.join(out, "mixed%d.3d" % k)
+        job_file(path, [tris[i] for i in order], wbuffer=bool(k & 1), disp=1 | r.getrandbits(1) << 1 | (k >> 1 & 1) << 2 | (k % 5 != 0) << 3 | (k >> 2 & 1) << 5 | (k >> 3 & 1) << 7 | 4 << 8,
+                 ref=r.randrange(20), fog=(0x001F7C1F, 0x2000, bytes(min(127, 4 * i) for i in range(32))), tex=tex, pal=pal, each=[each[i] for i in order],
+                 st=lambda x, y: (x * .7 - 20, y * .9 - 30), toon=[r.getrandbits(15) for _ in range(32)])
+        jobs += [(path, 1), (path, 3)]
+    if exe is None:
+        return jobs
+    ways = {"all decoded": None, "room for some": 6000, "for a few": 700, "none": 0}
+    for w in ways:
+        os.makedirs(os.path.join(out, "mixed-" + w))
+    said = {w: [] for w in ways}
+    with concurrent.futures.ThreadPoolExecutor(4) as ex:
+        px = dict(zip(ways, ex.map(lambda w: drawn(exe, jobs, os.path.join(out, "mixed-" + w), SHADERS, ways[w], said[w]), ways)))
+    # (that the ways are what they are called: in how many pictures there are both kinds of polygon, decoded ones alone, others alone)
+    kinds = {w: (len(said[w]), sum(a > 0 < b for a, b in said[w]), sum(a > 0 == b for a, b in said[w]), sum(b > 0 == a for a, b in said[w])) for w in ways}
+    # (but for the three pictures of 3,600 polygons, whose textures are more than one frame may decode)
+    n.check("all decoded: with nothing but decoded ones", kinds["all decoded"], (len(jobs), 6, len(jobs) - 6, 0))
+    n.check("none: with nothing but others", kinds["none"], (len(jobs), 0, 0, len(jobs)))
+    n.check("room for some, for a few: both in most pictures", [kinds[w][1] > len(jobs) // 2 for w in ("room for some", "for a few")], [True, True])
+    for w in list(ways)[:3]:
+        n.check("polygons of every kind in one picture, %s against none: pictures that differ" % w, [os.path.basename(j) + " at %d" % s for (j, s), a, b in zip(jobs, px[w], px["none"]) if a != b], [])
+    n.check("... and they are not alike", len(set(px["none"])) > 60, True)
 
 
 def stopped(n, exe):
@@ -701,6 +775,8 @@ def main():
             measured(n, exe)
             looks = kinds(n, exe, out)
             decoded(n, out)
+            lives(n, exe)
+            mixed(n, exe, out)
             these = scene_jobs(out, a.jobs)
             scales = (1, 3)
 
@@ -710,7 +786,7 @@ def main():
                 px = drawn(exe, [(j, s) for _, j in these for s in scales] + [(d[1], 1) for d in depths] + [(f[1], 1) for f in fogs + images], d, shaders)
                 a, b = len(these) * len(scales), len(these) * len(scales) + len(depths)
                 os.makedirs(d + "-plain")
-                plain = drawn(exe, [(f[1], 1) for f in images], d + "-plain", shaders, False)      # (by the shaders that read the DS's formats)
+                plain = drawn(exe, [(f[1], 1) for f in images], d + "-plain", shaders, 0)      # (by the shaders that read the DS's formats)
                 return px[:a], px[a:b], px[b:b + len(fogs)], px[b + len(fogs):] + plain
             images_both = images + [("not decoded, " + name, path, want) for name, path, want in images]
             px, dx, fx, tx = all_of("as-it-is", SHADERS)

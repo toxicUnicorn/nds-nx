@@ -76,15 +76,23 @@ def main():
 [  2:0 -] gpu passes, ms: 3D 9.000 (P95 10.000, 2 times); fog and edges %s; 2D up 0.200 (P95 0.200, 2 times); screens 0.800 (P95 0.800, 2 times); 1x 3D 1.000 (P95 1.000, 1 times); 1x fog and edges none; 1x copied 0.100 (P95 0.100, 1 times)
 [  2:0 -] gpu fragments, pictures: 2.000 layers shaded, 0.750 passed (786432 and 294912 of 393216 pixels)
 [  2:0 -] gpu captures: 1 waited for, 0 of a clear plane alone, 1 the same picture again; a wait 8.600 ms: the pictures before it 7.000, else before it 0.000, its 1x 3D 1.000, its copy 0.100, after 0.500
+[  2:0 -] textures: a frame's decoding 0.333 ms, comparing 0.250 ms, the most in one 1.500 ms (1024 texels at most); 4 asked for, 2 found, 1 new, 0 changed, 0 put out; 1024 texels made
 """
     m = switch_logs.parse(measured % ("nothing changed", "1.500 (P95 1.500, 1 times)"), "A2DE")
     check("the window's and the GPU's numbers", {k: m[k] for k, _, _ in switch_logs.WINDOW},
           {"p95": 16.0, "p99": 20.0, "own": 11.05, "own95": 12.0, "own99": 12.5, "g3d": 9.0, "gfog": 1.5, "gscr": 0.8, "g1x": 1.0, "layers": 2.0,
-           "capw": 8.6, "cappic": 7.0})
+           "texdec": 0.333, "texcmp": 0.25, "texmost": 1.5, "capw": 8.6, "cappic": 7.0})
+    more = "[  %d:0 -] textures: a frame's decoding %.3f ms, comparing 0.100 ms, the most in one %.3f ms (9 texels at most); 4 asked for\n"
+    second = "[  %d:0 -] speed: 60.0 FPS, the longest frame 17.0 ms (0 of the last 10 s below 58); a frame: game 9.0 ms, drawing 0.6, GPU waited for 1.0; 3D 5x; CPU/GPU/memory 1020/307/1331 MHz\n"
+    three = "".join(second % k + more % (k, k, 10 - k) for k in range(1, 6))
+    t = switch_logs.parse(three, "A2DE")
+    check("the textures' most is the most of all windows, the rest their mean", (t["texdec"], t["texmost"]), (3.0, 9.0))
+    t = switch_logs.parse(three, "A2DE", 2)
+    check("... and of the last windows alone, where those are asked for", (t["texdec"], t["texmost"]), (3.5, 7.0))
     check("nothing changed, and what was left out", (m["changed"], m["test"]), ([], "Textures"))
     m = switch_logs.parse(measured % ("changed: clocks, the menu", "none"), "A2DE")
     check("a pass that was not there is none, not 0", (m["gfog"], m["changed"]), (None, ["clocks, the menu"]))
-    check("an older log has none of it", (g["p95"], g["own"], g["changed"]), (None, None, []))
+    check("an older log has none of it", (g["p95"], g["own"], g["texdec"], g["changed"]), (None, None, None, []))
 
     # a series of runs: 4 scenes, 3 each, in the folder as the card has it
     def session(fps, scale=6, windows=9, how="; docked, the 3D's scale fixed", clocks="1020/768/1600", end="NORMAL_EXIT", whole="; in 10 s: %.2f FPS, game 9.00 ms, GPU %.2f ms"):

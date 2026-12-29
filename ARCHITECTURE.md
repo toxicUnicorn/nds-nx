@@ -202,7 +202,8 @@ its own 3D, its copy. "Leave out of the 3D" draws a wrong picture on purpose, to
 
 Most polygons are drawn by short shaders (`render_fsh.glsl`, KIND) from textures already decoded: a word a texel, its colour
 looked up (`platform/switch/decoded.h`). The CPU decodes a texture once and holds it to its bytes when the texture memory
-changes. A texture with no room, or past what one frame may decode, is drawn from the DS's own format by the older shaders,
+changes (a shadow of that memory by pages; no copies by texture). A texture's place is used again only when the GPU is done with
+every list that reads it, by the fences waited for anyway (`oldest_list`). A texture with no room, or past what one frame may decode, is drawn from the DS's own format by the older shaders,
 which also do toon, highlight, decals and wireframes. Both give the same pixels.
 
 `tools/gxwork.py` counts the same work on the PC from a saved 3D job, and says which of the game's functions asked for it.

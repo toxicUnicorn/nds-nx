@@ -2,11 +2,15 @@
 // makes, done with OpenGL 4.5 at once, in order, with no window (EGL's surfaceless platform; Mesa's llvmpipe will do).
 //   dk_gl SHADERS {JOB.3d SCALE OUT.rgba}...
 //   dk_gl SHADERS order STEPS [K]
-// DK_GL_NOT_DECODED set: there is no room for one decoded texture (platform/switch/decoded.h).
+// DK_GL_WORDS: the room for the decoded textures (platform/switch/decoded.h), in words; 0: none is.
+// t among STEPS: from here on each 3D has twelve textures, others in each, and there is room for those of a few lists. What a
+// list reads must be as it was when the list was written until the GPU is done with it: "written over" else. At the end:
+// "read N lists, M older": so many lists were watched, and so many polygons found no room. T: the same, but the display
+// forgets which lists are out (a fault: it must be seen).
 // JOB.3d: a 3D job as gx_dump_job saves it. OUT.rgba: 256x192 times SCALE, 8 bits a component, top row first. For each:
-// "job N shaded S passed P drawn V covered C": the fragments the shader ran for and those that passed (as this OpenGL counts them:
+// "job N shaded S passed P drawn V covered C decoded D older O": the fragments the shader ran for and those that passed (as this OpenGL counts them:
 // llvmpipe leaves out what the shader throws away), the vertices of all its draws, and the DS's pixels its
-// triangles cover, hidden ones and all.
+// triangles cover, hidden ones and all. decoded: polygons drawn from a decoded texture; older: those whose texture had no room or no time.
 //
 // STEPS: what a game's frames ask of the display, a letter each: v a picture for the screen (VBlank), l line 215 with no
 // capture expected, L with one, r the 3D read back (a capture). It says what the GPU is given, in order: "one N" the 3D of
@@ -419,6 +423,45 @@ static void stops(char at) {                        // (deko3d asks the console 
     __wrap_nvGpuChannelGetErrorNotification(nullptr, &n);
     __wrap_nvGpuChannelGetErrorInfo(nullptr, &e);
 }
+// What the lists not done yet read of the decoded textures, and what stood there. A list is known by its number (Slot).
+struct Reading { uint32_t at; std::vector<uint32_t> was; };
+static std::map<uint64_t, std::vector<Reading>> g_reading;
+static std::vector<uint64_t> g_order;               // the numbers of the lists given and not done, in the queue's order
+static char g_textured;                             // t or T
+static int g_read;
+static const uint32_t* decoded_words() { return (const uint32_t*)b_tex.cpu(0); }
+static void still_there() {
+    for (auto& [number, all] : g_reading) for (const Reading& r : all)
+        if (!std::equal(r.was.begin(), r.was.end(), decoded_words() + r.at)) { std::printf("written over\n"); all.clear(); break; }
+}
+static void done_to(const DkFence* f) {             // the GPU has done this list, and all given before it (null: all)
+    if (!g_textured) return;
+    still_there();
+    uint64_t n = 0;
+    for (const Slot& S : slots) if (&S.fence == f) n = S.number;
+    if (f && std::find(g_order.begin(), g_order.end(), n) == g_order.end()) return;
+    while (!g_order.empty()) {
+        const uint64_t first = g_order.front();
+        g_order.erase(g_order.begin());
+        g_reading.erase(first);
+        if (first == n) break;
+    }
+}
+static uint64_t g_number;                           // the last list looked at
+static void watch() {                               // after a step: the lists written in it
+    if (!g_textured) return;
+    still_there();
+    std::vector<uint64_t> fresh;
+    for (const Slot& S : slots) if (S.number > g_number) fresh.push_back(S.number);
+    for (uint64_t n : fresh) {
+        g_number = std::max(g_number, n);
+        std::vector<Reading> all;
+        g_decoded.drawn_by(n, [&](uint32_t at, uint32_t c) { all.push_back({at, {decoded_words() + at, decoded_words() + at + c}}); });
+        if (all.empty()) continue;
+        ++g_read;
+        g_reading[n] = std::move(all);
+    }
+}
 static void used() { if (g_stops == '!') std::printf("ended by deko3d\n"); }     // (what its release build does then)
 extern "C" {
 void dkCmdBufClear(DkCmdBuf c) {                    // (order() gives each slot itself for its command buffer)
@@ -441,9 +484,10 @@ void dkQueueSubmitCommands(DkQueue, DkCmdList) {
     List& l = g_lists.at(g_last);
     std::printf("%s %llu\n", l.given ? "twice" : g_last == &slots[kSlots].fence ? "one" : "view", (unsigned long long)l.job);
     l.given = true;
+    for (const Slot& S : slots) if (&S.fence == g_last) g_order.push_back(S.number);
 }
 void dkQueueFlush(DkQueue) { used(); }
-void dkQueueWaitIdle(DkQueue q) { if (!q) std::printf("none\n"); g_working = false; stops('f'); }
+void dkQueueWaitIdle(DkQueue q) { done_to(nullptr); if (!q) std::printf("none\n"); g_working = false; stops('f'); }
 void dkQueueDestroy(DkQueue q) { if (!q) std::printf("none\n"); }
 void dkCmdBufDestroy(DkCmdBuf) {}
 void dkDeviceDestroy(DkDevice) { std::printf("closed, %d blocks made, %d left\n", g_blocks_made, (int)g_blocks.size()); }
@@ -465,6 +509,7 @@ void dkQueuePresentImage(DkQueue, DkSwapchain, int image) {
 int dkQueueAcquireImage(DkQueue, DkSwapchain) { used(); static int next; next = (next + 1) % kImages; return g_lists.at(g_writing).image = next; }
 DkResult dkFenceWait(DkFence* f, int64_t) {
     if (!g_lists[f].given) std::printf("wait\n");
+    done_to(f);
     stops('f');
     return DkResult_Success;
 }
@@ -499,13 +544,28 @@ static int order(const char* steps) {
     g_now.clear_depth = 0x7FFF;
     g_now.tex.assign(0x80000, 0); g_now.texpal.assign(0x18000, 0);
     std::vector<uint32_t> px(256 * 192);
+    uint64_t older = 0;
     for (const char* s = steps; *s; ++s) {
+        if (g_textured == 'T') for (Slot& S : slots) S.number = 0;
         if (*s == 'v') {
             draw_frame();
         } else if (*s == 'l' || *s == 'L') {
             ++g_now.serial;
-            g_now.tex_serial = 1;
+            g_now.tex_serial = g_textured ? g_now.serial : 1;
+            if (g_textured) for (size_t i = g_now.serial % 64; i < g_now.tex.size(); i += 64) g_now.tex[i] += (uint8_t)(1 + i / 4096);
             dk_soon(*s == 'L');
+        } else if (*s == 't' || *s == 'T') {
+            g_textured = *s;
+            g_now.disp3dcnt = 9;
+            g_decoded.open((uint32_t*)b_tex.cpu(0), 12 * 1024 * 7 / 2);         // (three lists' and a half)
+            for (uint32_t k = 0; k < 12; ++k) {
+                GxPoly p{k * 3, 3, 0x001F80C0 | (k + 1) << 24, k << 11 | 2 << 20 | 2 << 23 | (k % 7 + 1) << 26, 0, false, true, 0};
+                for (int i = 0; i < 3; ++i) {
+                    const float x = i == 1 ? 256.0f : 0, y = i == 2 ? 192.0f : 0;
+                    g_now.verts.push_back({(int32_t)(x * 32) - 4096, 4096 - (int32_t)(y * 4096 / 96), -(int32_t)k * 16, 4096, x, y, (int16_t)x, (int16_t)y, 31, 31, 31, x, y});
+                }
+                g_now.polys.push_back(p);
+            }
         } else if (*s == 'r') {
             read3d(px.data());
         } else if (*s == 'x') {
@@ -529,7 +589,10 @@ static int order(const char* steps) {
         } else if (*s == 'g') {
             g_now.disp3dcnt = 0x80;                 // fog: one more pass
         } else nds_fatal("a step not known: %c", *s);
+        watch();
+        older = std::max(older, g_decoded.count.older[OLDER_ROOM]);
     }
+    if (g_textured) std::printf("read %d lists, %llu older\n", g_read, (unsigned long long)older);
     return 0;
 }
 
@@ -560,7 +623,8 @@ int main(int argc, char** argv) {
     b_data.create(dev, (kSlots + 1) * (kVtxBytes + kTexBytes + kPalBytes + kWordBytes + kUboBytes + 0x2000) + 0x20000, 0);
     desc_img_off = b_data.take(IMG_COUNT * sizeof(DkImageDescriptor), 0x100);
     b_tex.create(dev, kDecodedBytes, 0);
-    if (!std::getenv("DK_GL_NOT_DECODED")) g_decoded.open((uint32_t*)b_tex.cpu(0), kDecodedBytes / 4);   // (else: no texture is, each by the shaders for any)
+    const char* const room = std::getenv("DK_GL_WORDS");
+    g_decoded.open((uint32_t*)b_tex.cpu(0), room ? (uint32_t)std::atoi(room) : kDecodedBytes / 4);
     if (lists) return order(argv[3]);
     Slot& S = slots[0];
     S.vtx = b_data.take(kVtxBytes, 0x100); S.tex = b_data.take(kTexBytes, 0x100); S.pal = b_data.take(kPalBytes, 0x100); S.ubo = b_data.take(kUboBytes, 0x100);
@@ -573,6 +637,9 @@ int main(int argc, char** argv) {
         count_on(true);
         g_drawn = 0;
         g_covered = 0;
+        list_new(S);
+        g_decoded.frame();
+        g_decoded.told();
         const int id = render_draw(nullptr, S, J, T);
         const std::array<uint64_t, 2> c = counted();
         const size_t W = 256 * (size_t)scale, H = 192 * (size_t)scale;
@@ -581,6 +648,7 @@ int main(int argc, char** argv) {
         std::ofstream o(argv[k + 2], std::ios::binary);
         for (size_t y = H; y--;) o.write((const char*)&px[y * W * 4], (std::streamsize)(W * 4));
         if (GLenum e = glGetError()) nds_fatal("OpenGL error %x", e);
-        std::printf("job %d shaded %llu passed %llu drawn %llu covered %.0f\n", n, (unsigned long long)c[0], (unsigned long long)c[1], (unsigned long long)g_drawn, g_covered);
+        std::printf("job %d shaded %llu passed %llu drawn %llu covered %.0f decoded %llu older %llu\n", n, (unsigned long long)c[0], (unsigned long long)c[1], (unsigned long long)g_drawn, g_covered,
+                    (unsigned long long)g_decoded.count.hits + g_decoded.count.fresh, (unsigned long long)g_decoded.count.older[OLDER_ROOM] + g_decoded.count.older[OLDER_TIME]);
     }
 }

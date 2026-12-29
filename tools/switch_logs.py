@@ -21,7 +21,8 @@ The numbers: the session line ("session: ... FPS on average, 1% low ...", builds
 the 3D, the captures, the 2D's waits and the interpreter (the mean of the windows, and the interpreter's highest
 frame), the GPU's wait from the "speed:" lines; the 3D's scale and the clocks as last logged.
 
-With "Measure the GPU" on (Diagnostics in the menu), the GPU's own time a frame, by pass, and what a capture's wait was
+With "Measure the GPU" on (Diagnostics in the menu), the CPU's time for the decoded textures (platform/switch/decoded.h: a
+frame's, and the most in one frame) and the GPU's own time a frame, by pass, and what a capture's wait was
 made of. That is not the wait for the GPU: the wait has in it whatever the GPU had to do before.
 
 runs reads the session's log, the one before and logs/0001.txt... (the sessions before those, kept by the game), and of
@@ -57,6 +58,8 @@ WINDOW = [("p95", "P95", r"^window: .* ms, P95 (\d+\.\d+)"), ("p99", "P99", r"^w
           ("g3d", "GPU 3D", r"^gpu passes, ms: 3D (\d+\.\d+)"), ("gfog", "GPU fog", r"^gpu passes, .*?; fog and edges (\d+\.\d+)"),
           ("gscr", "screens", r"^gpu passes, .*; screens (\d+\.\d+)"), ("g1x", "1x 3D", r"^gpu passes, .*; 1x 3D (\d+\.\d+)"),
           ("layers", "layers", r"^gpu fragments, pictures: (\d+\.\d+) layers"),
+          ("texdec", "decoding", r"^textures: a frame's decoding (\d+\.\d+)"), ("texcmp", "comparing", r"^textures: .*, comparing (\d+\.\d+)"),
+          ("texmost", "most in one", r"^textures: .*, the most in one (\d+\.\d+)"),
           ("capw", "a capture", r"^gpu captures: .*; a wait (\d+\.\d+)"), ("cappic", "its queue", r"^gpu captures: .*; a wait .* the pictures before it (\d+\.\d+)")]
 
 
@@ -76,7 +79,7 @@ def parse(text, code=None, last=None):
         at = [i for i, ln in enumerate(lines) if "] speed: " in ln]
         g["seconds"] = 10 * len(at)
         at = at[-last - 1:]
-        lines = [ln for i, ln in enumerate(lines) if len(at) > last and at[0] <= i < at[-1] or not re.search(r"\] (speed: |perf, |session: |window: |gpu)", ln)]
+        lines = [ln for i, ln in enumerate(lines) if len(at) > last and at[0] <= i < at[-1] or not re.search(r"\] (speed: |perf, |session: |window: |gpu|textures: )", ln)]
     for ln in lines:
         body = ln.split("] ", 1)[1] if ln.startswith("[") and "] " in ln else ln
         if body.startswith("build: "):
@@ -114,7 +117,7 @@ def parse(text, code=None, last=None):
             m = re.search(r"a frame: game (\d+(?:\.\d+)?)", body)
             if m and not whole:
                 game.append(float(m.group(1)))
-        elif body.startswith(("window: ", "gpu")):
+        elif body.startswith(("window: ", "gpu", "textures: ")):
             for k, _, rx in WINDOW:
                 m = re.search(rx, body)
                 if m:
@@ -142,6 +145,7 @@ def parse(text, code=None, last=None):
     g["measured"] = len(perf["arm9"])                   # (its windows with a perf line)
     for k, _, _ in PERF + WINDOW:
         g[k] = mean(perf[k])
+    g["texmost"] = max(perf["texmost"], default=None)   # (the most in one frame of them all)
     g["interp_max"] = max(imax) if imax else None
     return g
 
