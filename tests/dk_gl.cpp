@@ -587,7 +587,9 @@ static int order(const char* steps) {
             std::printf("asked %d barriers %d\n", g_reports, g_barriers);
             g_reports = g_barriers = 0;
         } else if (*s == 'g') {
-            g_now.disp3dcnt = 0x80;                 // fog: one more pass
+            g_now.disp3dcnt = 0x80;                 // fog: one more pass, for the clear plane's flag (texels.h, seen_after)
+            g_now.clear_color |= 0x8000;
+            g_now.fog_table[0] = 1;
         } else nds_fatal("a step not known: %c", *s);
         watch();
         older = std::max(older, g_decoded.count.older[OLDER_ROOM]);

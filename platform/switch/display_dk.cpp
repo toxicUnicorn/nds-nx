@@ -374,10 +374,11 @@ const Shader* const kKinds[3][5] = {
 
 float zdepth(int32_t z, int32_t w) { return w ? (float)((double)z / w * 0.5 + 0.5) : 0.5f; }
 
-void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
+// after: what the pass over the picture is for (texels.h, seen_after)
+void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T, uint32_t after) {
     static std::vector<Vtx> vs;
     static std::vector<Side> sides;                 // beside vs, only when the frame marks edges (DISP3DCNT bit 5)
-    const bool marks_edges = (J.disp3dcnt & 0x20) != 0;
+    const bool marks_edges = (after & 0x20) != 0;
     // kind: 0 opaque, 1 translucent, 2 translucent + depth, 3 lines, 4 shadow mask (ID 0), 5 shadow (ID 1-63),
     // 6 shadow + depth; id: the polygon ID, for the kinds that write it (0, 3), look at it (5, 6) or keep to it (1, 2)
     // eq: the depth test "equal" (attr bit 14): less or equal, with the room the DS gives it (depth.h)
@@ -564,7 +565,7 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     dkCmdBufBindStorageBuffer(cmd, DkStage_Fragment, 1, b_data.gpu(S.pal), kPalBytes);
     dkCmdBufBindStorageBuffer(cmd, DkStage_Fragment, 2, b_tex.gpu(0), kDecodedBytes);
     struct { uint32_t disp, alpharef, wbuf; float least; Entry toon[32]; } u{};
-    u.disp = disp; u.alpharef = J.alpha_ref; u.wbuf = J.wbuffer ? 1 : 0; u.least = disp & 4 ? J.alpha_ref : 0;
+    u.disp = (disp & ~0xA0u) | (after & 0xA0); u.alpharef = J.alpha_ref; u.wbuf = J.wbuffer ? 1 : 0; u.least = disp & 4 ? J.alpha_ref : 0;
     for (int i = 0; i < 32; ++i) u.toon[i].x = J.toon[i];
     ubo(cmd, S, &T == &t_one ? 0x400 : 0, &u, sizeof u, DkStage_Fragment);
 
@@ -727,7 +728,7 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
         bool blend = (r.kind == 1 || r.kind == 2 || shadow) && (J.disp3dcnt & 8);
         // The second picture is for the fog and the edges alone: with neither nothing goes there, nor where a translucent
         // polygon would leave what is there: blended, the flag stays only where both have it, and without fog none is asked for
-        if (!(J.disp3dcnt & 0xA0) || ((r.kind == 1 || r.kind == 2 || shadow) && (!(J.disp3dcnt & 0x80) || (blend && r.foggy)))) dkColorWriteStateSetMask(&cw, 1, 0);
+        if (!(after & 0xA0) || ((r.kind == 1 || r.kind == 2 || shadow) && (!(after & 0x80) || (blend && r.foggy)))) dkColorWriteStateSetMask(&cw, 1, 0);
         if (blend) {
             // the colour blended, its alpha the greater; the fog flag kept only where both have it
             DkBlendState bs[2];
@@ -764,7 +765,8 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
 int render_draw(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     if (T.serial == J.serial) return T.pic;         // it is there already
     T.serial = J.serial;
-    const bool post = (J.disp3dcnt & 0xA0) && !(&T != &t_one && g_set.gpu_test == TEST_NO_FOG);
+    const uint32_t after = seen_after(J);
+    const bool post = (after & 0xA0) && !(&T != &t_one && g_set.gpu_test == TEST_NO_FOG);
     T.pic = post ? T.id_out : T.id_col;
     dkCmdBufBarrier(cmd, DkBarrier_Fragments, 0);   // the last frame may still be reading the target
     uint32_t w = 256 * T.scale, h = 192 * T.scale;
@@ -822,7 +824,7 @@ int render_draw(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
         dkCmdBufBarrier(cmd, DkBarrier_Fragments, 0);
     }
     S.list.drew = J.valid && !J.polys.empty();
-    if (S.list.drew) draw_polys(cmd, S, J, T);      // (what passes is counted from behind the depth drawn ahead)
+    if (S.list.drew) draw_polys(cmd, S, J, T, after);      // (what passes is counted from behind the depth drawn ahead)
     else fragments(S, 0);
     fragments(S, 1);
     pass_end(S, &T == &t_one ? PASS_1X : PASS_3D);
@@ -833,7 +835,7 @@ int render_draw(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     DkImageView vo = view(T.out);
     const DkImageView* ot[] = {&vo};
     dkCmdBufBindRenderTargets(cmd, ot, 1, nullptr);
-    const Shader& over = !(J.disp3dcnt & 0x20) ? s_fog : J.disp3dcnt & 0x80 ? s_edge_fog : s_edge;
+    const Shader& over = !(after & 0x20) ? s_fog : after & 0x80 ? s_edge_fog : s_edge;
     const DkShader* sh[] = {&s_full.sh, &over.sh};
     dkCmdBufBindShaders(cmd, DkStageFlag_GraphicsMask, sh, 2);
     ubo(cmd, S, &T == &t_one ? 0xC00 : 0x800, &u, sizeof u, DkStage_Fragment);

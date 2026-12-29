@@ -9,6 +9,8 @@
 #include "../platform/switch/gpu_fault.h"
 #include "../platform/switch/gpu_time.h"
 #include "../platform/switch/pace.h"
+#include "../ndskit/runtime/render3d.h"
+#include "../platform/switch/texels.h"
 #include <cstdio>
 #include <random>
 #include <string>
@@ -613,7 +615,46 @@ static void gpu_faults() {
     told(left_words({{a, -1}}), "not done: the picture of VBlank 1901 at 5x");
 }
 
+// texels.h: when the pass over the whole picture (fog, edge marking) may be left out: only where no pixel can tell
+static void pass_after() {
+    auto job = [](uint32_t disp, uint32_t clear, int density, std::initializer_list<GxPoly> polys) {
+        Render3dJob J{};
+        J.valid = true;
+        J.disp3dcnt = (uint16_t)disp;
+        J.clear_color = clear;
+        J.fog_table[31] = (uint8_t)density;
+        J.polys = polys;
+        return seen_after(J) & 0xA0;
+    };
+    GxPoly plain{}, foggy{}, glass{}, smoke{}, pane{};
+    GxPoly wires{};
+    foggy.attr = 0x8000;
+    smoke.attr = 0x8000 | 15 << 16;
+    glass.attr = 1 << 16;
+    pane.attr = 31 << 16;
+    glass.translucent = smoke.translucent = pane.translucent = wires.translucent = true;
+    const uint32_t FOG = 0x80, EDGES = 0x20, FLAG = 0x8000, IMAGE = 0x4000;
+    same((int)job(FOG | EDGES, 0, 5, {plain}), EDGES, "the pass after: no fog where nothing has its flag");
+    same((int)job(FOG, 0, 5, {plain, foggy}), FOG, "... one polygon with it");
+    same((int)job(FOG, 0, 5, {plain, smoke}), FOG, "... a translucent one with it");
+    same((int)job(FOG, FLAG, 5, {}), FOG, "... the clear plane with it");
+    same((int)job(FOG | IMAGE, 0, 5, {plain}), FOG, "... a clear image, which may have it");
+    same((int)job(FOG, FLAG, 0, {foggy}), 0, "... a table with no fog in it");
+    same((int)job(FOG, FLAG, 0x80, {foggy}), 0, "... bit 7 of the table is no fog");
+    same((int)job(EDGES, 0, 5, {glass, plain}), EDGES, "the pass after: edges of an opaque polygon");
+    same((int)job(EDGES, FLAG, 5, {glass, smoke}), 0, "... none where all are translucent");
+    same((int)job(EDGES, 0, 5, {glass, pane}), EDGES, "... a translucent one of alpha 31 may have opaque pixels");
+    same((int)job(EDGES, 0, 5, {glass, wires}), EDGES, "... a wireframe is all edges");
+    same((int)job(0, FLAG, 5, {plain, foggy}), 0, "... nothing asked for");
+    Render3dJob none{};
+    none.disp3dcnt = (uint16_t)(FOG | EDGES);
+    none.fog_table[0] = 9;
+    none.polys = {foggy};
+    same((int)(seen_after(none) & 0xA0), 0, "... no picture yet: its polygons are none");
+}
+
 int main() {
+    pass_after();
     w_depths();
     gpu_faults();
     picture_hash();

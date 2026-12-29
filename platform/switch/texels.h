@@ -8,6 +8,23 @@
 #include <cstdint>
 #include <unordered_map>
 
+// DISP3DCNT as far as the pass over the whole picture goes (shaders/fog_fsh.glsl): its fog (bit 7) and edge marking (bit 5)
+// only where they can change a pixel. A game may leave them on for good and give no polygon the fog flag, or a table with
+// no fog in it; and only an opaque polygon has
+// edges, or a translucent one of alpha 31, whose opaque pixels are drawn as one, or of alpha 0, a wireframe. (The fog's own sums with no fog round a colour to the DS's 6 bits and
+// an alpha to its 5: whoever reads the picture does.)
+inline uint32_t seen_after(const Render3dJob& J) {
+    bool flag = (J.clear_color & 0x8000) || (J.disp3dcnt & 0x4000), opaque = false, any = false;     // (the clear image has flags of its own)
+    for (const uint8_t t : J.fog_table) any = any || (t & 0x7F);
+    if (J.valid)
+        for (const GxPoly& p : J.polys) {
+            const uint32_t alpha = p.attr >> 16 & 31;
+            flag = flag || (p.attr & 0x8000);
+            opaque = opaque || !p.translucent || alpha == 31 || !alpha;
+        }
+    return J.disp3dcnt & ~((flag && any ? 0u : 0x80u) | (opaque ? 0u : 0x20u));
+}
+
 enum : uint8_t { TEXEL_CLEAR = 1, TEXEL_PART = 2, TEXEL_FULL = 4, TEXEL_ANY = 7 };     // alpha 0, 1-30, 31
 
 // The kinds of texel in a texture. tex: the 512 KiB of the slots; param: TEXIMAGE_PARAM, of a format (bits 26-28) not 0.
