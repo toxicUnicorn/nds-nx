@@ -669,8 +669,10 @@ pub fn build(a: &Request, say: &(dyn Fn(&str) + Sync)) -> Result<PathBuf, String
     base.extend(["-ffunction-sections", "-fdata-sections", "-D__SWITCH__", "-DNDEBUG", "-DNDS_NO_DEBUG", "-std=gnu++20"].map(String::from));
     base.push(format!("-I{}", s(&rt)));
     let mut game = base.clone();
-    game.extend(["-fPIC".into(), a.opt.clone(), "-g0".into(), "-Wno-unused-label".into(), "-Wno-unused-variable".into(),
-                 "-Wno-unused-but-set-variable".into()]);
+    // what is hardly ever run is put apart from the rest (arm.h: ARM_COLD, ARM_UNLIKELY): an eighth less to go through the
+    // console's instruction cache
+    game.extend(["-fPIC", &a.opt, "-freorder-blocks", "-freorder-blocks-and-partition", "-g0", "-Wno-unused-label", "-Wno-unused-variable",
+                 "-Wno-unused-but-set-variable"].map(String::from));
     let mut hot: Vec<String> = game.iter().filter(|x| !["-O0", "-O1", "-Os"].contains(&x.as_str())).cloned().collect();
     hot.push("-O2".into());
     let mut own = base.clone();

@@ -10,6 +10,7 @@ pub mod arm;
 pub mod cpp;
 pub mod discover;
 pub mod ir;
+pub mod locals;
 pub mod memory;
 pub mod recompile;
 pub mod rom;

@@ -25,7 +25,8 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import build                                            # noqa: E402
 import runenv                                           # noqa: E402
 
-VARIANTS = [("all on", ""), ("no fold", "fold"), ("no flags", "flags"), ("no calls", "calls"), ("no blocks", "blocks"), ("none", "all")]
+VARIANTS = [("all on", ""), ("no fold", "fold"), ("no flags", "flags"), ("no calls", "calls"), ("no blocks", "blocks"),
+            ("no regs", "regs"), ("none", "all")]
 
 
 def main():

@@ -8,7 +8,8 @@ Needs Python 3.10+, Ninja (pip install ninja) and the Switch's compiler: devkitP
 
   --title T      the name in the Homebrew Menu (the cartridge's otherwise)
   --icon X.jpg   its icon, a 256x256 JPEG (the cartridge's otherwise)
-  --opt=-O2      twice the compile time for some 2% of speed (-O1 otherwise)
+  --opt=-O2      1.7 times the compile time; 2% faster on a PC, some 10% of the game's own code by a model of the
+                 console's caches, not measured there yet (-O1 otherwise)
   --no-rom       the dump stays out: then it goes beside the .nro, as NAME.nds
   --jobs N       how many cores
   --log FILE     a log of the game played (log.txt beside its saves): the places it says were interpreted are
@@ -121,7 +122,9 @@ def write_ninja(path, cc, recomp, opt, info=None, tools=""):
     rt, here = os.path.join(ROOT, "ndskit", "runtime"), os.path.join(ROOT, "platform", "switch")
     base = cc["compile"] + ["-ffunction-sections", "-fdata-sections", "-D__SWITCH__", "-DNDEBUG", "-DNDS_NO_DEBUG", "-std=gnu++20",
                             "-I" + rt] + (["-DNDS_TOOLCHAIN=" + tools] if tools else [])   # (another compiler: all again)
-    game = base + ["-fPIC", opt, "-g0", "-Wno-unused-label", "-Wno-unused-variable", "-Wno-unused-but-set-variable"]
+    # what is hardly ever run is put apart from the rest (ARM_COLD, ARM_UNLIKELY): an eighth less to go through the console's
+    # instruction cache
+    game = base + ["-fPIC", opt, "-freorder-blocks", "-freorder-blocks-and-partition", "-g0", "-Wno-unused-label", "-Wno-unused-variable", "-Wno-unused-but-set-variable"]
     own = base + ["-fPIE", "-O2"]
     out = ["ninja_required_version = 1.5", "",
            # NDS_CCACHE: a compiler cache to call the compiler through (a developer's: the same runtime, or a game's

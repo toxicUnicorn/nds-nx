@@ -3,6 +3,7 @@
 //! `goto` crosses an initialisation.
 use crate::arm::{Mode, Op, Shift, AL};
 use crate::ir::*;
+use crate::locals::{self, Line, LOAD, LOAD_ASIDE, SAVE, SAVE_ASIDE};
 
 pub struct Cpp<'a> {
     /// The namespace of the program's module, for an overlay's calls into it.
@@ -10,9 +11,14 @@ pub struct Cpp<'a> {
     /// The address its code was looked at, for code that is found elsewhere as the game runs (`recompile::Moving`):
     /// every address of its own is then written as that one plus `M_`, how far the code has moved.
     pub moves: Option<u32>,
+    /// Registers may live in the function's own variables (Opts::regs): the ARM9's alone, as a store of the ARM7's can halt it
+    /// (HALTCNT), and an interrupt then looks at all of its state.
+    pub locals: bool,
 }
 
 thread_local! {
+    /// The function being written has its registers in its own variables (locals.rs).
+    static LOCALS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// `Cpp::moves` of the function being written.
     static MOVES: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
 }
@@ -27,6 +33,19 @@ fn place(v: u32) -> String {
             format!("(M_ + {})", hex(v)),
         _ => hex(v),
     }
+}
+
+/// A mark for locals.rs, where it is asked.
+fn mark(m: char) -> String {
+    if LOCALS.get() { m.into() } else { String::new() }
+}
+
+/// Is this still the function in memory (ARM_STILL)?
+fn still(index: usize, key: &str) -> String {
+    if LOCALS.get() {
+        return format!("if (ARM_UNLIKELY(valid[{index}] != ARM_THERE)) {{ {SAVE_ASIDE}if (arm_resumed(c, here | ({index}), {key})) return; }}");
+    }
+    format!("ARM_STILL(c, {index}, {key});")
 }
 
 /// What a switch over addresses looks at: its cases are constants, the code's addresses before it moved.
@@ -269,8 +288,8 @@ impl Cpp<'_> {
 
     fn leave(&self, b: &Body, to: Target) -> String {
         match (self.function(to), to) {
-            (Some(f), Target::Own(k) | Target::Program(k) | Target::Unknown(k)) => format!("{} {}", self.direct(&f, k), self.back(b)),
-            (None, Target::Own(k) | Target::Program(k) | Target::Unknown(k)) => format!("arm_jump(c, {}); {}", place(k), self.back(b)),
+            (Some(f), Target::Own(k) | Target::Program(k) | Target::Unknown(k)) => format!("{}{} {}", mark(SAVE_ASIDE), self.direct(&f, k), self.back(b)),
+            (None, Target::Own(k) | Target::Program(k) | Target::Unknown(k)) => format!("{}arm_jump(c, {}); {}", mark(SAVE_ASIDE), place(k), self.back(b)),
         }
     }
 
@@ -281,6 +300,13 @@ impl Cpp<'_> {
     }
 
     fn goto(&self, b: &Body, to: u32, poll: bool) -> String {
+        if poll && LOCALS.get() {
+            let key = place(to | b.thumb as u32);
+            return format!(
+                "if (ARM_UNLIKELY(--c.budget < 0)) {{ {SAVE_ASIDE}arm_poll(c); ARM_STILL(c, {}, {key}); {LOAD_ASIDE}}} goto L_{to:08X};",
+                b.index
+            );
+        }
         if poll {
             return format!("ARM_LOOP(c, {}, {}); goto L_{to:08X};", b.index, place(to | b.thumb as u32));
         }
@@ -374,25 +400,26 @@ impl Cpp<'_> {
         };
         put!(o, "{{ {pre}");
         match then {
-            Then::Exception => put!(o, "arm_exception_return(c, {v}); return; }}"),
-            Then::Return if b.own_returns.is_empty() => put!(o, "c.pc = {key}; return; }}"),
+            Then::Exception => put!(o, "{}arm_exception_return(c, {v}); return; }}", mark(SAVE_ASIDE)),
+            Then::Return if b.own_returns.is_empty() => put!(o, "c.pc = {key}; {}return; }}", mark(SAVE_ASIDE)),
             Then::Return => {
                 put!(o, "const uint32_t x = {key}; switch ({}) {{ {} }} c.pc = x; return; }}", unmoved("x"), self.cases(b, &b.own_returns));
             }
             Then::Switch { cases, poll } => {
                 let poll = match poll {
                     true if self.moves.is_some() => format!("ARM_POLL(c); ARM_STILL(c, {}, x); ", b.index),
+                    true if LOCALS.get() => format!("if (ARM_UNLIKELY(--c.budget < 0)) {{ {SAVE_ASIDE}arm_poll(c); {LOAD_ASIDE}}} "),
                     true => "ARM_POLL(c); ".into(),
                     false => String::new(),
                 };
-                put!(o, "const uint32_t x = {key}; {poll}switch ({}) {{ {} default: arm_jump(c, x); {} }} }}", unmoved("x"), self.cases(b, cases), self.back(b));
+                put!(o, "const uint32_t x = {key}; {poll}switch ({}) {{ {} default: {}arm_jump(c, x); {} }} }}", unmoved("x"), self.cases(b, cases), mark(SAVE_ASIDE), self.back(b));
             }
             Then::Goto { to, poll } => put!(o, "{} }}", self.goto(b, *to, *poll)),
             Then::Jump(t) => match t.and_then(|t| self.function(t).zip(Some(t))) {
                 Some((f, Target::Own(k) | Target::Program(k) | Target::Unknown(k))) => {
-                    put!(o, "const uint32_t x = {key}; if (x == {}) {} else arm_jump(c, x); {} }}", place(k), self.direct(&f, k), self.back(b));
+                    put!(o, "const uint32_t x = {key}; {}if (x == {}) {} else arm_jump(c, x); {} }}", mark(SAVE_ASIDE), place(k), self.direct(&f, k), self.back(b));
                 }
-                None => put!(o, "arm_jump(c, {key}); {} }}", self.back(b)),
+                None => put!(o, "{{ const uint32_t x = {key}; {}arm_jump(c, x); }} {} }}", mark(SAVE_ASIDE), self.back(b)),
             },
             Then::Call { lr, expect, back, by_hand, fresh, after } => {
                 let mut call = match expect.and_then(|t| self.function(t).zip(Some(t))) {
@@ -406,7 +433,7 @@ impl Cpp<'_> {
                     call.push_str(" ARM_LEFT(c);");
                 }
                 let lr = if *lr { format!("{} = {}; ", reg(14), place(*back)) } else { String::new() };
-                put!(o, "const uint32_t x = {key}; {lr}ARM_POLL(c); {}", self.call(b, &call, *back));
+                put!(o, "const uint32_t x = {key}; {lr}{}ARM_POLL(c); {}{}", mark(SAVE), self.call(b, &call, *back), mark(LOAD));
                 match after {
                     After::Next => {}
                     After::Goto(to) => put!(o, " goto L_{to:08X};"),
@@ -511,6 +538,9 @@ impl Cpp<'_> {
                 let (pre, moved) = block(*b);
                 put!(o, "{{ {pre}");
                 let n = b.list.count_ones();
+                if *user {
+                    o.push_str(&mark(SAVE));
+                }
                 if fast && !*user && n > 1 {
                     // (all at once where it can)
                     put!(o, "uint32_t w_[{n}]; ldm(a, w_, {n}); ");
@@ -525,6 +555,9 @@ impl Cpp<'_> {
                         put!(o, "{} = ld32({}); ", reg(r), word(k));
                     }
                 }
+                if *user {
+                    o.push_str(&mark(LOAD));
+                }
                 if b.writeback {
                     put!(o, "{} = {moved}; ", reg(b.base));
                 }
@@ -533,6 +566,9 @@ impl Cpp<'_> {
             Act::StoreBlock { values, block: b } => {
                 let (pre, moved) = block(*b);
                 put!(o, "{{ {pre}");
+                if values.iter().any(|v| matches!(v, Stored::User(_))) {
+                    o.push_str(&mark(SAVE_ASIDE));
+                }
                 let text: Vec<String> = values
                     .iter()
                     .map(|v| match v {
@@ -554,28 +590,31 @@ impl Cpp<'_> {
                 }
                 o.push('}');
             }
-            Act::ReadPsr { rd, spsr } => put!(o, "{} = arm_get_{}(c);", reg(*rd), if *spsr { "spsr" } else { "cpsr" }),
+            // (the SPSR of a mode that has none is the CPSR)
+            Act::ReadPsr { rd, spsr } => put!(o, "{}{} = arm_get_{}(c);", mark(SAVE_ASIDE), reg(*rd), if *spsr { "spsr" } else { "cpsr" }),
             Act::WritePsr { value, spsr, mask } => {
-                put!(o, "arm_set_{}(c, {}, {mask});", if *spsr { "spsr" } else { "cpsr" }, val(*value));
+                put!(o, "{}arm_set_{}(c, {}, {mask});", mark(SAVE), if *spsr { "spsr" } else { "cpsr" }, val(*value));
                 if !spsr && mask & 1 != 0 {
                     o.push_str(" ARM_POLL(c);"); // it may let interrupts in
                 }
+                put!(o, " {}", mark(LOAD));
             }
             Act::ReadCp15 { rd, at: [op1, n, m, op2] } => {
                 let read = format!("arm_cp15_read(c, {op1}, {n}, {m}, {op2})");
                 match rd {
                     Some(rd) => put!(o, "{} = {read};", reg(*rd)),
-                    None => put!(o, "arm_set_nzcv(c, {read});"),
+                    None => put!(o, "{}arm_set_nzcv(c, {read}); {}", mark(SAVE), mark(LOAD)),
                 }
             }
             Act::WriteCp15 { value, at: [op1, n, m, op2], still } => {
-                put!(o, "arm_cp15_write(c, {op1}, {n}, {m}, {op2}, {});", val(*value));
+                put!(o, "{}arm_cp15_write(c, {op1}, {n}, {m}, {op2}, {});", mark(SAVE), val(*value));
                 if let Some(a) = still {
                     put!(o, " ARM_STILL(c, {}, {});", b.index, place(*a));
                 }
+                o.push_str(&mark(LOAD));
             }
-            Act::Swi { number, back } => put!(o, "arm_swi(c, {number}, {});", place(*back)),
-            Act::Undefined => put!(o, "arm_undefined(c, {});", place(s.pc | b.thumb as u32)),
+            Act::Swi { number, back } => put!(o, "{}arm_swi(c, {number}, {}); {}", mark(SAVE), place(*back), mark(LOAD)),
+            Act::Undefined => put!(o, "{}arm_undefined(c, {});", mark(SAVE_ASIDE), place(s.pc | b.thumb as u32)),
             Act::Goto { lr, to, poll } => {
                 lr_first(o, lr);
                 o.push_str(&self.goto(b, *to, *poll));
@@ -589,8 +628,9 @@ impl Cpp<'_> {
                     (Some(f), Target::Own(k) | Target::Program(k) | Target::Unknown(k)) => self.direct(&f, *k),
                     (None, Target::Own(k) | Target::Program(k) | Target::Unknown(k)) => format!("arm_call(c, {});", place(*k)),
                 };
-                put!(o, "{} = {}; ARM_POLL(c); {}", reg(14), place(*back), self.call(b, &call, *back));
+                put!(o, "{} = {}; {}ARM_POLL(c); {}", reg(14), place(*back), mark(SAVE), self.call(b, &call, *back));
                 o.push_str(if *saves { " arm_context_saved(c);" } else { "" });
+                o.push_str(&mark(LOAD));
             }
             Act::Pc { value, interwork, then } => self.pc(o, b, value, *interwork, then),
         }
@@ -622,16 +662,18 @@ impl Cpp<'_> {
         put!(o, "void {}(ArmContext& c) {{\n", name(key));
         self.begin(o, key);
         put!(o, "    ARM_GUARD(c, {});\n", b.index);
-        if b.steps[0].pc != b.entry {
-            put!(o, "    goto L_{:08X};\n", b.entry);
-        }
+        // (a context that is loaded later, or a jump by hand that comes back, goes on in the middle of the function: rare
+        // ones, left as they are)
+        LOCALS.set(b.regs && self.locals && self.moves.is_none() && b.landings.is_empty() && b.own_returns.is_empty());
+        let (mut lines, whole) = (Vec::new(), std::mem::take(o));
         let mut act = String::new();
         for s in &b.steps {
+            o.clear();
             if s.label {
                 put!(o, "L_{:08X}:\n", s.pc);
             }
             if s.check {
-                put!(o, "    ARM_STILL(c, {}, {});\n", b.index, place(s.pc | b.thumb as u32));
+                put!(o, "    {}\n", still(b.index, &place(s.pc | b.thumb as u32)));
             }
             act.clear();
             self.act(&mut act, b, s);
@@ -648,6 +690,23 @@ impl Cpp<'_> {
                 Next::Goto(a) => put!(o, "    goto L_{a:08X};\n"),
                 Next::Leave(t) => put!(o, "    {}\n", self.leave(b, t)),
             }
+            let on = match &s.act {
+                Act::Goto { .. } | Act::Leave { .. } => false,
+                Act::Pc { then: Then::Call { after, .. }, .. } => *after == After::Next,
+                Act::Pc { .. } => false,
+                _ => true,
+            };
+            lines.push(Line { text: o.clone(), maybe: s.cond != AL, falls: s.next == Next::Step && (on || s.cond != AL) });
+        }
+        *o = whole;
+        let begin = if b.steps[0].pc != b.entry { format!("    goto L_{:08X};\n", b.entry) } else { String::new() };
+        if LOCALS.replace(false) {
+            let at: Vec<u32> = b.steps.iter().map(|s| s.pc).collect();
+            let (head, text) = locals::place(lines, &at, b.entry);
+            put!(o, "{head}{begin}{}", text.concat());
+        } else {
+            put!(o, "{begin}");
+            lines.iter().for_each(|l| o.push_str(&l.text));
         }
         o.push('}');
     }
@@ -667,7 +726,7 @@ mod tests {
 
     fn text(words: &[u32], fold: bool) -> String {
         let mut o = String::new();
-        Cpp { program: "p", moves: None }.emit(&mut o, &body(words, fold));
+        Cpp { program: "p", moves: None, locals: false }.emit(&mut o, &body(words, fold));
         o
     }
 
@@ -698,7 +757,7 @@ mod tests {
     fn code_that_moves_says_its_own_addresses_from_where_it_is() {
         let moving = |words: &[u32]| {
             let mut o = String::new();
-            Cpp { program: "p", moves: Some(0x0200_0000) }.emit(&mut o, &body(words, true));
+            Cpp { program: "p", moves: Some(0x0200_0000), locals: false }.emit(&mut o, &body(words, true));
             o
         };
         // l: subs r0, r0, #1; bne l; add r1, pc, #4; mov r2, pc; ldr r3, =; bx lr; the constant is an address like its own
@@ -725,7 +784,7 @@ mod tests {
     fn without(words: &[u32], names: &str) -> String {
         let mut o = String::new();
         let b = crate::ir::tests::lowered(words, crate::arm::Arch::V5TE, Opts::ALL.without(names).unwrap());
-        Cpp { program: "p", moves: None }.emit(&mut o, &b);
+        Cpp { program: "p", moves: None, locals: false }.emit(&mut o, &b);
         o
     }
 

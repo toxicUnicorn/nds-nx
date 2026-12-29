@@ -1,7 +1,7 @@
 """Whether games run once converted: each cartridge converted, built for this computer and played without a window.
 
     python tools/validate.py ROM.nds|FOLDER ... [--frames 3600] [--jobs N] [--at-once 2] [--work DIR]
-                             [--report FILE.json] [--input SCRIPT] [--off fold,flags,calls,blocks|all]
+                             [--report FILE.json] [--input SCRIPT] [--off fold,flags,calls,blocks,regs|all]
 
 Needs g++, CMake, Ninja and core/bin/nds-core (Linux or WSL). Each game is played four times with the same input:
 
@@ -194,7 +194,7 @@ def main():
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 2), help="for each game")
     ap.add_argument("--at-once", type=int, default=2, help="how many games")
     ap.add_argument("--opt", default="-O0", help="the recompiled code's optimisation")
-    ap.add_argument("--off", default="", help="the core's optimisations off: fold,flags,calls,blocks or all (to tell which one a fault comes of)")
+    ap.add_argument("--off", default="", help="the core's optimisations off: fold,flags,calls,blocks,regs or all (to tell which one a fault comes of)")
     ap.add_argument("--conservative", action="store_true", help="the same as --off all")
     ap.add_argument("--profiles", help="profile.py's folder: each game converted with its profile, when it has one")
     ap.add_argument("--input", help="as platform/headless takes it (default: touches, A and START)")

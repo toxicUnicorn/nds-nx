@@ -10,9 +10,9 @@ the program, and the runtime runs the same calls recompiled and interpreted. Eve
 memory must be armemu's. A seed is all it takes to make its program again: only failures are kept
 (DIR/failures.txt), with the seed and the function.
 
-    python tests/fuzz.py --off flags                            the core's optimisations off: fold, flags, calls, blocks
-    python tests/fuzz.py --matrix short|all                     the same programs with none off, all, each by itself (6
-                                                                ways), or every set of them (16): each way against armemu
+    python tests/fuzz.py --off flags                            the core's optimisations off: fold, flags, calls, blocks, regs
+    python tests/fuzz.py --matrix short|all                     the same programs with none off, all, each by itself (7
+                                                                ways), or every set of them (32): each way against armemu
     python tests/fuzz.py --minimise SEED:CPU:KEY [--funcs N] [--off X]
                                                                 the failing function made as small as it still fails,
                                                                 kept in tests/regressions/ (its instructions, and X)
@@ -42,9 +42,9 @@ RT = os.path.join(ROOT, "ndskit", "runtime")
 ARM_BASE, THUMB_BASE, COUNT = 11, 7, 12                 # registers the random code does not write
 MOVING = 10                                             # a copy of ARM_BASE that loads and stores may move
 THUMB_COUNT = 6
-OFF = ("fold", "flags", "calls", "blocks")              # the core's optimisations (ir.rs, Opts)
-WAYS = [",".join(x) for n in range(5) for x in itertools.combinations(OFF, n)]      # every set of them off
-SHORT = [w for w in WAYS if w.count(",") in (0, 3)]     # none, each by itself, all
+OFF = ("fold", "flags", "calls", "blocks", "regs")      # the core's optimisations (ir.rs, Opts)
+WAYS = [",".join(x) for n in range(len(OFF) + 1) for x in itertools.combinations(OFF, n)]      # every set of them off
+SHORT = [w for w in WAYS if w.count(",") in (0, len(OFF) - 1)]     # none, each by itself, all
 
 
 def writes(ins):
@@ -697,7 +697,7 @@ def main():
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 2))
     ap.add_argument("--minimise", metavar="SEED:CPU:KEY")
     ap.add_argument("--regressions", action="store_true")
-    ap.add_argument("--off", default="", help="the core's optimisations off: fold,flags,calls,blocks or all")
+    ap.add_argument("--off", default="", help="the core's optimisations off: fold,flags,calls,blocks,regs or all")
     ap.add_argument("--matrix", choices=("short", "all"))
     ap.add_argument("--out")
     a = ap.parse_args()

@@ -6,7 +6,7 @@ Needs g++ and core/bin/nds-core (Linux or WSL). `fold` makes a literal a constan
 `calls` goes straight to a function that is known, `blocks` moves the words of ldm and stm at once (core/src/ir.rs, Opts).
 A case is a function, calls of it (some with the code written over in between) and what each must leave, written down
 here from the ARM ARM and GBATEK. It says whether its optimisation acts on it: then the C++ with that one off must be
-another; else the same. Each runs on both CPUs with every set of them off (16), and must leave what is written down, by
+another; else the same. Each runs on the CPUs it is for with every set of them off (32), and must leave what is written down, by
 armemu too. Then the options of the recompiler themselves, and what makes a matrix of tests/fuzz.py no proof.
 
 A case that fails is written to DIR/<case>.json: python tests/fuzz.py --minimise makes it small and keeps it."""
@@ -356,6 +356,88 @@ stored([0, 1], True)
 stored([1, 2], False)
 
 
+# ---- regs -------------------------------------------------------------------------------------------
+@case("a sum over a loop with a safe point", "regs", True, (9,))
+def _(a):
+    a.label("again")
+    a.dp("add", 0, 0, rm=1)
+    a.dp("sub", 2, 2, imm=1, s=True)
+    a.b("again", cond=NE)
+    a.bx(14)
+    return [call({"r0": 15, "r1": 3, "r2": 0, "f": Z | C}, r0=0, r1=3, r2=5, f=N | V),
+            call({"r0": 0x1001, "r1": 1, "r2": 0, "f": Z | C}, r0=1, r1=1, r2=0x1000, f=0)]     # (past many a safe point)
+
+
+@case("a call changes what is kept", "regs", True, (9,))
+def _(a):
+    a.push([4, 14])
+    a.dp("mov", 4, rm=0)
+    a.b("twice", link=True)
+    a.dp("add", 0, 0, rm=4)
+    a.pop([4, 14])
+    a.bx(14)
+    a.label("twice")
+    a.dp("add", 0, 0, rm=0, s=True)
+    a.dp("mov", 1, imm=9)
+    a.bx(14)
+    return [call({"r0": 15, "r1": 9, "r4": 77, "f": 0}, r0=5, r1=1, r4=77, f=0), call({"r0": 0x80000000, "r1": 9, "r4": 78, "f": Z | C | V}, r0=0x80000000, r4=78, f=0)]
+
+
+@case("a call that may not be made", "regs", True, (9,))
+def _(a):
+    a.push([4, 14])
+    a.dp("mov", 4, imm=7)
+    a.dp("cmp", rn=0, imm=0)
+    a.b("changes", link=True, cond=EQ)
+    a.dp("add", 2, 4, rm=3)
+    a.pop([4, 14])
+    a.bx(14)
+    a.label("changes")
+    a.dp("mov", 3, imm=100)
+    a.dp("mov", 4, imm=50)
+    a.bx(14)
+    return [call({"r2": 150, "r3": 100}, r0=0, r3=1), call({"r2": 8, "r3": 1}, r0=1, r3=1), call({"r2": 150, "r3": 100}, r0=0, r3=2)]
+
+
+@case("written on one of two ways", "regs", True, (9,))
+def _(a):
+    a.push([14])
+    a.dp("cmp", rn=0, imm=0)
+    a.b("else", cond=EQ)
+    a.b("sets", link=True)
+    a.b("both")
+    a.label("else")
+    a.dp("mov", 2, imm=1)
+    a.label("both")
+    a.pop([14])
+    a.bx(14)
+    a.label("sets")
+    a.dp("mov", 2, imm=2)
+    a.bx(14)
+    return [call({"r2": 1}, r0=0, r2=9), call({"r2": 2}, r0=1, r2=9), call({"r2": 1}, r0=0, r2=8)]
+
+
+@case("the flags told and set as a word", "regs", True, (9,))
+def _(a):
+    a.dp("add", 0, 0, rm=1, s=True)
+    a.mrs(2)
+    a.dp("cmp", rn=3, imm=0)
+    a.mrs(4)
+    a.bx(14)
+    return [call({"r0": NONE, "r1": 0x7FFFFFFF, "r2": 0x8000001F, "r3": 1, "r4": 0x2000001F, "f": C}, r0=0x80000000, r1=0x7FFFFFFF, r3=1, f=0),
+            call({"r0": 0, "r1": 0, "r2": 0x4000001F, "r3": 0, "r4": 0x6000001F, "f": Z | C}, r0=0, r1=0, r3=0, f=0)]
+
+
+@case("a loop of the ARM7", "regs", False, (7,))
+def _(a):
+    a.label("again")
+    a.dp("add", 0, 0, rm=1)
+    a.dp("sub", 2, 2, imm=1, s=True)
+    a.b("again", cond=NE)
+    a.bx(14)
+    return [call({"r0": 15, "r1": 3, "r2": 0}, r0=0, r1=3, r2=5), call({"r0": 7, "r1": 3, "r2": 0}, r0=1, r1=3, r2=2)]
+
+
 # ---- the run ----------------------------------------------------------------------------------------
 class Names(dict):
     """One case's labels in a program of all of them."""
@@ -485,7 +567,7 @@ def cpu_run(cpu, runner, out, count, jobs):
         other = texts[""].get(shown) != texts[opt].get(shown)
         count("ARM%d, %s: %s" % (cpu, name, opt), shown in texts[""] and other == acts, "makes %s code" % ("other" if other else "the same"))
         print("%-7s %-52s ARM%d  %-8s %2d calls  %s" % (opt, name, cpu, "acts" if acts else "does not", sum("r" in x for x in script),
-                                                       "wrong" if name in wrong or name in fails else "right in all 16"))
+                                                       "wrong" if name in wrong or name in fails else "right in all 32"))
         if name in wrong:                               # (as tests/fuzz.py keeps a case; its program is this whole one)
             with open(os.path.join(out, "fuzz-%s-%d-%s.json" % (opt, cpu, re.sub(r"\W+", "-", name).strip("-"))), "w", newline="\n") as f:
                 json.dump({"version": fuzz.VERSION, "seed": 1, "cpu": cpu, "key": "%08X" % key, "label": name, "bases": [], "small": [], "off": wrong[name],
@@ -519,7 +601,7 @@ def options(core, path, keys, out, count):
     count("--read-literals is --off fold", made("literals", "--read-literals")[1] == fold != plain)
     count("the order of the names is nothing", made("ab", "--off", "fold,flags")[1] == made("ba", "--off", "flags,fold")[1] != fold)
     everything = made("all", "--off", "all")[1]
-    count("all is the four", made("four", "--off", "fold,flags,calls,blocks")[1] == everything != plain)
+    count("all is the five", made("five", "--off", "fold,flags,calls,blocks,regs")[1] == everything != plain)
     # --plain: one function without them, the others as they were; all of them so: as --off all
     with open(os.path.join(out, "one.txt"), "w") as f:
         f.write("%X\n" % keys[0])
@@ -540,7 +622,7 @@ def matrices(count):
 
     def told(r, wanted=((1, 9),), ways=fuzz.SHORT):
         return fuzz.matrix_faults(r, list(wanted), ways)
-    count("6 ways and 16", (len(fuzz.SHORT), len(fuzz.WAYS), len(set(fuzz.WAYS))) == (6, 16, 16))
+    count("7 ways and 32", (len(fuzz.SHORT), len(fuzz.WAYS), len(set(fuzz.WAYS))) == (7, 32, 32))
     count("a good matrix", told(rows()) == [])
     left = rows()
     del left[1, 9, "calls"]
@@ -610,7 +692,7 @@ def kept(out, count):
         with open(os.path.join(folder, "big.json")) as f:
             c = json.load(f)
         count("made small: what the failure needs is left, and the rest is not", c["code"] == code[:16].hex() + "0000a0e1" + code[20:].hex(), c["code"])
-        count("... with what was off, and the ways it fails in", c["off"] == "fold" and len(c["fails with off"]) == 8 and "fold" in c["fails with off"]
+        count("... with what was off, and the ways it fails in", c["off"] == "fold" and len(c["fails with off"]) == 16 and "fold" in c["fails with off"]
               and not any("flags" in x for x in c["fails with off"]) and c["fails alone built plain"] is False, c)
     finally:
         fuzz.REGRESSIONS, fuzz.Runner = real

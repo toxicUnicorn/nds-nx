@@ -322,7 +322,7 @@ impl Module {
 
     fn source(&self, funcs: &[Arc<Function>]) -> (String, Vec<(u32, &'static str)>) {
         let moves = self.overlay.as_ref().filter(|_| self.moves).map(|o| o.1.seg.base);
-        let cpp = Cpp { program: self.program.as_ref().map_or("", |p| &p.0), moves };
+        let cpp = Cpp { program: self.program.as_ref().map_or("", |p| &p.0), moves, locals: self.cpu == Cpu::Arm9 };
         let (ns, mut left) = (self.ns(), Vec::new());
         let mut o = format!("#include \"{ns}_funcs.h\"\n\nnamespace {ns} {{\nusing namespace nds{};\n\n", number(self.cpu));
         for (k, f) in funcs.iter().enumerate() {

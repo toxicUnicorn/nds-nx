@@ -1,7 +1,7 @@
 //! nds-core recompile GAME.nds --out DIR [--jobs N] [--rounds N] [--entries LOG] [--read-literals]
 //!     --entries: a log of the game played, whose interpreted places are functions to look for
 //!     --read-literals: no constant taken from the program, each is read as it runs (to tell a fault of that apart)
-//!     --off fold,flags,calls,blocks|all: optimisations off (to tell which one a fault comes of)
+//!     --off fold,flags,calls,blocks,regs|all: optimisations off (to tell which one a fault comes of)
 //!     --plain FILE: functions (keys in hex, a line each) built with none of them
 //!     --profile FILE: what a run showed (tools/profile.py): places to convert, landings, calls to make direct, hot code
 //!     --coverage FILE: how often each instruction form and each kind of IR step occurs

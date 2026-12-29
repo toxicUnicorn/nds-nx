@@ -219,6 +219,8 @@ pub struct Body {
     pub landings: Vec<u32>,
     /// Blocks of words (ldm, stm, push, pop) move at once where memory lets them (Opts::blocks).
     pub blocks: bool,
+    /// Registers and flags in variables of the function's own where they can be (Opts::regs).
+    pub regs: bool,
     pub steps: Vec<Step>,
 }
 
@@ -234,12 +236,15 @@ pub struct Opts {
     pub calls: bool,
     /// A block of words (ldm, stm, push, pop) in one memory moves at once; off: word by word.
     pub blocks: bool,
+    /// Registers and flags live in the function's own variables between calls, safe points and returns (locals.rs, the
+    /// ARM9's functions alone); off: in ArmContext at every instruction.
+    pub regs: bool,
 }
 
 impl Opts {
-    pub const ALL: Opts = Opts { fold: true, flags: true, calls: true, blocks: true };
-    pub const NONE: Opts = Opts { fold: false, flags: false, calls: false, blocks: false };
-    pub const NAMES: [&'static str; 4] = ["fold", "flags", "calls", "blocks"];
+    pub const ALL: Opts = Opts { fold: true, flags: true, calls: true, blocks: true, regs: true };
+    pub const NONE: Opts = Opts { fold: false, flags: false, calls: false, blocks: false, regs: false };
+    pub const NAMES: [&'static str; 5] = ["fold", "flags", "calls", "blocks", "regs"];
 
     /// These with the named ones off ("fold,flags").
     pub fn without(mut self, names: &str) -> Result<Opts, String> {
@@ -249,8 +254,9 @@ impl Opts {
                 "flags" => self.flags = false,
                 "calls" => self.calls = false,
                 "blocks" => self.blocks = false,
+                "regs" => self.regs = false,
                 "all" => self = Opts::NONE,
-                _ => return Err(format!("{n}: no such optimisation (fold, flags, calls, blocks, all)")),
+                _ => return Err(format!("{n}: no such optimisation (fold, flags, calls, blocks, regs, all)")),
             }
         }
         Ok(self)
@@ -893,7 +899,7 @@ pub fn lower(around: &Around, f: &Function) -> Result<Body, Unsupported> {
         steps.push(Step { pc: i.pc, check: false, label: labels.contains(&i.pc), cond: i.cond, act, next });
     }
     l.mark_checks(&flow, &mut steps, &landings);
-    Ok(Body { entry: f.entry, thumb: f.thumb, index: around.own[&f.key()], own_returns: l.own_returns, landings, blocks: around.opts.blocks, steps })
+    Ok(Body { entry: f.entry, thumb: f.thumb, index: around.own[&f.key()], own_returns: l.own_returns, landings, blocks: around.opts.blocks, regs: around.opts.regs, steps })
 }
 
 /// What was taken for a function is something else as it lies in the cartridge: a game may decipher a function
@@ -1072,11 +1078,11 @@ pub(crate) mod tests {
     #[test]
     fn without_takes_the_names_in_any_order_and_no_others() {
         assert_eq!(off("fold,flags"), off("flags,fold"));
-        assert_eq!(off("fold,flags,calls,blocks"), Opts::NONE);
+        assert_eq!(off("fold,flags,calls,blocks,regs"), Opts::NONE);
         assert_eq!((off(""), off("all")), (Opts::ALL, Opts::NONE));
         for (k, n) in Opts::NAMES.iter().enumerate() {
             let o = off(n);
-            assert_eq!([o.fold, o.flags, o.calls, o.blocks].iter().position(|on| !on), Some(k), "{n} alone is off");
+            assert_eq!([o.fold, o.flags, o.calls, o.blocks, o.regs].iter().position(|on| !on), Some(k), "{n} alone is off");
         }
         for n in ["unknown", "fold,unknown", "Fold", " fold"] {
             assert!(Opts::ALL.without(n).is_err(), "{n:?}");

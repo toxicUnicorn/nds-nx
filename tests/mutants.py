@@ -41,6 +41,7 @@ RUST = "1.100.1"
 # module: (package, file, the functions whose mutants are asked for)
 MODULES = {
     "ir": ("nds-core", "core/src/ir.rs", "may_change_memory|flags_of|foldable|mark_checks|live_flags|::block"),
+    "locals": ("nds-core", "core/src/locals.rs", "renamed|used|labels|copies|place"),
     "rom": ("nds-core", "core/src/rom.rs", "part|blz|copied|Rom::segments"),
     "memory": ("nds-core", "core/src/memory.rs", "index|inside|crosses|slice"),
     "recompile": ("nds-core", "core/src/recompile.rs", "ranges|crc32|::files|emit"),

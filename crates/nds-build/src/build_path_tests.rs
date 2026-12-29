@@ -245,10 +245,11 @@ fn each_change_costs_its_own_work_and_no_more() {
     d.settle();
     d.step("a byte of the cartridge, and again", &[], 0);
 
-    // 4: --conservative and back: the constant is read as the program runs, and is in the code again
+    // 4: --conservative and back: the constant is read as the program runs, and is in the code again (the overlay's function
+    // too: its registers in variables of its own, or not)
     for on in [true, false] {
         d.ask.conservative = on;
-        let b = d.step(if on { "--conservative" } else { "without it again" }, &just(&["build_info.cpp", "p_arm9_000.cpp", "p_arm9_table.cpp"]), 1);
+        let b = d.step(if on { "--conservative" } else { "without it again" }, &just(&["build_info.cpp", "p_arm9_000.cpp", "p_arm9_ov0_000.cpp", "p_arm9_table.cpp"]), 1);
         assert!(said(&b, "== recompiling"));
     }
 
