@@ -770,12 +770,11 @@ static uint32_t g_cp15[8][16][16][8];
 static uint32_t g_cp15_control = 0x00052078u;
 
 // The DTCM where the BIOS leaves it, with the stacks it gives in it: until the program moves it.
-void nds_boot_tcm() { g_cp15[0][9][1][0] = 0x0300000Au; g_dtcm_base = 0x03000000u; g_dtcm_size = 0x4000u; }
+void nds_boot_tcm() { g_cp15[0][9][1][0] = 0x0300000Au; nds_set_dtcm(0x03000000u, 0x4000u); }
 
 static void tcm_update() {
     uint32_t r = g_cp15[0][9][1][0];
-    g_dtcm_base = r & 0xFFFFF000u;
-    g_dtcm_size = (g_cp15_control >> 16 & 1) ? 0x4000u : 0;
+    nds_set_dtcm(r & 0xFFFFF000u, (g_cp15_control >> 16 & 1) ? 0x4000u : 0);
 }
 
 uint32_t arm_cp15_read(ArmContext& c, int op1, int crn, int crm, int op2) {

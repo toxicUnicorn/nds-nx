@@ -14,6 +14,15 @@ alignas(64) uint8_t g_mem[NDS_MEM];
 uint8_t g_code_page[NDS_MEM >> 8];
 uint32_t g_dtcm_base = 0x027E0000u;            // where the SDK's crt0 puts it (CP15 c9,c1,0)
 uint32_t g_dtcm_size = 0x4000u;
+uint32_t g_main_plain[3] = {0x400000u, 0x200000u, 0x100000u};
+void nds_set_dtcm(uint32_t base, uint32_t size) {
+    g_dtcm_base = base;
+    g_dtcm_size = size;
+    uint32_t n = 0x400000u;
+    if (0x02000000u - base < size) n = 0;           // (it covers the first byte)
+    else if (size && base - 0x02000000u < n) n = base - 0x02000000u;
+    for (int k = 0; k < 3; ++k) g_main_plain[k] = n >> k;
+}
 uint32_t g_watch_lo, g_watch_len;              // no watch                // on (the runtime follows CP15's control register)
 
 // ---- the address map outside the fast paths ------------------------------------------
@@ -146,7 +155,17 @@ bool arm_identify(const ArmModule* m) {
 
 static const ArmModule* g_active[2];             // [0] the ARM9's, [1] the ARM7's
 
+// What arm_lookup answered last, by the address asked: right again while that function is still known to be in memory (its
+// module's `valid`), and forgotten when a module is moved or another one is the active one: its functions' addresses are
+// others then. A function of an overlay is kept only where the program has none of that address, which would come first.
+struct Quick { uint32_t key; const uint8_t* there; ArmFunc fn; };
+static const uint32_t kQuick = 1024;
+static const uint8_t kGone = ARM_GONE;
+static Quick g_quick[2][kQuick];
+static void forget_quick() { for (auto& c : g_quick) for (Quick& q : c) q = {0, &kGone, nullptr}; }
+
 void arm_activate(const ArmModule* m) {
+    forget_quick();
     if (g_active[m->cpu == 9 ? 0 : 1] != m) nds_trail(m->cpu, "module", m->nsegs ? m->segs[0].base : 0, (uint32_t)m->overlay);
     g_active[m->cpu == 9 ? 0 : 1] = m;
 }
@@ -386,6 +405,7 @@ void move_to(const ArmModule* m, uint32_t by) {
     List& A = g_list[m->cpu == 9 ? 0 : 1];
     A.found.erase(std::remove(A.found.begin(), A.found.end(), m), A.found.end());
     make_lists();
+    forget_quick();
 }
 
 const OvFn* moved_fn(int cpu, uint32_t key) {
@@ -435,12 +455,19 @@ const OvFn* moved_fn(int cpu, uint32_t key) {
 
 ArmFunc arm_lookup(int cpu, uint32_t key) {
     const ArmModule* m = g_active[cpu == 9 ? 0 : 1];
-    if (!m) return nullptr;
+    if (!m) return nullptr;                         // (before any is active g_quick is not filled either)
+    Quick& q = g_quick[cpu == 9 ? 0 : 1][(key >> 1) % kQuick];
+    if (q.key == key && *q.there == ARM_THERE) return q.fn;
     int i = find_func(m, key);
-    if (i >= 0 && is_there(m, (uint32_t)i)) return m->funcs[i].fn;
+    if (i >= 0 && is_there(m, (uint32_t)i)) {
+        q = {key, &m->valid[i], m->funcs[i].fn};
+        return q.fn;
+    }
     const OvFn* f = overlay_fn(cpu, key);
     if (!f) f = moved_fn(cpu, key);
-    return f ? f->m->funcs[f->i].fn : nullptr;
+    if (!f) return nullptr;
+    if (i < 0) q = {key, &f->m->valid[f->i], f->m->funcs[f->i].fn};
+    return f->m->funcs[f->i].fn;
 }
 
 // The function a module's code means by `here | i`: its CPU's overlay (0: the program), and its place there.
@@ -644,8 +671,7 @@ bool arm_check_replay(const char* path) {
     if (!ok) { std::fprintf(stderr, "%s: not a case of this version\n", path); return false; }
     arm_all_unknown();
     std::memcpy(g_mem, mem.data(), NDS_MEM);
-    g_dtcm_base = s.dtcm_base;
-    g_dtcm_size = s.dtcm_size;
+    nds_set_dtcm(s.dtcm_base, s.dtcm_size);
     // (looked for by its address: another build of the game may count its functions otherwise)
     const ArmModule* m = nullptr;
     if (s.which >> 20 == 0) m = g_active[s.c.cpu == 9 ? 0 : 1];

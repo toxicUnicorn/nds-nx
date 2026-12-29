@@ -20,6 +20,11 @@
 #include <cstring>
 
 #define ARM_UNLIKELY(x) __builtin_expect(!!(x), 0)
+#define ARM_LIKELY(x) __builtin_expect(!!(x), 1)
+#define ARM_INLINE static inline __attribute__((always_inline))
+#define ARM_APART __attribute__((noinline))
+// Hardly ever called: the compiler may put the way there apart from the code around it (-freorder-blocks-and-partition).
+#define ARM_COLD __attribute__((cold))
 
 // Banks of r13/r14 and the SPSR: user/system, FIQ, IRQ, supervisor, abort, undefined.
 enum { ARM_BANK_USR, ARM_BANK_FIQ, ARM_BANK_IRQ, ARM_BANK_SVC, ARM_BANK_ABT, ARM_BANK_UND, ARM_NBANKS };
@@ -109,6 +114,11 @@ static uint8_t* const g_swram = g_mem + NDS_SWRAM;  // shared WRAM, 32 KiB: the 
                                                     // (WRAMCNT = 3, as the SDK's boot leaves it)
 extern uint32_t g_dtcm_base;
 extern uint32_t g_dtcm_size;            // 0x4000 while CP15 enables the DTCM, else 0
+// How much of main RAM, from 0x02000000 on and before its first repetition, the ARM9 sees with no DTCM over any of it (the
+// SDK's lies past it, in a repetition: all 4 MiB): in bytes, halfwords and words, for one comparison to answer (below).
+// Set together with the DTCM's place, by nds_set_dtcm alone.
+extern uint32_t g_main_plain[3];
+void nds_set_dtcm(uint32_t base, uint32_t size);
 // A store watch (a debugging aid): every store into [g_watch_lo, +g_watch_len) is reported.
 extern uint32_t g_watch_lo, g_watch_len;
 void nds_watch_hit(int cpu, uint32_t a, uint32_t v, int size);
@@ -122,7 +132,7 @@ void nds_watch_hit(int cpu, uint32_t a, uint32_t v, int size);
 // The pages of 256 bytes that hold bytes of a function whose state is known: a store there asks
 // whether it changes one (core.cpp).
 extern uint8_t g_code_page[NDS_MEM >> 8];
-void nds_code_written(uint32_t at, uint32_t n);          // offsets in g_mem
+ARM_COLD void nds_code_written(uint32_t at, uint32_t n);          // offsets in g_mem
 static inline void nds_stored(const uint8_t* p, uint32_t n) {
     const uint32_t at = (uint32_t)(p - g_mem);
     if (ARM_UNLIKELY(g_code_page[at >> 8])) nds_code_written(at, n);
@@ -156,37 +166,85 @@ void nds_journal(const uint8_t* p, uint32_t n);
 #define ARM_NO_TRIAL() do { } while (0)
 #endif
 
+// Most of what a game reads and writes is main RAM: that is looked at first, in place, and all the rest is a call. Where in
+// it, in units of 1 << UNIT bytes: an address below it, past its plain part or not aligned comes out too large.
+template <int CPU, int UNIT> ARM_INLINE bool nds_plain(uint32_t a, uint32_t& at) {
+    const uint32_t o = a - 0x02000000u;
+    if (__builtin_constant_p(o) && o >= 0x400000u) return false;    // (an address known to be elsewhere: nothing to ask)
+    at = UNIT ? o >> UNIT | o << (32 - UNIT) : o;
+    return ARM_LIKELY(at < (CPU == 9 ? g_main_plain[UNIT] : 0x400000u >> UNIT));
+}
+
 // Aligned accesses (callers align: words to 4, halfwords to 2).
-template <int CPU> static inline uint32_t nds_ld8(uint32_t a) {
+template <int CPU> ARM_APART uint32_t nds_ld8_far(uint32_t a) {
     if (uint8_t* p = nds_fast<CPU>(a)) return *p;
     return nds_io_read(CPU, a, 1) & 0xFFu;
 }
-template <int CPU> static inline uint32_t nds_ld16(uint32_t a) {
+template <int CPU> ARM_APART uint32_t nds_ld16_far(uint32_t a) {
     uint16_t v;
     if (uint8_t* p = nds_fast<CPU>(a)) { std::memcpy(&v, p, 2); return v; }
     return nds_io_read(CPU, a, 2) & 0xFFFFu;
 }
-template <int CPU> static inline uint32_t nds_ld32(uint32_t a) {
+template <int CPU> ARM_APART uint32_t nds_ld32_far(uint32_t a) {
     uint32_t v;
     if (uint8_t* p = nds_fast<CPU>(a)) { std::memcpy(&v, p, 4); return v; }
     return nds_io_read(CPU, a, 4);
 }
-template <int CPU> static inline void nds_st8(uint32_t a, uint32_t v) {
+template <int CPU> ARM_APART void nds_st8_far(uint32_t a, uint32_t v) {
     NDS_WATCH(a - g_watch_lo < g_watch_len, CPU, a, v & 0xFFu, 1);
     if (uint8_t* p = nds_fast<CPU>(a)) { NDS_JOURNAL(p, 1); *p = (uint8_t)v; nds_stored(p, 1); }
     else nds_io_write(CPU, a, v & 0xFFu, 1);
 }
-template <int CPU> static inline void nds_st16(uint32_t a, uint32_t v) {
+template <int CPU> ARM_APART void nds_st16_far(uint32_t a, uint32_t v) {
     NDS_WATCH(a - g_watch_lo < g_watch_len, CPU, a, v & 0xFFFFu, 2);
     uint16_t w = (uint16_t)v;
     if (uint8_t* p = nds_fast<CPU>(a)) { NDS_JOURNAL(p, 2); std::memcpy(p, &w, 2); nds_stored(p, 2); }
     else nds_io_write(CPU, a, v & 0xFFFFu, 2);
 }
-template <int CPU> static inline void nds_st32(uint32_t a, uint32_t v) {
+template <int CPU> ARM_APART void nds_st32_far(uint32_t a, uint32_t v) {
     NDS_WATCH(a - g_watch_lo + 3 < g_watch_len + 3, CPU, a, v, 4);
     if (uint8_t* p = nds_fast<CPU>(a)) { NDS_JOURNAL(p, 4); std::memcpy(p, &v, 4); nds_stored(p, 4); }
     else nds_io_write(CPU, a, v, 4);
 }
+
+template <int CPU> ARM_INLINE uint32_t nds_ld8(uint32_t a) {
+    uint32_t k;
+    return nds_plain<CPU, 0>(a, k) ? g_main[k] : nds_ld8_far<CPU>(a);
+}
+template <int CPU> ARM_INLINE uint32_t nds_ld16(uint32_t a) {
+    uint32_t k;
+    uint16_t v;
+    if (nds_plain<CPU, 1>(a, k)) { std::memcpy(&v, g_main + 2 * (size_t)k, 2); return v; }
+    return nds_ld16_far<CPU>(a);
+}
+template <int CPU> ARM_INLINE uint32_t nds_ld32(uint32_t a) {
+    uint32_t k, v;
+    if (nds_plain<CPU, 2>(a, k)) { std::memcpy(&v, g_main + 4 * (size_t)k, 4); return v; }
+    return nds_ld32_far<CPU>(a);
+}
+// (the store watch, and the journal of a trial, are the far ones' work)
+#if defined(NDS_NO_DEBUG) && !defined(NDS_CHECKED)
+template <int CPU> ARM_INLINE void nds_st8(uint32_t a, uint32_t v) {
+    uint32_t k;
+    if (nds_plain<CPU, 0>(a, k)) { g_main[k] = (uint8_t)v; nds_stored(g_main + k, 1); }
+    else nds_st8_far<CPU>(a, v);
+}
+template <int CPU> ARM_INLINE void nds_st16(uint32_t a, uint32_t v) {
+    uint32_t k;
+    const uint16_t w = (uint16_t)v;
+    if (nds_plain<CPU, 1>(a, k)) { std::memcpy(g_main + 2 * (size_t)k, &w, 2); nds_stored(g_main + 2 * (size_t)k, 2); }
+    else nds_st16_far<CPU>(a, v);
+}
+template <int CPU> ARM_INLINE void nds_st32(uint32_t a, uint32_t v) {
+    uint32_t k;
+    if (nds_plain<CPU, 2>(a, k)) { std::memcpy(g_main + 4 * (size_t)k, &v, 4); nds_stored(g_main + 4 * (size_t)k, 4); }
+    else nds_st32_far<CPU>(a, v);
+}
+#else
+template <int CPU> ARM_INLINE void nds_st8(uint32_t a, uint32_t v) { nds_st8_far<CPU>(a, v); }
+template <int CPU> ARM_INLINE void nds_st16(uint32_t a, uint32_t v) { nds_st16_far<CPU>(a, v); }
+template <int CPU> ARM_INLINE void nds_st32(uint32_t a, uint32_t v) { nds_st32_far<CPU>(a, v); }
+#endif
 
 // Blocks of n words at a (aligned: ldm, stm, push, pop). All in one memory held here: one copy, and one look at
 // whether code lies there; otherwise word by word, as single transfers.
@@ -226,6 +284,9 @@ static inline uint32_t arm_ror(uint32_t v, uint32_t n) {
 // ldr32 is a word load at any address (the aligned word, rotated); ldrh and
 // ldrsh at an odd address read the aligned halfword on the ARM9, and on the
 // ARM7 rotate it (ldrh) or read the signed byte (ldrsh).
+// (At -O1 the compiler leaves each a function of its own that is called, main RAM looked at first in it. In place, a game's
+// code is half as large again and slower for it: it does not fit the console's instruction cache as it is.)
+template <int CPU> ARM_APART uint32_t nds_ldr32_far(uint32_t a) { return arm_ror(nds_ld32_far<CPU>(a & ~3u), (a & 3u) * 8); }
 #define NDS_CPU_ACCESSORS(CPU)                                                                       \
     namespace nds##CPU {                                                                             \
     static inline uint32_t ld8(uint32_t a) { return nds_ld8<CPU>(a); }                               \
@@ -234,17 +295,21 @@ static inline uint32_t arm_ror(uint32_t v, uint32_t n) {
     static inline void st8(uint32_t a, uint32_t v) { nds_st8<CPU>(a, v); }                           \
     static inline void st16(uint32_t a, uint32_t v) { nds_st16<CPU>(a, v); }                         \
     static inline void st32(uint32_t a, uint32_t v) { nds_st32<CPU>(a, v); }                         \
-    static inline uint32_t ldr32(uint32_t a) { return arm_ror(nds_ld32<CPU>(a & ~3u), (a & 3u) * 8); } \
-    static inline void ldm(uint32_t a, uint32_t* w, uint32_t n) { nds_ldm<CPU>(a, w, n); }           \
-    static inline void stm(uint32_t a, const uint32_t* w, uint32_t n) { nds_stm<CPU>(a, w, n); }     \
+    static inline uint32_t ldr32(uint32_t a) {                                                       \
+        uint32_t k, v;                                                                               \
+        if (nds_plain<CPU, 2>(a, k)) { std::memcpy(&v, g_main + 4 * (size_t)k, 4); return v; }       \
+        return nds_ldr32_far<CPU>(a);                                                                \
+    }                                                                                                \
     static inline uint32_t ldrh(uint32_t a) {                                                        \
         if (CPU == 9 || !(a & 1)) return nds_ld16<CPU>(a & ~1u);                                     \
         return arm_ror(nds_ld16<CPU>(a & ~1u), 8);                                                   \
     }                                                                                                \
     static inline uint32_t ldrsh(uint32_t a) {                                                       \
-        if (CPU == 9 || !(a & 1)) return (uint32_t)(int16_t)nds_ld16<CPU>(a & ~1u);                 \
+        if (CPU == 9 || !(a & 1)) return (uint32_t)(int16_t)nds_ld16<CPU>(a & ~1u);                  \
         return (uint32_t)(int8_t)nds_ld8<CPU>(a);                                                    \
     }                                                                                                \
+    static inline void ldm(uint32_t a, uint32_t* w, uint32_t n) { nds_ldm<CPU>(a, w, n); }           \
+    static inline void stm(uint32_t a, const uint32_t* w, uint32_t n) { nds_stm<CPU>(a, w, n); }     \
     }
 NDS_CPU_ACCESSORS(9)
 NDS_CPU_ACCESSORS(7)
@@ -340,7 +405,7 @@ void     arm_swi(ArmContext& c, uint32_t num, uint32_t ret);
 void     arm_undefined(ArmContext& c, uint32_t pc);
 uint32_t arm_cp15_read(ArmContext& c, int op1, int crn, int crm, int op2);
 void     arm_cp15_write(ArmContext& c, int op1, int crn, int crm, int op2, uint32_t v);
-void     arm_bad_return(ArmContext& c, uint32_t expected);   // a return went elsewhere
+ARM_COLD void arm_bad_return(ArmContext& c, uint32_t expected);   // a return went elsewhere
 void     arm_call_unknown(ArmContext& c, uint32_t key);  // services: a call to a non-entry
 void     arm_context_saved(ArmContext& c);               // a context save returned (its caller's sp)
 // Run the guest code at `key` (bit 0: Thumb) from memory as it is now, until it
@@ -370,7 +435,7 @@ void arm_trace_enter(ArmContext& c, uint32_t key);
 // Each function's first act: is what it was built from in memory? When it is not, what is there runs instead.
 // Which function that is goes as one number, the module's `here` and i: an address would be kept in a register
 // all through the function, for a call that is hardly ever made.
-bool arm_replaced(ArmContext& c, uint32_t which);
+ARM_COLD bool arm_replaced(ArmContext& c, uint32_t which);
 #ifdef NDS_CHECKED
 bool arm_checked(ArmContext& c, uint32_t which);    // run twice and compared: done
 #define ARM_CHECKED(c, i) || arm_checked(c, here | (i))
@@ -399,9 +464,9 @@ void nds_prof_bad_return(int cpu, uint32_t pc, uint32_t expected);
 // that is called with the BIOS's return address on the stack and pops it (Phantom Hourglass).
 #define ARM_LEFT(c) do { if (ARM_UNLIKELY(((c).pc & 0xFFFFu) == 0x0290u && ((c).pc == 0x290u || (c).pc == 0xFFFF0290u))) return; } while (0)
 // After a call: the callee's return must have come back here, and here must still be this function.
-bool arm_resumed(ArmContext& c, uint32_t which, uint32_t key);
-bool arm_returned(ArmContext& c, uint32_t which);        // ... at c.pc
-bool arm_moved_on(ArmContext& c, uint32_t which, uint32_t key, uint32_t began);     // moving code, its call begun with `moved` so
+ARM_COLD bool arm_resumed(ArmContext& c, uint32_t which, uint32_t key);
+ARM_COLD bool arm_returned(ArmContext& c, uint32_t which);        // ... at c.pc
+ARM_COLD bool arm_moved_on(ArmContext& c, uint32_t which, uint32_t key, uint32_t began);     // moving code, its call begun with `moved` so
 struct ArmResumed {
     const uint32_t &moved, &began;
     bool operator()(ArmContext& c, uint32_t which, uint32_t key) const { return moved == began ? arm_resumed(c, which, key) : arm_moved_on(c, which, key, began); }

@@ -755,6 +755,8 @@ def profile(rom):
 CONTROLS = [
     ("a store never forgets what was known", "            set_state(w[k].m, w[k].i, ARM_UNKNOWN);             // (takes it out of w)",
      "            ++k;", "order-arm9"),
+    ("an address's last answer given again when its function is gone", "if (q.key == key && *q.there == ARM_THERE) return q.fn;",
+     "if (q.key == key && q.fn) return q.fn;", "order-arm9"),
     ("nothing is asked when a call returns", "bool arm_returned(ArmContext& c, uint32_t which) { return arm_resumed(c, which, c.pc); }",
      "bool arm_returned(ArmContext&, uint32_t) { return false; }", "under-X-Y-0"),
     ("a function's first byte is left out", "if (at < w[k].hi && at + n > w[k].lo)", "if (at < w[k].hi && at + n > w[k].lo + 1)", "bounds-main-10-by-arm9-0"),

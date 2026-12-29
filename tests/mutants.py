@@ -66,7 +66,7 @@ RUNTIME = [
     ("lsr-carry-32", ARM_H, "cy = n == 32 ? v >> 31 : 0;", "cy = 0;", "instructions or fuzz"),
     ("ror-carry-32", ARM_H, "    v = arm_ror(v, n);\n    cy = v >> 31;", "    v = arm_ror(v, n);\n    if (n & 31) cy = v >> 31;", "instructions or fuzz"),
     ("sat-no-q", ARM_H, "if (x > INT32_MAX) { c.q = 1; return", "if (x > INT32_MAX) { return", "instructions"),
-    ("ldr-not-rotated", ARM_H, "return arm_ror(nds_ld32<CPU>(a & ~3u), (a & 3u) * 8); }", "return nds_ld32<CPU>(a & ~3u); }", "fuzz or roms"),
+    ("ldr-not-rotated", ARM_H, "return arm_ror(nds_ld32_far<CPU>(a & ~3u), (a & 3u) * 8); }", "return nds_ld32_far<CPU>(a & ~3u); }", "fuzz or roms"),
     ("stm-two-words", ARM_H, "        std::memcpy(p, w, 4 * n);\n        nds_stored_block",
      "        std::memcpy(p, w, 4 * n);\n        if (n > 1) { std::memcpy(p, w + 1, 4); std::memcpy(p + 4, w, 4); }\n        nds_stored_block", "fuzz"),
     ("interp-eor", INTERP, "case 1: r = a ^ b;", "case 1: r = a | b;", "instructions, interpreted only"),
@@ -82,6 +82,7 @@ RUNTIME = [
     ("ipc-sync-unasked", SYSTEM, "if ((v & 0x2000) && (g_sync[you] & 0x4000))", "if (v & 0x2000)", "roms"),
     ("blend-no-cap", GPU2D, "out |= (v > 63 ? 63 : v) << s;", "out |= (v & 63) << s;", "scenes"),
     ("darker-rounding", GPU2D, "c * evy + 7", "c * evy", "scenes"),
+    ("main-over-dtcm", CORE, "else if (size && base - 0x02000000u < n) n = base - 0x02000000u;", "", "roms"),
     ("a-comment", ARM_H, "// ---- saturating arithmetic (ARMv5TE)", "// ---- saturating arithmetic (ARMv5TE) ", "none: the same program"),
 ]
 CHECKS = [
