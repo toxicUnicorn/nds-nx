@@ -1,5 +1,7 @@
 # nds-nx
 
+*nds-nx — Accuracy first. Performance by design.*
+
 **English** | [Українська](README.uk.md)
 
 **Turn your own Nintendo DS dumps into native Nintendo Switch programs.**
