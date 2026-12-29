@@ -270,7 +270,7 @@ static void windows() {
     const SceneWindow::Conditions stock{1020, 307, 1331, 5, false, 0};
     auto frames = [&] { for (int i = 0; i < 100; ++i) w.frame(i == 40 ? 20000000 : i == 7 ? 40000000 : 16000000); };
     // 98 of 16 ms, one of 20, one of 40: by hand, 1628 ms in all; the 95th of them 16 ms, the 99th 20 ms
-    const std::string numbers = "window: 100 frames in 1.63 s: 61.43 FPS on average; from one to the next 16.280 ms, P95 16.000, P99 20.000, the longest 40.000; ";
+    const std::string numbers = "window: 100 frames in 1.63 s: 61.43 FPS on average; from one to the next 16.280 ms, P95 16.000, P99 20.000, the longest 40.000, half within 16.000; ";
     told("nothing", "no frames, no line");
     frames();
     w.look(stock);

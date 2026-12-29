@@ -3,6 +3,8 @@
 //   headless GAME.nds FRAMES [INPUT] → the frames' time, and a checksum of the 2D and of main RAM
 // In the environment: NDS_2D_THREADS=0..2, NDS_OUT=folder, NDS_SHOTS=60,120,... (pictures of the
 // 2D into it as N.png), NDS_TRACE=1 (every event), NDS_REPORT=1 (where each CPU is at the end, and the save written),
+// NDS_3D_SUM=1 (a checksum of all the 3D jobs, "3D jobs XXXXXXXX"),
+// NDS_GX_DEFERRED=1 (the geometry's own part on the 2D's threads, on this one without them; another number: so many words may wait),
 // NDS_PROFILE=FILE (built with PROFILE: the hot functions, the places interpreted, the calls through registers),
 // NDS_PERF=1 (where the host's time went, by part, a frame: one line at the end),
 // NDS_COVERAGE=FILE (the I/O registers, DMA modes and interrupts the game used, counted), NDS_PEEK=ADDR,... (the ARM9's words there at the end, as "peek ADDR VALUE"), NDS_INTERP=1 (no recompiled code: all of the game interpreted),
@@ -72,6 +74,25 @@ static void frame_info(int n) {
     for (auto& [k, x] : g) std::printf("  %-48s x%-4u at %d-%d, %d-%d\n", k.c_str(), x.count, x.xmin, x.xmax, x.ymin, x.ymax);
 }
 
+// NDS_3D_SUM=1: a checksum of every 3D job that differs from the one before, whole: vertices, polygons, registers, textures
+static uint32_t job_sum(uint32_t crc) {
+    const Render3dJob& J = gx_job();
+    auto add = [&](const void* p, size_t n) { crc = nds_crc32((const uint8_t*)p, n, crc); };
+    add(J.verts.data(), J.verts.size() * sizeof(GxVertex));
+    for (const GxPoly& p : J.polys) {
+        const uint32_t w[] = {p.first, p.n, p.attr, p.tex, p.pal, p.translucent, p.front};
+        add(w, sizeof w);
+    }
+    const uint32_t regs[] = {J.wbuffer, J.disp3dcnt, J.clear_color, J.clear_depth, J.clrimage_offset, J.alpha_ref, J.fog_color, J.fog_offset};
+    add(regs, sizeof regs);
+    add(J.edge, sizeof J.edge);
+    add(J.fog_table, sizeof J.fog_table);
+    add(J.toon, sizeof J.toon);
+    static uint64_t tex;                            // (the textures: when they change)
+    if (tex != J.tex_serial) { tex = J.tex_serial; add(J.tex.data(), J.tex.size()); add(J.texpal.data(), J.texpal.size()); }
+    return crc;
+}
+
 static void shot(const std::string& path) {
     static uint8_t rgb[256 * 384 * 3];
     bool atop = gpu2d_top_is_a();
@@ -114,6 +135,9 @@ int main(int argc, char** argv) {
     if (const char* f = std::getenv("NDS_INPUT_FILE"))
         if (!input_replay(f)) { std::fprintf(stderr, "NDS_INPUT_FILE: %s is not a session's input\n", f); return 1; }
     if (const char* t = std::getenv("NDS_2D_THREADS")) gpu2d_threads(std::atoi(t));
+#ifndef NDS_GX_TRACE
+    if (const char* w = std::getenv("NDS_GX_DEFERRED"); w && std::atoi(w) > 0) gx_deferred(true, std::atoi(w) > 1 ? (uint32_t)std::atoi(w) : 1u << 15);
+#endif
     g_perf = on("NDS_PERF");
     std::string shots = std::string(",") + (std::getenv("NDS_SHOTS") ? std::getenv("NDS_SHOTS") : "") + ",";
     std::string info = std::string(",") + (std::getenv("NDS_FRAME_INFO") ? std::getenv("NDS_FRAME_INFO") : "") + ",";
@@ -121,7 +145,8 @@ int main(int argc, char** argv) {
     const int frames = std::atoi(argv[2]);
     int n = 0, moved = 0;
     std::vector<uint8_t> was(sizeof g_2d.px);
-    uint32_t pic = 0, polys = 0, drawn = 0;
+    uint32_t pic = 0, polys = 0, drawn = 0, jobs = 0;
+    const bool sum3d = on("NDS_3D_SUM");
     uint64_t last = ~0ull;
     auto t0 = std::chrono::steady_clock::now();
 #ifndef NDS_GX_TRACE
@@ -157,12 +182,13 @@ int main(int argc, char** argv) {
             if (std::memcmp(was.data(), &g_2d.px, sizeof g_2d.px)) { std::memcpy(was.data(), &g_2d.px, sizeof g_2d.px); moved = n; }
         }
         polys += (uint32_t)gx_job().polys.size();
-        if (gx_job().serial != last) { last = gx_job().serial; ++drawn; moved = n; }
+        if (gx_job().serial != last) { last = gx_job().serial; ++drawn; moved = n; if (sum3d) jobs = job_sum(jobs); }
         if (serials) std::printf("serial %llu %llu\n", (unsigned long long)nds_vblanks(), (unsigned long long)gx_job().serial);
     }
     double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     std::printf("%d frames in %.2f s (%.0f a second), 2D %08X, RAM %08X, %u polygons, 3D pictures that differ: %u, last change at %d\n",
                 n, s, n / s, pic, nds_crc32(g_main, 0x400000), polys, drawn, moved);
+    if (sum3d) std::printf("3D jobs %08X\n", jobs);
     if (g_perf) std::printf("%s\n", nds_perf_report().c_str());
     if (const char* p = std::getenv("NDS_COVERAGE")) nds_coverage(p);
     if (const char* p = std::getenv("NDS_PROFILE")) nds_profile_write(p);

@@ -895,6 +895,7 @@ static void write_file(const std::string& path, const void* p, size_t n) {
 }
 
 static void dump() {
+    gx_disp3dcnt();
     write_file(g_cfg.out + "/main.bin", g_main, 0x400000);
     write_file(g_cfg.out + "/itcm.bin", g_itcm, 0x8000);
     write_file(g_cfg.out + "/dtcm.bin", g_dtcm, 0x4000);
@@ -1008,6 +1009,8 @@ static void perf_frame() {
 }
 
 std::string nds_perf_report() {
+    gx_counts();
+    const GxWork work = std::exchange(g_gx_work, GxWork{});
     auto now = std::chrono::steady_clock::now();
     std::vector<std::array<uint64_t, PERF_N>> fr;
     fr.swap(g_perf_frames);
@@ -1093,6 +1096,11 @@ std::string nds_perf_report() {
                       g_gx_count[GX_WORDS] / f, g_gx_count[GX_MATRIX] / f, g_gx_count[GX_VERTICES] / f, g_gx_count[GX_POLYS] / f,
                       g_gx_count[GX_KEPT] / f);
         gx = one;
+        if (gx_is_deferred()) {
+            std::snprintf(one, sizeof one, "; the geometry on the 2D's threads: %.2f ms a frame there, %.2f waited for, %.1f times a frame; "
+                          "%.1f with no room left, at most %u words behind", (double)work.ticks * ms / f, sum[PERF_3D_WAIT] / n, work.waits / f, work.full / f, work.most);
+            gx += one;
+        }
     }
     std::memset(g_gx_count, 0, sizeof g_gx_count);
     return t + dear + gx + slow;

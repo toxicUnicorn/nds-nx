@@ -21,6 +21,7 @@ struct Settings {
     bool start_screen = true;    // the screen before the game
     bool gpu_time = false;   // the GPU's own time by pass, in log.txt (gpu_time.h)
     int gpu_test = 0;        // one thing left out of the 3D's picture, to see what it costs (kGpuTests); never saved
+    bool gx_threads = false; // the geometry's part that only the picture needs, on the 2D engines' cores (gx_deferred)
     int slot = 1;            // the save in use, 1..kSlotCount (read when the game starts)
 };
 

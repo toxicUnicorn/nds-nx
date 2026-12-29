@@ -149,7 +149,20 @@ static void dma_run(int cpu, int ch) {
     if (cpu == 9 && unit == 4 && (t & 0xFFFFFFC0u) == 0x04000400u && (ds == 0 || (ds > 0 && (t & 0x3Fu) + 4 * d.count <= 0x40)) &&
         !g_count_io && !watched) {
         // to GXFIFO (most of a 3D game's DMA): each word straight to the geometry engine
-        for (uint32_t i = 0; i < d.count; ++i, s += ss) { GXT(gxt_dma_at(cpu, ch, s);) gx_fifo(bus9_ld<uint32_t>(s & ~3u)); }
+        uint32_t i = 0;
+#ifndef NDS_GX_TRACE
+        if (ss == 4)                                // out of main RAM, one word after another: many at once
+            for (uint32_t w[256]; i < d.count;) {
+                const uint32_t a = s & ~3u, n = std::min({d.count - i, 256u, (0x400000u - (a & 0x3FFFFCu)) / 4});
+                const uint8_t* p = bus9_main(a);
+                if (!p) break;
+                std::memcpy(w, p, n * 4);
+                gx_fifo_block(w, n);
+                i += n;
+                s += n * 4;
+            }
+#endif
+        for (; i < d.count; ++i, s += ss) { GXT(gxt_dma_at(cpu, ch, s);) gx_fifo(bus9_ld<uint32_t>(s & ~3u)); }
         t += (uint32_t)(ds * (int32_t)d.count);
     } else
     for (uint32_t i = 0; i < d.count; ++i) {

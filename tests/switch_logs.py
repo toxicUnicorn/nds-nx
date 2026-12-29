@@ -63,6 +63,12 @@ def main():
     check("a damaged number is not read", switch_logs.parse("[ 1:0 -] speed: 1.2.3 FPS, x", "X")["fps"], None)
     check("the entry itself unchanged", entry["build"], "v0.5.0")
 
+    # the geometry on the 2D's cores (gx_deferred)
+    more = "; 3D a frame: 45460 words, 1347 matrix commands, 9239 vertices, 2948 polygons (604 kept); the geometry on the 2D's threads: 3.20 ms a frame there, 0.10 waited for, 1.0 times a frame; 0.0 with no room left, at most 9000 words behind"
+    t = switch_logs.parse(NEW.replace("other 0.35", "other 0.35" + more), "dir")
+    check("the geometry on other cores", (t["gxthere"], t["gxwait"], round(t["gx"], 3)), (3.2, 0.1, 1.0))
+    check("... and where it is not", (g["gxthere"], g["gxwait"]), (None, None))
+
     # the lines of a measured window (gpu_time.h's and frames.h's own words, as tests/display.cpp has them)
     measured = """[  1:0 -] display: left out of the 3D's picture, for a measurement: Textures
 [  2:0 -] window: 100 frames in 1.63 s: 61.43 FPS on average; from one to the next 16.280 ms, P95 16.000, P99 20.000, the longest 40.000; %s

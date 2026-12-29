@@ -70,6 +70,7 @@ static uint16_t r16(int cpu, uint32_t a) {
         if (off >= 0x400 && off < 0x520) return (uint16_t)sound_read(a, 2);
     } else {
         if (off >= 0x320 && off < 0x6A4) return (uint16_t)(gx_read(a & ~3u, 4) >> (a & 2) * 8);
+        if (off == 0x060) gx_disp3dcnt();
     }
     return io_reg16(cpu, a);
 }
@@ -129,6 +130,7 @@ static void w16(int cpu, uint32_t a, uint16_t v, uint16_t mask) {
             return;
         }
         if (off >= 0x320 && off < 0x6A4) { gx_write(a, m, 2); return; }
+        if (off == 0x060) gx_disp3dcnt();           // (what ran over before this is overwritten by it, what does after is not)
     }
     io_set16(cpu, a, m);
     if (cpu == 9 && (off & ~0x1000u) < 0x70) {
@@ -265,7 +267,15 @@ uint32_t nds_mmio_read(int cpu, uint32_t a, int size) {
     return 0;
 }
 
+bool nds_mmio_block(int cpu, uint32_t a, const uint32_t* w, uint32_t n) {
+    if (cpu != 9 || a - 0x04000400u >= 0x40u || a + 4 * n > 0x04000440u || g_count_io) return false;
+    gx_fifo_block(w, n);
+    return true;
+}
+
 void nds_mmio_write(int cpu, uint32_t a, uint32_t v, int size) {
+    // (a 3D game's most frequent store by far: GXFIFO and the command ports, not by way of all the others)
+    if (a - 0x04000400u < 0x200u && cpu == 9 && !g_count_io) { gx_write(a, v, size); return; }
     switch (a >> 24) {
     case 0x04: io_write(cpu, a, v, size); return;
     // (the lines being drawn keep the colours they were handed with: no wait for them)

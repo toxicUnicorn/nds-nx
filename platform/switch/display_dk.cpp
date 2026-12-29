@@ -1152,6 +1152,11 @@ void apply_settings() {
     }
     static bool measured;
     static int tested;
+    if (gx_is_deferred() != g_set.gx_threads) {
+        gx_deferred(g_set.gx_threads);
+        if (gx_is_deferred() != g_set.gx_threads) g_set.gx_threads = false;       // (no memory for it)
+        nds_note("display: the 3D's geometry %s", gx_is_deferred() ? "on the 2D's cores" : "on the game's core");
+    }
     if (measured != g_set.gpu_time) { measured = g_set.gpu_time; gpu_windows.reset(); }
     if (tested != g_set.gpu_test) {
         tested = g_set.gpu_test;

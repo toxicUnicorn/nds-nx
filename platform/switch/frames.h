@@ -132,9 +132,9 @@ struct SceneWindow {
             std::string how;
             for (auto [on, what] : {std::pair{clocks, "clocks"}, {scale, "the 3D's scale"}, {dock, "the dock"}, {menu, "the menu"}, {test, "the GPU test"}})
                 if (on) how += (how.empty() ? "" : ", ") + std::string(what);
-            std::snprintf(out, size, "window: %zu frames in %.2f s: %.2f FPS on average; from one to the next %.3f ms, P95 %.3f, P99 %.3f, the longest %.3f; %s%s",
+            std::snprintf(out, size, "window: %zu frames in %.2f s: %.2f FPS on average; from one to the next %.3f ms, P95 %.3f, P99 %.3f, the longest %.3f, half within %.3f; %s%s",
                           ns.v.size(), (double)ns.sum / 1e9, (double)ns.v.size() * 1e9 / (double)ns.sum, ns.mean() / 1e6, (double)p95 / 1e6,
-                          (double)p99 / 1e6, (double)ns.longest() / 1e6, how.empty() ? "nothing changed" : "changed: ", how.c_str());
+                          (double)p99 / 1e6, (double)ns.longest() / 1e6, (double)ns.percentile(50) / 1e6, how.empty() ? "nothing changed" : "changed: ", how.c_str());
         }
         ns.clear();
         clocks = scale = dock = menu = test = false;

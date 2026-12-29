@@ -390,6 +390,8 @@ const uint32_t* gpu2d_keep_words() { return nullptr; }
 void gpu2d_kept(int) {}
 void gpu2d_keeps_lost() {}
 void gpu2d_threads(int) {}
+void gx_deferred(bool, uint32_t) {}
+bool gx_is_deferred() { return false; }
 uint64_t nds_vblanks() { return g_now.serial; }
 bool g_perf;
 uint64_t g_perf_at;

@@ -23,7 +23,7 @@ struct Key { const char* name; int (*get)(); void (*set)(int); int lo, hi; };
 const Key kKeys[] = {
     KEY(layout, 0, kLayoutCount - 1), KEY(res_handheld, 1, 5), KEY(res_docked, 1, 6), KEY(auto_res, 0, 1),
     KEY(show_fps, 0, 1), KEY(show_load, 0, 1), KEY(cpu_boost, 0, 1), KEY(gpu_boost, 0, 1), KEY(stick_pointer, 0, 1),
-    KEY(zl_action, 0, 2), KEY(swap, 0, 1), KEY(start_screen, 0, 1), KEY(gpu_time, 0, 1), KEY(slot, 1, kSlotCount),
+    KEY(zl_action, 0, 2), KEY(swap, 0, 1), KEY(start_screen, 0, 1), KEY(gpu_time, 0, 1), KEY(gx_threads, 0, 1), KEY(slot, 1, kSlotCount),
 };
 #undef KEY
 }  // namespace
@@ -254,6 +254,9 @@ const Option kMeasure = {"Measure the GPU", "For a report of a slow game: how lo
     [] { return (int)g_set.gpu_time; }, [](int v) { g_set.gpu_time = v; }, 2, on_off};
 const Option kTest = {"Leave out of the 3D", "For a measurement alone: the picture is wrong on purpose, so that the log shows what that part costs. Not kept: the next start draws everything.",
     [] { return g_set.gpu_test; }, [](int v) { g_set.gpu_test = v; }, TEST_N, [](int i) { return std::string(kGpuTests[i]); }};
+const Option kThreads = {"3D geometry on more cores", "An experiment: the 3D's vertices and polygons are worked out on the cores that draw the 2D, while the game goes on. "
+    "The picture is the same; whether it is faster is what is to be found out.",
+    [] { return (int)g_set.gx_threads; }, [](int v) { g_set.gx_threads = v; }, 2, on_off};
 const Option kDefaults = {"Restore the defaults", "Every setting as it was at first. The saves are not touched.",
     nullptr, nullptr, 0, nullptr};
 
@@ -346,13 +349,13 @@ void menu_begin(bool game) {
     if (game) {
         g_secs = {{"General", {&kFps, &kLoad, &kCpu, &kGpu, &kDefaults}}, {"Graphics", {&kResHand, &kResDock, &kAuto}},
                   {"Screens", {&kLayout, &kSwap}}, {"Controls", {&kStick, &kZl}}, {"Start screen", {&kStart}},
-                  {"Diagnostics", {&kMeasure, &kTest}}};
+                  {"Diagnostics", {&kMeasure, &kTest, &kThreads}}};
         g_buttons = {"Back to the game", "Close the game"};
     } else {
         look_at_slots();
         g_secs = {{"General", {&kSlot, &kFps, &kLoad, &kCpu, &kGpu, &kDefaults}}, {"Graphics", {&kResHand, &kResDock, &kAuto}},
                   {"Screens", {&kLayout, &kSwap}}, {"Controls", {&kStick, &kZl}}, {"Start screen", {&kStart}},
-                  {"Diagnostics", {&kMeasure, &kTest}}};
+                  {"Diagnostics", {&kMeasure, &kTest, &kThreads}}};
         g_buttons = {"Start the game"};
     }
 }

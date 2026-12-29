@@ -5,7 +5,7 @@
 #include <cstdlib>
 
 uint8_t g_mem[NDS_MEM], g_code_page[NDS_MEM >> 8];
-uint32_t g_dtcm_base, g_dtcm_size;
+uint32_t g_dtcm_base, g_dtcm_size, g_main_plain[3] = {0x400000u, 0x200000u, 0x100000u};
 bool g_count_io;
 bool g_perf;
 int g_perf_part;
@@ -36,6 +36,7 @@ void nds_event_set(int, NdsEventFn) {}
 void nds_once(const char* what, uint32_t, const char*, ...) { never(what); }
 void nds_trace(const char*, ...) {}
 void gx_fifo(uint32_t) { never("gx_fifo"); }
+void gx_fifo_block(const uint32_t* w, uint32_t n) { for (uint32_t k = 0; k < n; ++k) gx_fifo(w[k]); }
 void gpu2d_mmem_line(int) { never("gpu2d_mmem_line"); }
 bool cart_word_ready(int) { never("cart_word_ready"); }
 size_t cart_words_left() { never("cart_words_left"); }

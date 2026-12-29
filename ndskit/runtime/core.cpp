@@ -260,6 +260,13 @@ uint32_t g_code_written_at;
 
 // stm/push into anything but the fast memories (arm.h): word by word, as single stores
 void nds_stm_slow(int cpu, uint32_t a, const uint32_t* w, uint32_t n) {
+#ifndef NDS_NO_DEBUG
+    if (!g_watch_len)
+#endif
+    if (a >> 24 == 0x04) {
+        ARM_NO_TRIAL();
+        if (nds_mmio_block(cpu, a, w, n)) return;
+    }
     PerfIn perf(cpu == 9 && (a & 0x0FFFFE00u) == 0x04000400u ? PERF_3D : g_perf_part);   // (to the geometry engine)
     if (cpu == 9) for (uint32_t k = 0; k < n; ++k) nds_st32<9>(a + 4 * k, w[k]);
     else for (uint32_t k = 0; k < n; ++k) nds_st32<7>(a + 4 * k, w[k]);

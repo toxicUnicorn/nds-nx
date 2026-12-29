@@ -781,6 +781,9 @@ bool draw_one() {
     return true;
 }
 
+std::atomic<bool> g_more{false};                    // they do the geometry too (gx_deferred)
+bool work_left() { return g_next.load() != g_head.load() || (g_more.load(std::memory_order_relaxed) && gx_pending()); }
+
 void wake() {
     if (!g_asleep.load()) return;
     std::lock_guard<std::mutex> l(g_m);
@@ -790,14 +793,15 @@ void wake() {
 void run(int n) {
     if (g_thread_hook) g_thread_hook(1 + n);
     for (;;) {
-        if (draw_one()) continue;
-        for (int i = 0; i < 500 && g_next.load() == g_head.load(); ++i) relax();
-        if (g_next.load() != g_head.load()) continue;
+        if (draw_one()) continue;                   // (a line first: the game may wait for it before the geometry)
+        if (g_more.load(std::memory_order_relaxed) && gx_work()) continue;
+        for (int i = 0; i < 500 && !work_left(); ++i) relax();
+        if (work_left()) continue;
         std::unique_lock<std::mutex> l(g_m);
         ++g_asleep;
-        g_cv.wait(l, [] { return g_next.load() != g_head.load() || g_quit.load(); });
+        g_cv.wait(l, [] { return work_left() || g_quit.load(); });
         --g_asleep;
-        if (g_quit.load() && g_next.load() == g_head.load()) return;
+        if (g_quit.load() && !work_left()) return;
     }
 }
 }  // namespace
@@ -807,6 +811,7 @@ void (*g_thread_hook)(int);
 void gpu2d_threads(int n) {
     if (g_abandoned) return;
     gpu2d_sync();
+    gx_settle();
     if (g_nwork) {
         { std::lock_guard<std::mutex> l(g_m); g_quit = true; g_cv.notify_all(); }
         for (int i = 0; i < g_nwork; ++i) g_thr[i].join();
@@ -818,6 +823,17 @@ void gpu2d_threads(int n) {
 
 // After a crash: the threads are left as they are (one may be the crashed one, its line never done).
 void gpu2d_abandon() { g_abandoned = true; }
+bool gpu2d_abandoned() { return g_abandoned; }
+void gpu2d_more(bool on) { g_more = on; }
+void gpu2d_wake() {
+    if (!g_asleep.load()) return;
+    { std::lock_guard<std::mutex> l(g_m); }
+    g_cv.notify_one();                              // (one is enough: one at a time can be at the geometry)
+}
+void gpu2d_relax(int n) {
+    if (n < 20000) relax();
+    else std::this_thread::yield();
+}
 
 uint64_t g_2d_wait_ns;
 bool g_2d_lcdc;
@@ -835,8 +851,7 @@ void gpu2d_sync() {
     auto t0 = std::chrono::steady_clock::now();
     for (int n = 0; g_done.load(std::memory_order_acquire) != head;) {
         if (draw_one()) continue;                   // a line not yet taken: drawn here
-        if (++n < 20000) relax();
-        else std::this_thread::yield();
+        gpu2d_relax(++n);
     }
     g_2d_wait_ns += (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
 }

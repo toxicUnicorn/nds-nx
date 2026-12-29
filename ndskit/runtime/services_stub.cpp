@@ -49,6 +49,7 @@ void nds_mmio_write(int cpu, uint32_t a, uint32_t v, int size) {
     std::fprintf(stderr, "ndskit: ARM%d %d-byte write of %08X to %08X (no hardware)\n", cpu, size, v, a);
     std::exit(1);
 }
+bool nds_mmio_block(int, uint32_t, const uint32_t*, uint32_t) { return false; }
 
 int g_arm_trace;
 void nds_watch_hit(int cpu, uint32_t a, uint32_t v, int size) { (void)cpu; (void)a; (void)v; (void)size; }

@@ -47,7 +47,9 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 ENDS = ("NORMAL_EXIT", "GUEST_FATAL", "HOST_EXCEPTION", "OUT_OF_MEMORY", "STACK_OVERFLOW", "GPU_FAULT")
 # (key, what the table calls it, a regular expression on a "perf," line), each a frame's time in ms
 PERF = [("arm9", "ARM9", r": ARM9 (\d+(?:\.\d+)?)"), ("gx", "3D", r", 3D (\d+(?:\.\d+)?)"), ("cap", "captures", r"captures (\d+(?:\.\d+)?)"),
-        ("wait2d", "2D waits", r"waiting for its threads (\d+(?:\.\d+)?)"), ("interp", "interpreter", r"interpreter (\d+(?:\.\d+)?) \(")]
+        ("wait2d", "2D waits", r"waiting for its threads (\d+(?:\.\d+)?)"), ("interp", "interpreter", r"interpreter (\d+(?:\.\d+)?) \("),
+        # (only with "3D geometry on more cores": what the other cores did of it, and how long the game waited for them)
+        ("gxthere", "3D there", r"the 2D's threads: (\d+\.\d+) ms a frame there"), ("gxwait", "3D waits", r"a frame there, (\d+\.\d+) waited for")]
 # the same on the "window:" lines and the "gpu" ones, each the mean of the windows
 WINDOW = [("p95", "P95", r"^window: .* ms, P95 (\d+\.\d+)"), ("p99", "P99", r"^window: .* P99 (\d+\.\d+)"),
           ("own", "GPU", r"^gpu, \d+ pictures: (\d+\.\d+) ms a frame"), ("own95", "GPU P95", r"^gpu, .* on average, P95 (\d+\.\d+)"),
@@ -182,7 +184,7 @@ def summary(top):
     return rows
 
 
-RUNS = [("fps", "FPS", "%.1f"), ("low", "slowest", "%.1f"), ("game", "game", "%.2f")] + COLUMNS[2:] + [(k, t, "%.2f") for k, t, _ in WINDOW]
+RUNS = [("fps", "FPS", "%.1f"), ("low", "slowest", "%.1f"), ("game", "game", "%.2f")] + COLUMNS[2:] + [(k, t, "%.2f") for k, t, _ in WINDOW + PERF[5:]]
 
 
 def series(top):

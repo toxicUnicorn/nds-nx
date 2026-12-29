@@ -120,6 +120,7 @@ void dma_card(int cpu);                 // a word of the card is ready
 void ipc_write(int cpu, uint32_t addr, uint32_t v, int size);
 uint32_t ipc_read(int cpu, uint32_t addr, int size);
 void gx_fifo(uint32_t v);               // a word into GXFIFO (a DMA's: 0x04000400-0x0400043F)
+void gx_fifo_block(const uint32_t* w, uint32_t n);      // ... and several (an stm's)
 void math_write(uint32_t addr);         // the ARM9's DIV and SQRT registers: written (the results wait for a read)
 void math_read(uint32_t addr);          // ... about to be read: the results of what was written, worked out now
 
@@ -226,6 +227,10 @@ bool display_read3d(uint32_t* px);
 // Told at each line 215; false: none is expected
 void display_read3d_soon(bool soon);
 bool gpu2d_capture_soon();
+void gpu2d_more(bool on);               // its threads do the geometry's work too, when they have no line to draw
+void gpu2d_wake();                      // there is some (gx_pending)
+bool gpu2d_abandoned();
+void gpu2d_relax(int n);                // the nth turn of a wait for them: short at first, then the processor is given away
 void gpu2d_abandon();                   // a crash: the 2D threads are not waited for again              // a capture of the 3D is likely in the coming frame
 
 // ---- the geometry engine (gx.cpp) -----------------------------------------------------
@@ -240,6 +245,20 @@ void gx_fifo_irq();                     // ... again now (IF acknowledged: its r
 // ports, matrix commands, vertices, polygons given, polygons kept (not culled or clipped away)
 enum { GX_WORDS, GX_MATRIX, GX_VERTICES, GX_POLYS, GX_KEPT, GX_N };
 extern uint64_t g_gx_count[GX_N];
+void gx_disp3dcnt();                    // DISP3DCNT is about to be read or written: its overflow bit is brought up to date
+// The part of the geometry that only the picture needs, on the 2D engines' threads (gpu2d_threads) while the game goes on:
+// off at first. words: how much may wait for them (a power of two is taken). Between two frames at any time; the game sees no
+// difference, on or off, with those threads or without.
+void gx_deferred(bool on, uint32_t words = 1u << 15);
+bool gx_is_deferred();
+void gx_settle();                       // waits until all that was given is drawn
+bool gx_pending();                      // there is work, and nobody at it
+bool gx_work(bool own = false);         // some of it done here; false: none to take (own: by the game's thread)
+void gx_counts();                       // g_gx_count and g_gx_work are brought up to date
+// ... for the speed report, which reads and clears it: the other threads' time at it (perf_now's ticks, while g_perf), how
+// often the game's thread had to wait, ... because no more words could wait, the most words that did
+struct GxWork { uint64_t ticks; uint32_t waits, full, most; };
+extern GxWork g_gx_work;
 
 // ---- the cartridge (cart.cpp) ----------------------------------------------------------
 bool cart_open(const std::string& path);

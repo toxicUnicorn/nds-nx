@@ -5,6 +5,7 @@
 
 uint32_t nds_mmio_read(int cpu, uint32_t a, int size);  // what nds_io_* does not hold: the hardware
 void     nds_mmio_write(int cpu, uint32_t a, uint32_t v, int size);
+bool     nds_mmio_block(int cpu, uint32_t a, const uint32_t* w, uint32_t n);   // n words at once, where the hardware takes them so (GXFIFO); false: not there
 
 // Guest memory as bytes, for loaders and tests (main RAM, the TCMs, the ARM7's WRAMs).
 bool nds_mem_write(int cpu, uint32_t addr, const void* src, size_t n);
@@ -38,8 +39,8 @@ void    arm_all_unknown();                               // memory written other
 // Where the host's time goes, when g_perf is on: each moment of the emulation's thread belongs to one part, the
 // one entered last (a part entered inside another stops that one's clock until it is left: exclusive times).
 // The clock is the CPU's counter; nds_perf_report turns its ticks into time.
-// (PERF_2D_WAIT: for the 2D engines' threads to catch up; PERF_CAPTURE: a display capture, its 3D read back with it)
-enum { PERF_OTHER, PERF_ARM9, PERF_ARM7, PERF_INTERP, PERF_2D, PERF_3D, PERF_SOUND, PERF_2D_WAIT, PERF_CAPTURE, PERF_HOST, PERF_N };
+// (PERF_2D_WAIT: for the 2D engines' threads to catch up; PERF_3D_WAIT: for the geometry left to them (gx_deferred); PERF_CAPTURE: a display capture, its 3D read back with it)
+enum { PERF_OTHER, PERF_ARM9, PERF_ARM7, PERF_INTERP, PERF_2D, PERF_3D, PERF_SOUND, PERF_2D_WAIT, PERF_CAPTURE, PERF_3D_WAIT, PERF_HOST, PERF_N };
 extern bool g_perf;
 extern int g_perf_part;
 extern uint64_t g_perf_at, g_perf_ticks[PERF_N];
@@ -48,7 +49,11 @@ extern uint64_t g_perf_count[6];    // interpreter entries, its calls into recom
 static inline uint64_t perf_now() {
 #if defined(__aarch64__)
     uint64_t t;
+#ifdef __linux__
+    __asm__ volatile("mrs %0, cntvct_el0" : "=r"(t));       // (Linux lets a program read this one alone)
+#else
     __asm__ volatile("mrs %0, cntpct_el0" : "=r"(t));
+#endif
     return t;
 #elif defined(__x86_64__)
     return __builtin_ia32_rdtsc();
