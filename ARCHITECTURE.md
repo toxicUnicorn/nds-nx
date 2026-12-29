@@ -23,7 +23,7 @@ our changes (`ndskit/VENDORED_FROM.txt`), and puts its own in place of these.
 
 | File | What it does |
 |---|---|
-| `rom.rs` | the cartridge: the ARM9 and ARM7 programs, autoloads, overlays, BLZ decompression |
+| `rom.rs` | the cartridge: the ARM9 and ARM7 programs, autoloads, overlays, BLZ decompression, overlays in an LZ that the game unpacks itself |
 | `arm.rs` | one ARM (v5TE, v4T) or Thumb instruction → `Insn` |
 | `memory.rs` | segments at the addresses where they run, and marks on those addresses |
 | `discover.rs` | functions: descent along branches and calls, `switch` tables, pointers in data, prologues |
@@ -113,6 +113,7 @@ rest as fast as before.
 | `tests/tls.py` | No `thread_local` in what runs on the Switch: the sources, and the machine code of each file at -O1 to -O3 by the compiler that is there (Arm's GCC takes the thread pointer from a register libnx does not use); `--built FILE`: a built game's |
 | `tests/scenes.py` | Small 2D pictures and 3D jobs with the colours worked out by hand; the raster part against melonDS where it is built, else skipped; the VBlanks that bring a new 3D picture |
 | `tests/fuzz.py --minimise`, `--regressions` | A failing function reduced to the smallest one that still fails in the same way and kept in `tests/regressions/` with the optimisations that were off; all kept cases again, as they were kept |
+| `tests/lines.py` | The 2D engines' lines on other threads while a made-up game writes on: video memory, palettes, sprites, banks, captures, against each line drawn at once; with the threads held, so that a fault shows for certain; under the thread, address and undefined behaviour checkers; and faults put in on purpose |
 | `tests/props.py`, `tests/repeat.py` | Properties tried on made inputs (BLZ, a cartridge's tables, memory, RomFS, the order of changes to a build), a failure made small and its seed told; the same C++ on any number of threads |
 | `tests/installer.py` | The package and the Windows installer's whole life: only on a machine to throw away (GitHub's release check); `--self`: what needs none |
 | `tests/harness.py` | The checks themselves: what they count, what an empty or a hanging one is, what may leave GitHub as an artifact |
@@ -133,7 +134,8 @@ the first step is skipped: a game with 3D at 30 frames a second costs the GPU ha
 1. **3D.** The frame's polygons (`render3d.h`: already transformed, lit and clipped by ndskit's geometry) are drawn
    into a 256x192 x 3 (768x576) target: colour, fog flags, depth and stencil. The shader reads DS textures the way the
    DS's texture unit does: all seven formats, compressed 4x4 included, repeat, mirroring, transparent colour 0. Then
-   a fog pass when needed.
+   a pass for fog and edges, where a polygon or the clear plane has the fog's flag and the table some fog, or a polygon can have
+   edges (`seen_after` in `texels.h`).
 2. **2D.** The words of both 2D engines (colour and the rules for blending with 3D) are copied into a 256x384 RG32UI
    image.
 3. **Composition.** One pass draws both screens into the swap chain's image (1280x720, 1920x1080 docked; there are
@@ -171,9 +173,12 @@ it (`held` in `display_dk.cpp`): the capture no longer waits for the large pictu
 ## Cores
 
 The game (both CPUs, 3D geometry, sound, deko3d graphics) runs on core 0, and the DS's two 2D engines on cores 1
-and 2. A line is handed over together with the registers as they were at its start. Whoever writes to palettes, OAM
-or 2D video memory first waits for the lines already handed over (`gpu2d_sync`), so the picture is exactly as on one
-core.
+and 2. A line is handed over together with the registers as they were at its start. The palettes'
+colours go with it, and so does a copy of each 16 KB page of 2D video memory that the game writes while lines are drawn
+(`Version` in `gpu2d.cpp`; a copy is brought up to date by pieces of 256 bytes): from the first such write on, the game does
+not wait for it, but for the first write to a page, a page of two banks at once or of a kept capture, and where the 8 pages
+of an engine or the 64 copies are all in use. Whoever writes to OAM, to other 2D video memory or to the banks' mapping first waits for the lines already
+handed over (`gpu2d_sync`). So the picture is exactly as on one core (`tests/lines.py`).
 
 The 3D geometry has two halves (`gx.cpp`). The game's half decodes the commands, counts them for GXSTAT and the FIFO, and
 keeps the matrices and their stacks, since a game reads those. The drawing half (vertices, light, clipping, polygons) is needed

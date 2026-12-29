@@ -127,6 +127,27 @@ The figures are of the game's own code and its memory accesses, the console's pa
 
 **Remaining risk.** After a fault the report's registers may be older than the instruction that failed, as they are in variables until the next call. `--off regs` builds without that.
 
+## KAN-491, KAN-499 · What a session of Golden Sun: Dark Dawn showed
+
+The owner played it for 31 minutes on the Switch (build `c10be44`, handheld, 5x, stock clocks): 47.2 FPS on average, 1% low 28.6, a normal exit. It is a load that brings out costs of the mechanisms all games share. What was made of it knows no game: no address, no ID.
+
+| What the log showed | Cause, in the code or by a count on the PC | Done |
+|---|---|---|
+| Interpreter 1.2 ms a frame on average, 87 ms in one frame, in one window of 10 s 48 entries and 254 calls back into recompiled code a frame | All 366 overlays lie compressed on the card (LZ, type 40h), and the overlay table does not say so: the game unpacks them itself. The recompiler read compressed bytes as code and built 8 modules of 3,406 functions | An overlay of another size than the table's, whose file begins with an LZ header (10h, 11h, 40h) of exactly that size, is unpacked: 362 modules, 29,204 functions. Of 38 cartridges tried this one alone needs it |
+| 4.2 ms a frame waited for the 2D's threads, 190 times a frame (once a frame in the others) | It draws text all through the frame into the tiles that are on the screen. The game's thread waited at each line for that line | Lines read copies of such pages (`Version`). On the PC 88 waits a frame became none |
+| "Other" 2.3 ms, and part of the ARM9's | By samples on the PC a third of the game's thread went to VRAM: a look-up of the bank by a call, a call of memcpy for 2 or 4 bytes, DMA and `stm` a word at a time | The look-up in place, sizes known, blocks at once to VRAM, OAM and the palettes. All games have such copies in each frame |
+| The 3D 0.5 ms a frame with next to nothing drawn | All 608 KB of texture memory were compared in each frame in which any VRAM was written | Only the pages written or mapped otherwise, and those where two banks lie at one address |
+| Captures 2.6 ms: 0.8 to convert, 2.0 to compose | A pixel at a time | Four at a time, the same numbers |
+| Fog and edges 3.6 ms of the GPU's time in every picture | In 110 of 134 of its saved scenes the fog is on and nothing has the fog's flag; so in 29 of 59 of New Super Mario Bros.; in all 110 of GTA's the table has no fog | The pass is left out where it can change nothing, and the second picture is then not written |
+
+**Looked at and left alone.** *Stale functions*: 97% are one function in the ITCM that the game itself patches 1.3 times a frame; to check it costs microseconds. *The geometry on more cores*: in the log it changed nothing for this game (1.26 ms with it and 1.27 without at the same 10,000 words); the step from 46 to 52 FPS was another scene. It stays off by default. *The cache of textures*: 99.999% found. *Blocks of code copied to an address on the heap* as a scene is loaded are still interpreted, some ten times in a session, up to 30 ms each.
+
+**Checked on the PC.** Golden Sun: 2,145 functions held to the interpreter in 4,564 calls, none different (1,626 calls not comparable: hardware, waits); the same 2D and memory before and after over 20,000 frames. 14 other games, 9,000 frames each, 12 of them on input recorded on the console: the same 2D pictures, memory and 3D jobs before, after, and with the geometry on other threads. `tests/lines.py` (new), `dma_blocks` in `tests/roms.py` (held to melonDS too), the reader's tests of LZ. 639 scenes at 1x and 303 at 5x: no pixel differs in the DS's 6 bits.
+
+**Codex's review** found five defects, all mended and each with a test: a wait inside `version()` cleared the mark that a bank is shown as it is; an `stm` into VRAM that runs into the DTCM; edges of the opaque pixels of a translucent polygon, and then of a wireframe; an LZ file filled up by more than 7 bytes.
+
+**Not known.** Every time on the Switch. The PC's shares are of another processor, and a GPU's pass is not there at all.
+
 ## KAN-499 · What a layer of the 3D costs the GPU
 
 Read from the Switch's logs of 29 December 2026 (build `e01c570`, handheld, 5x, stock clocks) and from the same sessions played again on the PC by their recorded input.
