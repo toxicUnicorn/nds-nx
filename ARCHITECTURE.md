@@ -29,6 +29,7 @@ our changes (`ndskit/VENDORED_FROM.txt`), and puts its own in place of these.
 | `discover.rs` | functions: descent along branches and calls, `switch` tables, pointers in data, prologues |
 | `ir.rs` | `Body`: what each instruction does, without its encoding. pc values and constants are already in place, flags are computed only where they are read, every branch knows where it goes |
 | `cpp.rs` | `Body` → C++. Another backend (AArch64) would only need to read the same `Body` |
+| `locals.rs` | the ARM9's registers and flags in the C++ function's own variables: what a call, a safe point or a return has to store of them, and what is read again after it |
 | `recompile.rs` | all of it together: modules, the queue of branches between overlays until it runs dry, tables, files |
 
 Overlays are analysed in parallel; descents shared with the main program are reused. The discovery rules come from
@@ -85,7 +86,8 @@ its own, also after a change to the recompiler: `NDS_REPLAY=case-….bin headles
 
 Each of the core's optimisations can be turned off: `--off fold` (constants from the program), `flags` (only the flags
 needed), `calls` (direct calls to known functions), `blocks` (a block of words, `ldm`/`stm`/`push`/`pop`, in one memory
-moves with one `memcpy`) or `all`; `--plain FILE` does it for chosen functions. `tools/diagnose.py` rebuilds the game
+moves with one `memcpy`), `regs` (the ARM9's registers and flags in the C++ function's own variables between calls and
+safe points) or `all`; `--plain FILE` does it for chosen functions. `tools/diagnose.py` rebuilds the game
 with each one off in turn, replays the kept cases and says which optimisation the disagreement comes from. With
 `--apply` it writes those functions into `plain.txt`: `build.py --plain` builds them without optimisations and the
 rest as fast as before.
@@ -99,6 +101,7 @@ rest as fast as before.
 | `tests/code_changes.py` | Code and constants that change in memory: a synthetic cartridge |
 | `tests/fuzz.py` | Random ARM and Thumb programs (10–500 instructions: loops, pools, calls, memory): the reference model `armemu`, the interpreter and the core's code must reach the same result; reproducible by seed. `--matrix short` and `all`: the same programs with each of the core's optimisations off, all of them, or every set of them, each against `armemu` |
 | `tests/roms.py` | Small cartridges, each about one thing a DS does (literals, unaligned reads, code by copy and by DMA, the cache, timers and interrupts, IntrWait, IPC, memory shared by both CPUs, DMA in step with the display, main memory display, a Thumb `bl` as a long branch; `tests/roms_threads.py`: thread switches and exception returns that are not the SDK's; `tests/roms_memory.py`: alignment, repetitions, the width of register accesses, VRAM banks, DIV and SQRT, addresses with nothing there; `tests/roms_events.py`: timers, DMA modes, masked interrupts, the IPC FIFO, the GXFIFO's request; both by numbered cases); each writes PASS or FAIL itself, and some have a fault put in that must be seen |
+| `tests/geometry.py` | The 3D geometry's two halves: random commands and reads, all at once and with the drawing half on other threads, in rings of several sizes: the same polygons, matrices and registers; under the thread, address and undefined behaviour checkers; the ARM64 vector code against the portable; and faults put in on purpose, which must be seen |
 | `tests/dma_count.py` | How many units a DMA copies for each count, 0 above all (the ARM9's 200000h are too many for a cartridge) |
 | `tests/functions.py` | The functions the core finds in a synthetic program against the map it was made with: entries, code, data, every form of `switch`; and what each function answers, recompiled and interpreted |
 | `tests/decomp.py` | `tools/decomp.py` itself, on made-up lists: each function's state, the balance, where branches go |
@@ -171,6 +174,15 @@ The game (both CPUs, 3D geometry, sound, deko3d graphics) runs on core 0, and th
 and 2. A line is handed over together with the registers as they were at its start. Whoever writes to palettes, OAM
 or 2D video memory first waits for the lines already handed over (`gpu2d_sync`), so the picture is exactly as on one
 core.
+
+The 3D geometry has two halves (`gx.cpp`). The game's half decodes the commands, counts them for GXSTAT and the FIFO, and
+keeps the matrices and their stacks, since a game reads those. The drawing half (vertices, light, clipping, polygons) is needed
+by the picture alone. With "3D geometry on more cores" (menu, Diagnostics; off unless chosen, an experiment) the drawing half's
+commands go into a ring that the 2D engines' cores empty when they have no line to draw, one of them at a time and in the
+order given. The game's thread waits for them at line 215, where the new picture is taken; when it reads the count of
+polygons and vertices (RAM_COUNT), or the overflow bit of DISP3DCNT while an overflow is possible; and when the ring is full: it
+then does the work itself. The DS's time never depends on when a thread ends its work, and what the game sees is the same either
+way (`tests/geometry.py`).
 
 "Show clocks and load" in the menu shows what holds the game back: CPU load, waiting for the GPU, clocks. The same is
 written to `log.txt` every 10 seconds, with a `perf` line: the frame's time by part (ARM9, ARM7, interpreter, 2D, 3D,

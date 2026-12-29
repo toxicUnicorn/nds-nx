@@ -100,6 +100,33 @@ General rules only, none names a game. The Switch has not been checked with them
 
 *Remaining risk.* The fixed code has not run on the Switch. Two reports of the same kind from other games were not examined here.
 
+## KAN-491 · E13, the cost of a game's own code and of its 3D geometry
+
+Made on 29 December 2026 on the local branch `kan-397`. Everything here is from the PC; nothing of it has run on the Switch.
+
+**What was found.** GoldenEye in a level is bound by the CPU (12-13 ms of a 19-21 ms frame are its own ARM9 code by the console's log). On an A57 much of that is waiting for instructions: a game's compiled code is some 25 MB and the instruction cache is 48 KB. So code that is shorter where it is hot counts for more than fewer instructions, and a PC, with larger caches, does not show it.
+
+**How it was measured.** The games' ARM64 code was run under QEMU with a model of the A57's caches (48 KB in 3 ways, 32 KB in 2, 2 MB in 16) on input recorded on the console, 4,400 frames. The price is a rough one: 1.6 instructions a cycle, 12 cycles for a miss of the first level, 150 for one of the second. Read the order of the variants from it, not a frame rate.
+
+| Change | GoldenEye | Mario Kart DS |
+|---|---|---|
+| Main RAM looked at first by one comparison, last answers of `arm_lookup` kept | -2.4% | -3.1% |
+| ... and code that is hardly ever run put apart | -4.9% | -5.2% |
+| ... and the ARM9's registers in variables (`regs`) | -10.8% | -10.8% |
+| ... and `-O2` in place of `-O1` | -19.3% | -20.3% |
+
+The figures are of the game's own code and its memory accesses, the console's part of the frame that these changes touch. `-O2` takes 1.7 times the compile time, so it stays a choice (`--opt=-O2`) until the Switch confirms it.
+
+**The geometry's second half on other cores.** On the PC the game's thread spends 0.24 ms a frame on GoldenEye's geometry in place of 0.49, and GoldenEye as a whole takes 6-8% less time; Mario Kart DS gains nothing. It is off by default. The 2D engines' cores do the work when they have no line to draw; whether they have the time for it on the console is what the Switch must show.
+
+**Proof.** 14 games against the old core and runtime: the same 2D pictures, RAM and 3D jobs, with the geometry on one thread and on others (five of them on input recorded on the console). `tests/geometry.py`, `tests/optimisations.py` with every set of the five optimisations off, fuzzing, and faults put in on purpose: each fault put into the runtime was noticed (two in the order of the threads' memory are listed in `tests/geometry.py` and not run: an x86 machine cannot show them), and of 116 in `locals.rs` 112; the four left change nothing that is generated.
+
+**Rejected, with the reason.** Main RAM read in place everywhere: ARM64 code 49% larger and no faster. The same in small loops alone: more misses than it saves. `-Os`: a third less code, but its helper functions cost back what it saves, and in GoldenEye it is behind `-O2`. `-O3`: larger than `-O2` and no better. `-O2` without alignment or with less put in place: within 2% of `-O2`.
+
+**An ARM64 backend, looked at and not begun.** `Body` (`ir.rs`) already holds what each instruction does without its encoding, so a backend could read it. It could keep the DS's flags in the CPU's own and the registers in the CPU's own through a whole function, and would need no C++ compiler, whose work is most of a build's time. Against it: register allocation, the unwinding of coroutines and the crash reports would have to be made again, and every check run twice. `regs` and `-O2` give part of the same gain at no such cost. To be weighed again on the Switch's figures. No JIT (D03).
+
+**Remaining risk.** After a fault the report's registers may be older than the instruction that failed, as they are in variables until the next call. `--off regs` builds without that.
+
 ## OPS-01 · Coordination and the Lua plan
 
 Claude Code reviewed the plan, and Codex checked the proposals against the code at `8ade6bd`. The corrections concern documentation only.
