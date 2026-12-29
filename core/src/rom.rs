@@ -71,6 +71,56 @@ pub fn blz(data: &[u8]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// Undoes the forward LZ that a game unpacks itself: a word with the kind in its lowest byte and the size of it all above,
+/// then eight things to a byte of flags, a byte or "n bytes, the same as those `back` before". The kinds: 10h and 11h, which
+/// the BIOS and the SDK know, and 40h, 11h's lengths in halfwords of the other order, its flags negated. None: these bytes
+/// are not that, or not `size` of it, or something is left over (but for a few bytes, or any number of 00 or FF, that fill the file up).
+fn lz(d: &[u8], size: usize) -> Option<Vec<u8>> {
+    let (kind, says) = (*d.first()?, (u32_at(d, 0).ok()? >> 8) as usize);
+    if !matches!(kind, 0x10 | 0x11 | 0x40) || says != size || size == 0 {
+        return None;
+    }
+    let mut from = d[4..].iter().map(|&b| b as usize);
+    let mut out = Vec::with_capacity(size);
+    while out.len() < size {
+        let mut flags = from.next()? as u8;
+        if kind == 0x40 {
+            flags = flags.wrapping_neg();
+        }
+        for bit in (0..8).rev() {
+            if out.len() == size {
+                break;
+            }
+            if flags >> bit & 1 == 0 {
+                out.push(from.next()? as u8);
+                continue;
+            }
+            let (a, b) = (from.next()?, from.next()?);
+            let (n, back) = match (kind, a >> 4, b & 15) {
+                (0x10, n, _) => (n + 3, ((a & 15) << 8 | b) + 1),
+                (0x11, 0, _) => { let c = from.next()?; ((a << 4 | b >> 4) + 0x11, ((b & 15) << 8 | c) + 1) }
+                (0x11, 1, _) => { let (c, e) = (from.next()?, from.next()?); (((a & 15) << 12 | b << 4 | c >> 4) + 0x111, ((c & 15) << 8 | e) + 1) }
+                (0x11, n, _) => (n + 1, ((a & 15) << 8 | b) + 1),
+                _ => {
+                    let n = match a & 15 {
+                        0 => from.next()? + 0x10,
+                        1 => (from.next()? | from.next()? << 8) + 0x110,
+                        n => n,
+                    };
+                    (n, b << 4 | a >> 4)
+                }
+            };
+            if back == 0 || back > out.len() || n > size - out.len() {
+                return None;
+            }
+            for _ in 0..n {
+                out.push(out[out.len() - back]);
+            }
+        }
+    }
+    (from.len() < 8 || from.clone().all(|b| b == 0) || from.all(|b| b == 0xFF)).then_some(out)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Cpu {
     Arm9,
@@ -297,7 +347,10 @@ impl Rom {
         let fat = u32_at(&self.data, 0x48)? as usize + 8 * o.file as usize;
         let (start, end) = (u32_at(&self.data, fat)? as usize, u32_at(&self.data, fat + 4)? as usize);
         let d = part(&self.data, start, end, "an overlay's file")?;
-        let data = if o.compressed { blz(d)? } else { d[..d.len().min(o.ram_size as usize)].to_vec() };
+        let size = o.ram_size as usize;
+        // (a file of another size than the overlay, which the table does not call compressed: the game may unpack it itself)
+        let own = if o.compressed || d.len() == size { None } else { lz(d, size) };
+        let data = if o.compressed { blz(d)? } else { own.unwrap_or_else(|| d[..d.len().min(size)].to_vec()) };
         Ok(Segment { base: o.ram, data, overlay: Some(o.id) })
     }
 }
@@ -421,6 +474,97 @@ pub(crate) mod tests {
         ] {
             assert_eq!(why(&words, cut), "an overlay's file lies outside the cartridge", "{what}");
         }
+    }
+
+    /// `x` as one of the three forward LZs, from what lz()'s comment says: the longest match among the last `far` bytes.
+    fn forward(x: &[u8], kind: u8, far: usize) -> Vec<u8> {
+        let mut out = ((x.len() as u32) << 8 | kind as u32).to_le_bytes().to_vec();
+        let mut at = 0;
+        while at < x.len() {
+            let (mut flags, mut things) = (0u8, vec![]);
+            for bit in (0..8).rev() {
+                if at == x.len() {
+                    break;
+                }
+                let most = if kind == 0x10 { 18 } else { 0x1_0000 };
+                let same = |back: usize| (0..most.min(x.len() - at)).take_while(|&i| x[at + i] == x[at + i - back]).count();
+                let (n, back) = (1..=far.min(at)).map(|b| (same(b), b)).max_by_key(|&(n, b)| (n, !b)).unwrap_or((0, 0));
+                if n < 3 {
+                    things.push(x[at]);
+                    at += 1;
+                    continue;
+                }
+                flags |= 1 << bit;
+                at += n;
+                let b = back - 1;
+                match (kind, n) {
+                    (0x10, _) => things.extend([((n - 3) << 4 | b >> 8) as u8, b as u8]),
+                    (0x11, ..=0x10) => things.extend([((n - 1) << 4 | b >> 8) as u8, b as u8]),
+                    (0x11, ..=0x110) => things.extend([((n - 0x11) >> 4) as u8, ((n - 0x11) << 4 | b >> 8) as u8, b as u8]),
+                    (0x11, _) => things.extend([(0x10 | (n - 0x111) >> 12) as u8, ((n - 0x111) >> 4) as u8, ((n - 0x111) << 4 | b >> 8) as u8, b as u8]),
+                    (_, ..=0xF) => things.extend(((back << 4 | n) as u16).to_le_bytes()),
+                    (_, ..=0x10F) => { things.extend(((back << 4) as u16).to_le_bytes()); things.push((n - 0x10) as u8) }
+                    _ => { things.extend(((back << 4 | 1) as u16).to_le_bytes()); things.extend(((n - 0x110) as u16).to_le_bytes()) }
+                }
+            }
+            out.push(if kind == 0x40 { flags.wrapping_neg() } else { flags });
+            out.extend(things);
+        }
+        out
+    }
+
+    #[test]
+    fn an_overlay_that_the_game_unpacks_itself() {
+        let mut seed = 7u32;
+        let mut any = || { seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345); (seed >> 16) as usize };
+        let mut plain: Vec<u8> = (0..200).map(|_| any() as u8).collect();
+        plain.extend([7; 40]);                                  // (each kind of length: a few, some tens, hundreds)
+        plain.extend([9; 900]);
+        plain.extend(plain[20..150].to_vec());
+        plain.extend(b"the end");
+        let overlay = |file: &[u8], size: usize, flags: u32| {
+            let mut d = with_overlay();
+            d.truncate(0x4180);
+            d.extend(file);
+            d[0x4108..0x410C].copy_from_slice(&(size as u32).to_le_bytes());
+            d[0x411C..0x4120].copy_from_slice(&flags.to_le_bytes());
+            d[0x4144..0x4148].copy_from_slice(&(0x4180 + file.len() as u32).to_le_bytes());
+            let rom = Rom::new(d).unwrap();
+            rom.overlay(&rom.overlays9[0]).unwrap().data
+        };
+        for kind in [0x10, 0x11, 0x40] {
+            for far in [1, 300, 0xFFF] {
+                let packed = forward(&plain, kind, far);
+                assert!(packed.len() < plain.len(), "{kind:X}: smaller");
+                assert_eq!(overlay(&packed, plain.len(), 0), plain, "{kind:X}, {far} back");
+                assert_eq!(overlay(&[&packed[..], &[0; 3]].concat(), plain.len(), 0), plain, "{kind:X}: the file filled up");
+                assert_eq!(overlay(&[&packed[..], &[0xFF; 40]].concat(), plain.len(), 0), plain, "{kind:X}: ... by more");
+            }
+            let packed = forward(&plain, kind, 0xFFF);
+            let as_it_is = |file: &[u8], size: usize| assert_eq!(overlay(file, size, 0), file[..file.len().min(size)], "{kind:X}: the file as it is");
+            as_it_is(&packed, plain.len() + 1);                 // (another size than its word says)
+            as_it_is(&packed[..packed.len() - 1], plain.len()); // (cut short)
+            as_it_is(&[&packed[..], &[1; 8]].concat(), plain.len());      // (more behind it than fills it up)
+            let mut other = packed.clone();
+            other[0] = 0x24;
+            as_it_is(&other, plain.len());                      // (a kind not known)
+            let mut far = (0x0000_0800 | kind as u32).to_le_bytes().to_vec();
+            far.extend([0x80, 0x52, 0x34, 0, 0, 0]);
+            as_it_is(&far, 8);                                  // (from before its beginning)
+            for _ in 0..2000 {                                  // whatever its bytes are: the overlay's size, or the file's
+                let mut d = packed.clone();
+                for _ in 0..1 + any() % 3 {
+                    let at = 4 + any() % (d.len() - 4);
+                    d[at] = any() as u8;
+                }
+                d.truncate(d.len() - any() % 4);
+                let n = overlay(&d, plain.len(), 0).len();
+                assert!(n == plain.len() || n == d.len(), "{kind:X}: {n}");
+            }
+        }
+        // a file of the overlay's own size is code, whatever its first word looks like
+        let code = le(&[0x0000_0840, 0xE12F_FF1E]);
+        assert_eq!(overlay(&code, 8, 0), code);
     }
 
     // ---- properties (prop.rs) ----
