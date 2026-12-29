@@ -132,6 +132,7 @@ uint16_t video_dispstat(int cpu);
 void video_dispstat_write(int cpu, uint16_t v);
 void vram_cnt_write(int bank, uint8_t v);               // VRAMCNT_A..I (0..8)
 uint8_t* vram_page(int cpu, uint32_t addr, int which);  // the banks under a VRAM address, nullptr past the last
+extern uint8_t g_vram[0xA4000];                          // the banks A-I, one after another
 extern uint8_t g_palette[0x800], g_oam[0x800];
 extern uint32_t g_palette_writes;            // a count of them: the renderer's colours are made again
 
@@ -145,20 +146,31 @@ enum {
 struct VramPage { uint8_t* p[4]; int n; };
 extern VramPage g_vram_map[VRAM_NAREAS][41];
 extern const int g_vram_pages[VRAM_NAREAS];
+// The page of the ARM9's address a: BG A, BG B, OBJ A, OBJ B (2 MB each, repeated in it), then the LCDC's (1 MB, its end not there).
+static inline const VramPage& vram_page9(uint32_t a) {
+    static const VramPage none{};
+    if (a & 0x00800000u) {
+        const uint32_t pg = a >> 14 & 63;
+        return pg < 41 ? g_vram_map[VRAM_LCDC][pg] : none;
+    }
+    const uint32_t area = a >> 21 & 3;
+    return g_vram_map[area][a >> 14 & (0x070F071Fu >> 8 * area & 0xFF)];
+}
 static inline uint32_t vram_pg(int area, uint32_t off) {     // the page, the area repeated past its end
     uint32_t pg = off >> 14, n = (uint32_t)g_vram_pages[area];
     return pg < n ? pg : pg % n;
 }
-static inline uint16_t vram_r16(int area, uint32_t off) {
-    const VramPage& P = g_vram_map[area][vram_pg(area, off)];
+// (`map`: the area's pages as they are now, or as a line was handed them: gpu2d.cpp, Version)
+static inline uint16_t vram_r16(const VramPage* map, int area, uint32_t off) {
+    const VramPage& P = map[vram_pg(area, off)];
     uint32_t o = off & 0x3FFEu;
     uint16_t v = 0, w;
     if (__builtin_expect(P.n == 1, 1)) { std::memcpy(&w, P.p[0] + o, 2); return w; }
     for (int k = 0; k < P.n; ++k) { std::memcpy(&w, P.p[k] + o, 2); v |= w; }
     return v;
 }
-static inline uint8_t vram_r8(int area, uint32_t off) {
-    const VramPage& P = g_vram_map[area][vram_pg(area, off)];
+static inline uint8_t vram_r8(const VramPage* map, int area, uint32_t off) {
+    const VramPage& P = map[vram_pg(area, off)];
     uint32_t o = off & 0x3FFFu;
     uint8_t v = 0;
     if (__builtin_expect(P.n == 1, 1)) return P.p[0][o];
@@ -166,8 +178,10 @@ static inline uint8_t vram_r8(int area, uint32_t off) {
     return v;
 }
 void vram_copy(int area, uint8_t* dst, uint32_t size);   // an area's first `size` bytes, as read
-extern uint32_t g_vram_writes;                           // changes when VRAM's bytes or its banks' mapping may have
-bool    vram_sync(int area, uint8_t* dst, uint32_t size);   // the same, written only where it differs; true if it did
+extern uint32_t g_vram_writes[0xA4000 >> 14];            // of each page of the banks: another number once it is written
+// the same, written only where it differs; true if it did. One dst an area: a page neither written nor mapped otherwise since
+// the last time is not looked at (all: every page is)
+bool    vram_sync(int area, uint8_t* dst, uint32_t size, bool all);
 
 // ---- the 2D engines (gpu2d.cpp) ----------------------------------------------------------
 // Each engine draws a line at a time as the line starts, into words the
@@ -193,6 +207,9 @@ extern uint64_t g_capture_ns;                          // a display capture's ow
 extern uint64_t g_2d_wait_ns;                           // how long gpu2d_sync has waited (the host reads and clears it)
 extern bool g_2d_lcdc;                                  // lines handed over that show a bank as it is may not be drawn yet
 void gpu2d_sync();                                      // waits until every line started is drawn: before a write to what they read
+// before such a write to engine e's VRAM, within a page: waits only where it must. false: not to be written, it is there already
+bool gpu2d_vram(const uint8_t* p, const void* v, uint32_t n, int e);
+void gpu2d_remapped();                                  // the banks are mapped otherwise (no line is being drawn)
 extern void (*g_thread_hook)(int n);                    // called by each of them as it starts (1, 2): the host's choice of core
 void gpu2d_vblank();
 void gpu2d_written(uint32_t off);       // a write to the ARM9's registers 0x000-0x06F or 0x1000-0x106F
@@ -216,7 +233,7 @@ void gpu2d_kept(int slot);              // ... it is there: the lines from now o
 void gpu2d_keeps_lost();                // the host has none of them any more (another scale)
 const uint32_t* gpu2d_keep_words();     // engine A's words of that picture [192][256][2]; nullptr: those it shows
 extern bool g_keep_any;
-void gpu2d_keep_written(const uint8_t* p, int size);    // VRAM written there (when g_keep_any)
+void gpu2d_keep_written(const uint8_t* p, uint32_t n);  // VRAM written there (when g_keep_any)
 bool vram_lcdc(int bank);               // whether a bank is the LCDC's now: a capture writes and reads no other
 uint8_t* vram_bank(int bank);           // a bank's own memory (A-I: 0-8), whatever it is mapped to
 // the 3D picture being shown at the DS's resolution (RGB666, alpha in bits 18-22), rows top

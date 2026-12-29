@@ -98,13 +98,13 @@ static void line(uint64_t when) {
 }
 
 // ---- VRAM -----------------------------------------------------------------------------------
-static uint8_t g_vram[0xA4000];
+uint8_t g_vram[0xA4000];
 static const uint32_t kBankOff[9] = {0x00000, 0x20000, 0x40000, 0x60000, 0x80000, 0x90000, 0x94000, 0x98000, 0xA0000};
 static const uint32_t kBankSize[9] = {0x20000, 0x20000, 0x20000, 0x20000, 0x10000, 0x4000, 0x4000, 0x8000, 0x4000};
 
 uint8_t* vram_bank(int bank) { return g_vram + kBankOff[bank]; }
 static uint8_t g_cnt[9];
-uint32_t g_vram_writes = 1;
+uint32_t g_vram_writes[0xA4000 >> 14];
 
 const int g_vram_pages[VRAM_NAREAS] = {32, 8, 16, 8, 41, 16, 32, 6, 2, 2, 1, 1};
 VramPage g_vram_map[VRAM_NAREAS][41];
@@ -119,7 +119,7 @@ static void map(int area, uint32_t at, int bank) {
 }
 
 static void rebuild() {
-    ++g_vram_writes;
+    gpu2d_remapped();
     std::memset(g_vram_map, 0, sizeof g_vram_map);
     uint8_t stat7 = 0;
     for (int b = 0; b < 9; ++b) {
@@ -213,14 +213,21 @@ void vram_copy(int area, uint8_t* dst, uint32_t size) {
     }
 }
 
-// vram_copy, but only the pages that differ; true when some did.
-bool vram_sync(int area, uint8_t* dst, uint32_t size) {
+// vram_copy, but only the pages that differ; true when some did. (A game writes some VRAM in nearly every frame, and rarely a
+// texture: comparing all 608 KB of the 3D's each time was 0.3 to 0.5 ms a frame on the Switch.)
+bool vram_sync(int area, uint8_t* dst, uint32_t size, bool all) {
     static uint8_t page[0x4000];
+    static struct { const uint8_t* p; uint32_t writes; bool known; } last[VRAM_NAREAS][41];
     bool changed = false;
     for (uint32_t o = 0; o < size; o += 0x4000) {
         const VramPage& P = g_vram_map[area][o >> 14];
         uint32_t n = size - o < 0x4000 ? size - o : 0x4000;
         const uint8_t* src = page;
+        auto& was = last[area][o >> 14];
+        const uint8_t* p = P.n ? P.p[0] : nullptr;
+        const uint32_t writes = p ? g_vram_writes[(p - g_vram) >> 14] : 0;
+        if (!all && was.known && P.n <= 1 && was.p == p && was.writes == writes) continue;
+        was = {p, writes, P.n <= 1};
         if (P.n == 1) {
             src = P.p[0];
         } else {

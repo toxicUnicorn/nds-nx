@@ -164,8 +164,29 @@ static void dma_run(int cpu, int ch) {
 #endif
         for (; i < d.count; ++i, s += ss) { GXT(gxt_dma_at(cpu, ch, s);) gx_fifo(bus9_ld<uint32_t>(s & ~3u)); }
         t += (uint32_t)(ds * (int32_t)d.count);
-    } else
-    for (uint32_t i = 0; i < d.count; ++i) {
+    } else {
+    uint32_t i = 0;
+#ifndef NDS_GX_TRACE
+    // out of main RAM, or one value of it again and again, to the palettes, VRAM or OAM: many at once
+    if (cpu == 9 && ds == (int32_t)unit && (ss == ds || ss == 0) && t - 0x05000000u < 0x03000000u && !watched)
+        for (alignas(4) uint8_t same[1024]; i < d.count;) {
+            const uint32_t a = s & ~(unit - 1), to = t & ~(unit - 1);
+            const uint8_t* p = bus9_main(a);
+            if (!p) break;
+            uint32_t n = std::min((d.count - i) * unit, 0x4000 - (to & 0x3FFF));
+            if (ss) n = std::min(n, 0x400000u - (a & 0x3FFFFFu));
+            else {
+                n = std::min(n, (uint32_t)sizeof same);
+                for (uint32_t k = 0; k < n; k += unit) std::memcpy(same + k, p, unit);
+                p = same;
+            }
+            if (!nds_mmio_bytes(to, p, n)) break;
+            i += n / unit;
+            t += n;
+            if (ss) s += n;
+        }
+#endif
+    for (; i < d.count; ++i) {
         GXT(gxt_dma_at(cpu, ch, s);)
         if (unit == 4) {
             uint32_t v = cpu == 9 ? bus9_ld<uint32_t>(s & ~3u) : nds7::ld32(s & ~3u);
@@ -175,6 +196,7 @@ static void dma_run(int cpu, int ch) {
             cpu == 9 ? bus9_st<uint16_t>(t & ~1u, (uint16_t)v) : nds7::st16(t & ~1u, v);
         }
         s += ss; t += ds;
+    }
     }
     GXT(gxt_dma_end();)
     d.src = s;

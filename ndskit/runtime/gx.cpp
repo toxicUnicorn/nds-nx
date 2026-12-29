@@ -1035,15 +1035,11 @@ void gx_render_start() {
     set(J.fog_offset, r16(0x0400035Cu));
     for (int i = 0; i < 32; ++i) set(J.fog_table[i], g_regs[0x360 - 0x320 + i]);
     for (int i = 0; i < 32; ++i) set(J.toon[i], r16(0x04000380u + 2 * i));
+    const bool all = J.tex.empty();                 // (none before: the first, or after a reset)
     J.tex.resize(0x80000);
     J.texpal.resize(0x18000);
-    bool tex = false;
-    static uint32_t seen;                           // g_vram_writes at the last look
-    if (seen != g_vram_writes || !J.tex_serial) {
-        seen = g_vram_writes;
-        tex = vram_sync(VRAM_TEX, J.tex.data(), 0x80000);
-        if (vram_sync(VRAM_TEXPAL, J.texpal.data(), 0x18000)) tex = true;
-    }
+    bool tex = vram_sync(VRAM_TEX, J.tex.data(), 0x80000, all);
+    if (vram_sync(VRAM_TEXPAL, J.texpal.data(), 0x18000, all)) tex = true;
     if (tex || !J.tex_serial) { ++J.tex_serial; changed = true; }
     if (changed) ++J.serial;
     display_read3d_soon(gpu2d_capture_soon());
@@ -1109,7 +1105,6 @@ void gx_reset() {
     g_job = Render3dJob{};
     g_job.serial = serial + 1;                      // never a serial seen before
     g_job.tex_serial = tex_serial + 1;              // (its textures are gone too: a renderer's copy is not them)
-    ++g_vram_writes;
     g_swap_pending = false;
     g_queue.clear();
     g_queue_at = g_queue_end = 0;

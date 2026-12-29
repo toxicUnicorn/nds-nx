@@ -19,9 +19,10 @@
 // Threads: the two engines share nothing but what they read, so each may have
 // a thread of its own (gpu2d_threads). A line is handed over with the registers
 // as they are at its start, and the palettes' colours as they are then (a set
-// of its own: colours()); whoever writes to other memory the engines read (OAM,
-// their VRAM, the banks' mapping) calls gpu2d_sync first, which waits for the
-// lines handed over so far: the picture is the same as without.
+// of its own: colours()); so are the pages of VRAM that a game writes while they
+// are drawn (Version). Whoever writes to other memory the engines read (OAM, the
+// rest of their VRAM, the banks' mapping) calls gpu2d_sync first, which waits for
+// the lines handed over so far: the picture is the same as without.
 //
 // Colours are kept as the DS keeps them inside, 6 bits a component: a
 // palette's 5-bit component c is 2c.
@@ -148,15 +149,23 @@ void keep_any() {
 }  // namespace
 bool g_keep_any;
 
-void gpu2d_keep_written(const uint8_t* p, int size) {
+void gpu2d_keep_written(const uint8_t* p, uint32_t n) {
     const uint32_t in = (uint32_t)(p - vram_bank(0));
     for (Keep& K : g_keep) {
         if (!K.live || in - K.bank >= 0x20000u) continue;
-        for (uint32_t o : {in, in + (uint32_t)size - 1}) {
+        for (uint32_t o = in, end = in + n - 1;; o = std::min(o + (2u << K.shift), end)) {      // (every row it meets)
             const uint32_t y = ((o - K.bank - K.at) & 0x1FFFFu) >> (K.shift + 1);
             if (y < (uint32_t)K.h) K.gone[y] = true;
+            if (o == end) break;
         }
     }
+}
+
+// whether a kept picture may be there: a line looks at what is told of it (gone) too
+static bool keep_there(const uint8_t* p) {
+    if (!g_keep_any) return false;
+    const uint32_t in = (uint32_t)(p - vram_bank(0));
+    return std::any_of(g_keep, g_keep + kKeeps, [&](const Keep& K) { return K.live && in - K.bank < 0x20000u; });
 }
 
 void gpu2d_keeps_lost() {
@@ -196,7 +205,29 @@ struct Colours {
     std::atomic<uint32_t> users{0};
 };
 
+// A page of VRAM (16 KB of a bank) as it was when a line was handed over. A game may write a page that is on the screen all
+// through a frame (text drawn into the tiles shown), and a wait at each line's first write is the whole line's time: the
+// game's thread and the two others then work by turns. So such a page is `hot` from its first wait on: the lines handed
+// over after it read copies of it (Version), none the page itself, and it is written with no wait. A copy is made at a
+// line, if the page was written since the last one, in a buffer that no line reads: of the pieces (256 bytes) written
+// since that buffer was a copy. A page not written so for a frame is read as it is again.
+const int kHot = 8, kVersions = 64;                 // hot pages of an engine; buffers of all of them (none free: a wait)
+struct Version {
+    alignas(64) uint8_t b[0x4000];
+    uint64_t stale = 0;                             // the pieces that are not the page's any more
+    int of = 0;                                     // the page it is of, + 1: its place in VRAM / 16 KB; 0: of none
+    std::atomic<uint32_t> users{0};                 // the lines handed over with it not yet drawn
+};
+struct Hot {
+    int page = -1;                                  // -1: none
+    int now = -1;                                   // the last copy
+    uint64_t written = 0;                           // the pieces written since
+    bool needed = false;                            // ... with lines waiting to be drawn, this frame
+};
+
 struct LineJob {
+    int nversions;
+    Version* versions[kHot];                        // read in place of their pages
     Colours* colours;
     int e, y;                                       // the engine, the line
     uint32_t cap;                                   // g_cap
@@ -211,6 +242,7 @@ struct Line {
     uint32_t r32(uint32_t off) const { return r16(off) | (uint32_t)r16(off + 2) << 16; }
     uint32_t dispcnt;
     int abg, aobj, abgext, aobjext;
+    const VramPage *mbg, *mobj;                     // the pages of the engine's BG and OBJ areas, as this line sees them
     const uint32_t* pal6;                           // the engine's BG palette, then its OBJ palette at +256, as c666
                                                     // makes them
     const uint8_t* oam;
@@ -295,24 +327,24 @@ static void bg_text(const Line& L, int bg, int y, uint32_t* out) {
     for (int x = 0; x < 256;) {                     // tile by tile
         uint32_t xx = (x + hofs) & (w - 1);
         uint32_t se = screenbase + (rowblock + (xx >> 8)) * 0x800 + ((yy & 0xFF) >> 3) * 64 + ((xx & 0xFF) >> 3) * 2;
-        uint16_t entry = vram_r16(L.abg, se);
+        uint16_t entry = vram_r16(L.mbg, L.abg, se);
         uint32_t tile = entry & 0x3FF, flip = (entry & 0x400) ? 7 : 0, py = (yy & 7) ^ ((entry & 0x800) ? 7 : 0);
         uint32_t pal = entry >> 12, at = xx & 7;
         int n = std::min<int>(8 - (int)at, 256 - x);
         uint64_t row = 0;                           // the tile's row: 8 bytes, or 8 halves of one
         if (c256) {
             uint32_t o = charbase + tile * 64 + py * 8;
-            for (int k = 0; k < 4; ++k) row |= (uint64_t)vram_r16(L.abg, o + 2 * k) << (16 * k);
+            for (int k = 0; k < 4; ++k) row |= (uint64_t)vram_r16(L.mbg, L.abg, o + 2 * k) << (16 * k);
         } else {
             uint32_t o = charbase + tile * 32 + py * 4;
-            row = vram_r16(L.abg, o) | (uint32_t)vram_r16(L.abg, o + 2) << 16;
+            row = vram_r16(L.mbg, L.abg, o) | (uint32_t)vram_r16(L.mbg, L.abg, o + 2) << 16;
         }
         if (!row) {
             for (int k = 0; k < n; ++k) out[x + k] = 0;
         } else if (c256) {
             for (int k = 0; k < n; ++k) {
                 uint32_t idx = row >> (((at + k) ^ flip) * 8) & 255;
-                out[x + k] = !idx ? 0 : (ext ? c666(vram_r16(L.abgext, slot * 0x2000 + pal * 512 + idx * 2)) : L.pal6[idx]) | PX_OPAQUE;
+                out[x + k] = !idx ? 0 : (ext ? c666(vram_r16(g_vram_map[L.abgext], L.abgext, slot * 0x2000 + pal * 512 + idx * 2)) : L.pal6[idx]) | PX_OPAQUE;
             }
         } else {
             for (int k = 0; k < n; ++k) {
@@ -354,9 +386,9 @@ static void bg_affine(Line& L, int bg, int kind, uint32_t* out) {
             if (t < 0 || t >= (int32_t)w) { out[x++] = 0; continue; }
             uint32_t ux = (uint32_t)t, uy = (uint32_t)ty, at = ux & 7, flip = 0, py = uy & 7, tile, pal = 0;
             if (kind == 0) {
-                tile = vram_r8(L.abg, screenbase + (uy >> 3) * (w >> 3) + (ux >> 3));
+                tile = vram_r8(L.mbg, L.abg, screenbase + (uy >> 3) * (w >> 3) + (ux >> 3));
             } else {
-                uint16_t entry = vram_r16(L.abg, screenbase + ((uy >> 3) * (w >> 3) + (ux >> 3)) * 2);
+                uint16_t entry = vram_r16(L.mbg, L.abg, screenbase + ((uy >> 3) * (w >> 3) + (ux >> 3)) * 2);
                 tile = entry & 0x3FF;
                 if (entry & 0x400) flip = 7;
                 if (entry & 0x800) py ^= 7;
@@ -365,13 +397,13 @@ static void bg_affine(Line& L, int bg, int kind, uint32_t* out) {
             int n = std::min<int>(8 - (int)at, 256 - x);
             uint32_t o = charbase + tile * 64 + py * 8;
             uint64_t row = 0;
-            for (uint32_t k = 0; k < 4; ++k) row |= (uint64_t)vram_r16(L.abg, o + 2 * k) << (16 * k);
+            for (uint32_t k = 0; k < 4; ++k) row |= (uint64_t)vram_r16(L.mbg, L.abg, o + 2 * k) << (16 * k);
             if (!row) {
                 for (int k = 0; k < n; ++k) out[x + k] = 0;
             } else {
                 for (int k = 0; k < n; ++k) {
                     uint32_t idx = row >> (((at + k) ^ flip) * 8) & 255;
-                    out[x + k] = !idx ? 0 : (kind == 1 && ext ? c666(vram_r16(L.abgext, (uint32_t)bg * 0x2000 + pal * 512u + idx * 2u))
+                    out[x + k] = !idx ? 0 : (kind == 1 && ext ? c666(vram_r16(g_vram_map[L.abgext], L.abgext, (uint32_t)bg * 0x2000 + pal * 512u + idx * 2u))
                                                                   : L.pal6[idx]) | PX_OPAQUE;
                 }
             }
@@ -388,27 +420,27 @@ static void bg_affine(Line& L, int bg, int kind, uint32_t* out) {
         uint32_t ux = (uint32_t)tx, uy = (uint32_t)ty;
         switch (kind) {
         case 0: {
-            uint8_t tile = vram_r8(L.abg, screenbase + (uy >> 3) * (w >> 3) + (ux >> 3));
-            uint8_t idx = vram_r8(L.abg, charbase + tile * 64u + (uy & 7) * 8 + (ux & 7));
+            uint8_t tile = vram_r8(L.mbg, L.abg, screenbase + (uy >> 3) * (w >> 3) + (ux >> 3));
+            uint8_t idx = vram_r8(L.mbg, L.abg, charbase + tile * 64u + (uy & 7) * 8 + (ux & 7));
             out[x] = idx ? L.pal6[idx] | PX_OPAQUE : 0;
             break;
         }
         case 1: {
-            uint16_t entry = vram_r16(L.abg, screenbase + ((uy >> 3) * (w >> 3) + (ux >> 3)) * 2);
+            uint16_t entry = vram_r16(L.mbg, L.abg, screenbase + ((uy >> 3) * (w >> 3) + (ux >> 3)) * 2);
             uint32_t px = (ux & 7) ^ ((entry & 0x400) ? 7 : 0), py = (uy & 7) ^ ((entry & 0x800) ? 7 : 0);
-            uint8_t idx = vram_r8(L.abg, charbase + (entry & 0x3FFu) * 64 + py * 8 + px);
+            uint8_t idx = vram_r8(L.mbg, L.abg, charbase + (entry & 0x3FFu) * 64 + py * 8 + px);
             if (!idx) { out[x] = 0; break; }
-            out[x] = (ext ? c666(vram_r16(L.abgext, (uint32_t)bg * 0x2000 + (entry >> 12) * 512u + idx * 2u)) : L.pal6[idx]) | PX_OPAQUE;
+            out[x] = (ext ? c666(vram_r16(g_vram_map[L.abgext], L.abgext, (uint32_t)bg * 0x2000 + (entry >> 12) * 512u + idx * 2u)) : L.pal6[idx]) | PX_OPAQUE;
             break;
         }
         case 2: case 4: {
-            uint8_t idx = vram_r8(L.abg, (kind == 2 ? bmpbase : 0) + uy * w + ux);
+            uint8_t idx = vram_r8(L.mbg, L.abg, (kind == 2 ? bmpbase : 0) + uy * w + ux);
             out[x] = idx ? L.pal6[idx] | PX_OPAQUE : 0;
             break;
         }
         case 3: {
             const uint32_t o = bmpbase + (uy * w + ux) * 2;
-            uint16_t c = vram_r16(L.abg, o);
+            uint16_t c = vram_r16(L.mbg, L.abg, o);
             out[x] = (c & 0x8000) ? c666(c) | PX_OPAQUE : 0;
             if (straight && out[x] && (L.from[bg - 2][x] = kept_at(L.abg, o, c))) out[x] |= PX_KEPT;
             break;
@@ -473,8 +505,8 @@ static void sprites(Line& L, int y) {
                 if (x0 + s0 + 7 < 0 || x0 + s0 > 255) continue;
                 uint32_t o = base + (uint32_t)ct * tbytes;
                 uint64_t row = 0;
-                if (c256) for (int k = 0; k < 4; ++k) row |= (uint64_t)vram_r16(L.aobj, o + 2 * k) << (16 * k);
-                else row = vram_r16(L.aobj, o) | (uint32_t)vram_r16(L.aobj, o + 2) << 16;
+                if (c256) for (int k = 0; k < 4; ++k) row |= (uint64_t)vram_r16(L.mobj, L.aobj, o + 2 * k) << (16 * k);
+                else row = vram_r16(L.mobj, L.aobj, o) | (uint32_t)vram_r16(L.mobj, L.aobj, o + 2) << 16;
                 if (!row) continue;
                 for (int k = 0; k < 8; ++k) {       // pixel ct * 8 + k of the picture
                     int X = x0 + (hf ? w - 1 - (ct * 8 + k) : ct * 8 + k);
@@ -484,7 +516,7 @@ static void sprites(Line& L, int y) {
                     if (mode == 2) { L.objwin[X] = 1; continue; }
                     if (prio >= L.objprio[X]) continue;
                     uint32_t c;
-                    if (c256) c = ext ? c666(vram_r16(L.aobjext, (a2 >> 12) * 512u + idx * 2)) : L.pal6[0x100 + idx];
+                    if (c256) c = ext ? c666(vram_r16(g_vram_map[L.aobjext], L.aobjext, (a2 >> 12) * 512u + idx * 2)) : L.pal6[0x100 + idx];
                     else c = L.pal6[0x100 + (a2 >> 12) * 16 + idx];
                     L.obj[X] = c | PX_OPAQUE | (mode == 1 ? PX_SEMI : 0);
                     L.objprio[X] = (uint8_t)prio;
@@ -516,7 +548,7 @@ static void sprites(Line& L, int y) {
                     uint32_t mask = wide ? 0x1F : 0x0F;
                     addr = (tile & mask) * 0x10 + (tile & ~mask) * 0x80 + (uint32_t)ty * (wide ? 512 : 256) + tx * 2;
                 }
-                uint16_t c = vram_r16(L.aobj, addr);
+                uint16_t c = vram_r16(L.mobj, L.aobj, addr);
                 if (!(c & 0x8000)) continue;
                 px = c666(c) | PX_OPAQUE | PX_BMPA | alpha << 24;
                 if (g_keep_any && !affine && !(a1 & 0x3000) && (from = kept_at(L.aobj, addr, c))) px |= PX_KEPT;
@@ -526,14 +558,14 @@ static void sprites(Line& L, int y) {
                 if (d & 0x10) addr = tile * (32u << ((d >> 20) & 3)) + ((ty >> 3) * (w >> 3) + (tx >> 3)) * tbytes;
                 else addr = tile * 32 + (ty >> 3) * 1024 + (tx >> 3) * tbytes;
                 uint32_t idx;
-                if (c256) idx = vram_r8(L.aobj, addr + (ty & 7) * 8 + (tx & 7));
+                if (c256) idx = vram_r8(L.mobj, L.aobj, addr + (ty & 7) * 8 + (tx & 7));
                 else {
-                    uint8_t b = vram_r8(L.aobj, addr + (ty & 7) * 4 + (tx & 7) / 2);
+                    uint8_t b = vram_r8(L.mobj, L.aobj, addr + (ty & 7) * 4 + (tx & 7) / 2);
                     idx = (tx & 1) ? b >> 4 : b & 15;
                 }
                 if (!idx) continue;
                 uint32_t c;
-                if (c256) c = ext ? c666(vram_r16(L.aobjext, (a2 >> 12) * 512u + idx * 2)) : L.pal6[0x100 + idx];
+                if (c256) c = ext ? c666(vram_r16(g_vram_map[L.aobjext], L.aobjext, (a2 >> 12) * 512u + idx * 2)) : L.pal6[0x100 + idx];
                 else c = L.pal6[0x100 + (a2 >> 12) * 16 + idx];
                 px = c | PX_OPAQUE | (mode == 1 ? PX_SEMI : 0);
             }
@@ -576,6 +608,18 @@ void gpu2d_mmem_write(uint32_t v) {
     g_mmem_at = (g_mmem_at + 2) % (256 * 192);
 }
 
+// The pages of an area with the line's own copies in their place.
+static const VramPage* pages_of(const LineJob& job, int area, VramPage* own) {
+    const VramPage* map = g_vram_map[area];
+    if (!job.nversions) return map;
+    const int n = g_vram_pages[area];
+    std::memcpy(own, map, (size_t)n * sizeof *own);
+    for (int i = 0; i < n; ++i)
+        for (int k = 0; k < job.nversions && own[i].n == 1; ++k)
+            if (own[i].p[0] == vram_bank(0) + (job.versions[k]->of - 1) * 0x4000) { own[i].p[0] = job.versions[k]->b; break; }
+    return own;
+}
+
 static void draw_line(int e, const LineJob& job) {
     // On the stack of whichever thread draws it (some 4 KB; layers() fills what it reads). Not thread_local: Arm's
     // GCC, which the Windows program builds games with, takes the thread pointer from TPIDR_EL0, and libnx keeps
@@ -589,6 +633,9 @@ static void draw_line(int e, const LineJob& job) {
     L.aobj = e ? VRAM_OBJB : VRAM_OBJA;
     L.abgext = e ? VRAM_BGEXTB : VRAM_BGEXTA;
     L.aobjext = e ? VRAM_OBJEXTB : VRAM_OBJEXTA;
+    VramPage bg[32], obj[16];                       // (as many as the larger engine's areas have: g_vram_pages)
+    L.mbg = pages_of(job, L.abg, bg);
+    L.mobj = pages_of(job, L.aobj, obj);
     L.pal6 = job.colours->c;
     L.oam = g_oam + (e ? 0x400 : 0);
     uint32_t* outw = &g_2d.px[e][y][0][0];
@@ -618,7 +665,7 @@ static void draw_line(int e, const LineJob& job) {
     } else if (dmode == 2) {                        // VRAM display: a bank in the LCDC area, direct colour
         uint32_t base = ((d >> 18) & 3) * 0x20000u + (uint32_t)y * 512, shown = 0;
         for (int x = 0; x < 256; ++x) {
-            const uint16_t c = vram_r16(VRAM_LCDC, base + 2 * x);
+            const uint16_t c = vram_r16(g_vram_map[VRAM_LCDC], VRAM_LCDC, base + 2 * x);
             outw[2 * x] = c666(c);
             outw[2 * x + 1] = w1base;
             if (!g_keep_any) continue;
@@ -777,6 +824,7 @@ bool draw_one() {
     const LineJob& job = g_ring[k % kRing];
     draw_line(job.e, job);
     job.colours->users.fetch_sub(1, std::memory_order_release);
+    for (int k = 0; k < job.nversions; ++k) job.versions[k]->users.fetch_sub(1, std::memory_order_release);
     g_done.fetch_add(1, std::memory_order_release);
     return true;
 }
@@ -856,6 +904,101 @@ void gpu2d_sync() {
     g_2d_wait_ns += (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
 }
 
+// ---- the pages written while lines are drawn (Version) -----------------------------------------
+namespace {
+Version g_versions[kVersions];
+Hot g_hot[2][kHot];                                 // each engine's
+int8_t g_hot_at[0xA4000 >> 14];                     // which of them a page of VRAM is, + 1; 0: none
+
+bool undrawn() { return g_done.load(std::memory_order_acquire) != g_head.load(std::memory_order_relaxed); }
+
+// (no line is being drawn)
+void cool(Hot& h) {
+    g_hot_at[h.page] = 0;
+    for (Version& v : g_versions) if (v.of == h.page + 1) v.of = 0;
+    h = Hot{};
+}
+
+// No line handed over is left to draw: those to come read copies of the page. false: they cannot.
+bool heat(int page, int e) {
+    const uint8_t* p = vram_bank(0) + page * 0x4000;
+    for (int area : {VRAM_BGA, VRAM_BGB, VRAM_OBJA, VRAM_OBJB})
+        for (int i = 0; i < g_vram_pages[area]; ++i) {
+            const VramPage& P = g_vram_map[area][i];
+            for (int k = 0; k < P.n; ++k)           // (two banks at one address; or the other engine's too)
+                if (P.p[k] == p && (P.n != 1 || (area == VRAM_BGB || area == VRAM_OBJB) != (e == 1))) return false;
+        }
+    for (Hot& h : g_hot[e])
+        if (h.page < 0) {
+            h.page = page;
+            h.needed = true;
+            g_hot_at[page] = (int8_t)(&h - g_hot[e] + 1);
+            return true;
+        }
+    return false;
+}
+
+// h's page as it is now, for a line being handed over.
+Version* version(Hot& h) {
+    if (h.now >= 0 && !h.written) return &g_versions[h.now];
+    for (Version& v : g_versions) if (v.of == h.page + 1) v.stale |= h.written;
+    h.written = 0;
+    auto find = [&] {
+        int best = -1, least = 65;                  // of its own, that with the least to copy; or one of no page
+        for (int k = 0; k < kVersions; ++k) {
+            const Version& v = g_versions[k];
+            if ((v.of && v.of != h.page + 1) || v.users.load(std::memory_order_acquire)) continue;
+            const int n = !v.of ? 64 : __builtin_popcountll(v.stale);
+            if (n < least) { least = n; best = k; }
+        }
+        return best;
+    };
+    int k = find();
+    if (k < 0) {                                    // the lines first, and all buffers but the last copies are free
+        gpu2d_sync();
+        uint64_t last = 0;
+        for (const auto& of : g_hot) for (const Hot& o : of) if (o.now >= 0) last |= 1ull << o.now;
+        for (int i = 0; i < kVersions; ++i) if (!(last >> i & 1)) g_versions[i].of = 0;
+        k = find();
+    }
+    Version& v = g_versions[k];
+    if (!v.of) { v.of = h.page + 1; v.stale = ~0ull; }
+    const uint8_t* p = vram_bank(0) + h.page * 0x4000;
+    if (v.stale == ~0ull) std::memcpy(v.b, p, sizeof v.b);
+    else for (uint64_t s = v.stale; s; s &= s - 1) {
+        const int at = __builtin_ctzll(s) * 256;
+        std::memcpy(v.b + at, p + at, 256);
+    }
+    v.stale = 0;
+    h.now = k;
+    return &v;
+}
+}  // namespace
+
+bool gpu2d_vram(const uint8_t* p, const void* v, uint32_t n, int e) {
+    const uint32_t in = (uint32_t)(p - g_vram);
+    const int page = (int)(in >> 14), at = g_hot_at[page];
+    if (!at && !undrawn()) return true;
+    const bool same = n == 4 ? !std::memcmp(p, v, 4) : n == 2 ? !std::memcmp(p, v, 2) : !std::memcmp(p, v, n);
+    if (at) {
+        if (same) return false;
+        Hot& h = g_hot[e][at - 1];
+        h.written |= ~0ull << (in >> 8 & 63) & ~0ull >> (63 - ((in + n - 1) >> 8 & 63));
+        if (!h.needed) h.needed = undrawn();
+        return true;
+    }
+    const bool keep = keep_there(p);
+    if (!keep && same) return false;
+    gpu2d_sync();
+    if (!keep && g_nwork) heat(page, e);            // (the next line's copy is a whole one: nothing to mark)
+    return true;
+}
+
+void gpu2d_remapped() {
+    for (auto& of : g_hot)
+        for (Hot& h : of) if (h.page >= 0) cool(h);
+}
+
 bool g_2d_on = true;
 
 void gpu2d_line(int y) {
@@ -867,6 +1010,12 @@ void gpu2d_line(int y) {
         g_keep_now = -1;                            // (a capture the host has not taken by now: its 3D is gone)
         for (Keep& K : g_keep) K.live = K.live && K.ready;
         keep_any();
+        if (!undrawn())
+            for (auto& of : g_hot)
+                for (Hot& h : of) {
+                    if (h.page >= 0 && !h.needed) cool(h);
+                    h.needed = false;
+                }
     }
     if (!g_2d_on && !g_cap) return;                 // a capture needs the lines even when nothing is shown
     if (g_cap) {
@@ -889,14 +1038,20 @@ void gpu2d_line(int y) {
         for (uint32_t i = 0; i < 0x38; ++i) job.io[i] = reg16(io + 2 * i);
         // the affine reference points move on a line where the engine draws its graphics
         uint32_t d = job.io[0] | (uint32_t)job.io[1] << 16;
-        if (e == 0 && (d >> 16 & 3) == 2) g_2d_lcdc = true;
         if ((job.pow & (e ? 0x200 : 0x2)) && !(d & 0x80) && (((d >> 16) & (e ? 1 : 3)) == 1 || (e == 0 && g_cap)))
             for (int k = 0; k < 2; ++k) {
                 g_ref[e][k][0] += (int16_t)job.io[(0x22 + 0x10 * k) / 2];
                 g_ref[e][k][1] += (int16_t)job.io[(0x26 + 0x10 * k) / 2];
             }
+        job.nversions = 0;
         if (!g_nwork) { draw_line(e, job); continue; }
+        for (Hot& h : g_hot[e]) if (h.page >= 0) {
+            Version* v = version(h);
+            v->users.fetch_add(1, std::memory_order_relaxed);
+            job.versions[job.nversions++] = v;
+        }
         colours_now->users.fetch_add(1, std::memory_order_relaxed);
+        if (e == 0 && (d >> 16 & 3) == 2) g_2d_lcdc = true;     // (here: version() may have waited, which clears it)
         g_head.store(head + 1, std::memory_order_release);
     }
     if (g_nwork && ((y & 7) == 7 || y == 191)) wake();  // a few lines at a time: a wake costs more than a line
@@ -1073,7 +1228,7 @@ void gpu2d_capture() {
             g_keep_now = (int)(keep - g_keep);
         }
     }
-    ++g_vram_writes;
+    for (int i = 0; i < 0x20000 >> 14; ++i) ++g_vram_writes[(bank >> 14) + i];
     io_set16(9, 0x04000066u, io_reg16(9, 0x04000066u) & 0x7FFF);
 }
 

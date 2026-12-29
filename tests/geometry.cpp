@@ -19,14 +19,13 @@ static std::vector<uint32_t> told;                  // what the run saw, in orde
 bool g_perf = true, g_2d_on = true;
 int g_perf_part = PERF_HOST;
 uint64_t g_perf_at, g_perf_ticks[PERF_N], g_perf_count[6];
-uint32_t g_vram_writes;
 NdsCpu& nds_cpu(int) { return cpu9; }
 void nds_irq_update(int) {}
 void nds_irq_raise(int, int bit) { cpu9.iflags |= 1u << bit; told.push_back(0x1A000000u + (uint32_t)bit); }
 void nds_once(const char*, uint32_t, const char*, ...) {}
 uint16_t io_reg16(int, uint32_t a) { return io[(a & 0xFFF) / 2]; }
 void io_set16(int, uint32_t a, uint16_t v) { io[(a & 0xFFF) / 2] = v; }
-bool vram_sync(int, uint8_t*, uint32_t) { return false; }
+bool vram_sync(int, uint8_t*, uint32_t, bool) { return false; }
 void display_read3d_soon(bool) {}
 bool gpu2d_capture_soon() { return false; }
 bool gpu2d_abandoned() { return false; }

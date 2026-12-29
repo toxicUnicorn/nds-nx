@@ -302,6 +302,81 @@ def dma_tcm(wrong=False):
     return cartridge_of(p, idle7(), 82, **({"fails": (9, "channel 0, 32 bits, 00000000: the ITCM as the CPU left it")} if wrong else {}))
 
 
+def dma_blocks(wrong=False):
+    """Many words at once to VRAM, OAM and the palettes, by DMA and by stm: all of them land as one after another would
+    (GBATEK, VRAM; OAM and the palettes repeat each 2 KB) across the pages of a bank and from one bank into the next, where
+    two banks lie at one address, where none does, past the repetition's end, by halfwords, one value for all. wrong: a word
+    past the end is expected to be written."""
+    p, src, cnt = Cases(9, "blocks"), 0x02310000, 0x04000240
+    words = 0x60
+    p.fill(src, 0x10203040, words, ramp=True)
+    p.fill(src + 0x400, 0x55AA1234, words)              # (what a DMA of one value gives)
+    p.fill(src + 0x800, 0, words)
+    p.st(src + 0xC00, 0x55AA1234)
+    p.st(cnt, 0x80808981)                               # A at 06000000, B behind it at 06020000, C and D the LCDC's
+    p.st(0x04000304, 0x820F)                            # (both engines on: OAM and the palettes are there)
+
+    def sent(name, to, control, n, source=src, want=src):
+        p.fill(to - 4, GUARD, n + 2)
+        dma(p, 3, source, to, control)
+        p.same(to, want, n, name)
+        p.mem_is(to + 4 * n, 0x10203040 + n if wrong and name == "in a page" else GUARD, name + ": the word after")
+        p.mem_is(to - 4, GUARD, name + ": the word before")
+    sent("in a page", 0x06000100, 0x84000000 | words, words)
+    sent("over the end of a page", 0x06003F80, 0x84000000 | words, words)
+    sent("over the end of a bank", 0x0601FF40, 0x84000000 | words, words)
+    sent("by halfwords", 0x06007F42 - 2, 0x80000000 | 2 * words, words)
+    sent("one value for all", 0x06003FC0, 0x85000000 | words, words, src + 0xC00, src + 0x400)
+    sent("to the LCDC's address", 0x0685FF80, 0x84000000 | words, words)
+    # by stm: eight registers over the end of a page
+    p.fill(0x0600BFE0, GUARD, 16)
+    p.li(0, src)
+    p.word(0xE8900FF0)                                  # ldmia r0, {r4-r11}
+    p.li(0, 0x0600BFF0)
+    p.word(0xE8800FF0)                                  # stmia r0, {r4-r11}
+    p.same(0x0600BFF0, src, 8, "stm over the end of a page")
+    p.mem_is(0x0600BFEC, GUARD, "stm: the word before")
+    p.mem_is(0x0600C010, GUARD, "stm: the word after")
+    # ... and into the DTCM, which begins there: a store of the CPU's own finds it
+    p.st(0x06004000, GUARD)
+    p.word(0xEE198F11)                                  # mrc p15, 0, r8, c9, c1, 0: where it is
+    p.li(1, 0x0600400A)
+    p.li(2, 0x5A5A0001)
+    p.li(3, 0x5A5A0002)
+    p.li(0, 0x06003FFC)
+    p.word(0xEE091F11)                                  # mcr p15, 0, r1, c9, c1, 0
+    p.word(0xE880000C)                                  # stmia r0, {r2, r3}
+    p.word(0xE5909004)                                  # ldr r9, [r0, #4]
+    p.word(0xEE098F11)                                  # back
+    p.check(9, 0x5A5A0002, "stm over the DTCM's beginning: in the DTCM", 32, "DTCM")
+    p.mem_is(0x06003FFC, 0x5A5A0001, "... in VRAM before it")
+    p.mem_is(0x06004000, GUARD, "... and not under it")
+    # from a bank to where none is: B is off
+    p.st(cnt, 0x80808081)
+    p.fill(0x0601FF00, GUARD, 0x40)
+    dma(p, 3, src, 0x0601FF80, 0x84000000 | words)
+    p.same(0x0601FF80, src, 0x20, "out of the last bank: what lands")
+    p.same(0x06020000, src + 0x800, 0x40, "... nothing behind it")
+    # two banks at one address: in both
+    p.st(cnt, 0x80808181)
+    dma(p, 3, src, 0x06003F80, 0x84000000 | words)
+    p.st(cnt, 0x80808080)
+    p.same(0x06803F80, src, words, "two banks: in A")
+    p.same(0x06823F80, src, words, "... and in B")
+    # OAM and the palettes, past their end
+    for name, at in (("OAM", 0x07000000), ("the palettes", 0x05000000)):
+        p.fill(at, GUARD, 0x200)
+        dma(p, 3, src, at + 0x780, 0x84000000 | words)
+        p.same(at + 0x780, src, 0x20, name + ": up to the end")
+        p.same(at, src + 0x80, words - 0x20, name + ": the rest at the beginning")
+        p.mem_is(at + 4 * (words - 0x20), GUARD, name + ": the word after")
+        dma(p, 3, src + 0xC00, at + 0x100, 0x81000000 | 2 * words)
+        p.mem_is(at + 0x100, 0x12341234, name + ": one halfword for all")
+        p.mem_is(at + 0x100 + 4 * words - 4, 0x12341234, name + ": ... the last")
+        p.mem_is(at + 0x100 + 4 * words, GUARD, name + ": ... and no more")
+    return cartridge_of(p, idle7(), 40, **({"fails": (9, "in a page: the word after")} if wrong else {}))
+
+
 def dma_modes(wrong=False):
     """DMA that waits for something, and a count of 0. ARM9: HBlank (lines 0-191 only: "paused during V-Blank"), with
     repeat and without, stopped before the first; GXFIFO; the GBA slot, which is not there. ARM7: a count of 0 is 4000h

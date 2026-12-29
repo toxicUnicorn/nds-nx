@@ -8,6 +8,7 @@
 // words to the hardware: the IPC and card FIFOs, the geometry engine's
 // ports, the maths unit.
 #include "nds.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -206,13 +207,21 @@ static void io_write(int cpu, uint32_t a, uint32_t v, int size) {
 }
 
 // ---- the rest of the map ----------------------------------------------------------------------
-static uint32_t rd(const uint8_t* p, int size) {
-    uint32_t v = 0;
-    std::memcpy(&v, p, size);
-    return v;
+// (each size its own: a memcpy of a size not known here is a call)
+static inline uint32_t rd(const uint8_t* p, int size) {
+    if (size == 4) { uint32_t v; std::memcpy(&v, p, 4); return v; }
+    if (size == 2) { uint16_t v; std::memcpy(&v, p, 2); return v; }
+    return *p;
+}
+static inline void put(uint8_t* p, uint32_t v, int size) {
+    if (size == 4) std::memcpy(p, &v, 4);
+    else if (size == 2) std::memcpy(p, &v, 2);
+    else *p = (uint8_t)v;
 }
 
 static uint32_t vram_read(int cpu, uint32_t a, int size) {
+    if (cpu == 9)
+        if (const VramPage& P = vram_page9(a); P.n == 1) return rd(P.p[0] + (a & 0x3FFF), size);
     uint32_t v = 0;
     for (int k = 0;; ++k) {
         uint8_t* p = vram_page(cpu, a, k);
@@ -222,17 +231,28 @@ static uint32_t vram_read(int cpu, uint32_t a, int size) {
     return v;
 }
 
+// n bytes to one bank's page.
+static inline void vram_put(uint8_t* p, uint32_t a, const void* v, uint32_t n, bool engines) {
+    if (engines && !gpu2d_vram(p, v, n, a >> 21 & 1)) return;
+    ++g_vram_writes[(p - g_vram) >> 14];
+    if (n == 4) std::memcpy(p, v, 4);
+    else if (n == 2) std::memcpy(p, v, 2);
+    else std::memcpy(p, v, n);
+    if (g_keep_any) gpu2d_keep_written(p, n);
+}
+
 static void vram_write(int cpu, uint32_t a, uint32_t v, int size) {
-    // the 2D engines read the BG and OBJ areas, and a bank in the LCDC area only when it is shown as it is (by the lines
-    // handed over: DISPCNT may say another thing by now)
-    if (cpu == 9 && ((a & 0x00800000u) == 0 || g_2d_lcdc)) gpu2d_sync();
+    // the 2D engines read the BG and OBJ areas (A's and B's by turns, 2 MB each), and a bank in the LCDC area only when it is
+    // shown as it is (by the lines handed over: DISPCNT may say another thing by now)
+    const bool engines = cpu == 9 && (a & 0x00800000u) == 0;
+    if (cpu == 9 && !engines && g_2d_lcdc) gpu2d_sync();
+    if (cpu == 9)
+        if (const VramPage& P = vram_page9(a); P.n == 1) { vram_put(P.p[0] + (a & 0x3FFF), a, &v, (uint32_t)size, engines); return; }
     bool any = false;
-    ++g_vram_writes;
     for (int k = 0;; ++k) {
         uint8_t* p = vram_page(cpu, a, k);
         if (!p) break;
-        std::memcpy(p, &v, size);
-        if (g_keep_any) gpu2d_keep_written(p, size);
+        vram_put(p, a, &v, (uint32_t)size, engines);
         any = true;
     }
     if (!any) nds_once("vram", a >> 14, "ARM%d: write to unmapped VRAM %08X", cpu, a);
@@ -267,7 +287,31 @@ uint32_t nds_mmio_read(int cpu, uint32_t a, int size) {
     return 0;
 }
 
+bool nds_mmio_bytes(uint32_t a, const uint8_t* p, uint32_t n) {
+    if (g_count_io || !n) return false;
+    const uint32_t kind = a >> 24;
+    if (kind == 0x06) {
+        // (whole or not at all: each page it meets is one bank's)
+        for (uint32_t at = a & ~0x3FFFu; at < a + n; at += 0x4000)
+            if (at >> 24 != 0x06 || vram_page9(at).n != 1) return false;
+        const bool engines = (a & 0x00800000u) == 0;
+        if (!engines && g_2d_lcdc) gpu2d_sync();
+        while (n) {
+            const uint32_t m = std::min(n, 0x4000 - (a & 0x3FFF));
+            vram_put(vram_page9(a).p[0] + (a & 0x3FFF), a, p, m, engines);
+            a += m; p += m; n -= m;
+        }
+        return true;
+    }
+    if ((kind != 0x05 && kind != 0x07) || (a & 0x7FF) + n > 0x800) return false;
+    if (kind == 0x05) ++g_palette_writes;
+    else gpu2d_sync();
+    std::memcpy((kind == 0x05 ? g_palette : g_oam) + (a & 0x7FF), p, n);
+    return true;
+}
+
 bool nds_mmio_block(int cpu, uint32_t a, const uint32_t* w, uint32_t n) {
+    if (cpu == 9 && a - 0x05000000u < 0x03000000u && !(a & 3)) return nds_mmio_bytes(a, (const uint8_t*)w, 4 * n);
     if (cpu != 9 || a - 0x04000400u >= 0x40u || a + 4 * n > 0x04000440u || g_count_io) return false;
     gx_fifo_block(w, n);
     return true;
@@ -279,9 +323,9 @@ void nds_mmio_write(int cpu, uint32_t a, uint32_t v, int size) {
     switch (a >> 24) {
     case 0x04: io_write(cpu, a, v, size); return;
     // (the lines being drawn keep the colours they were handed with: no wait for them)
-    case 0x05: if (cpu == 9) { if (size > 1) { std::memcpy(&g_palette[a & 0x7FF], &v, size); ++g_palette_writes; } return; } break;
+    case 0x05: if (cpu == 9) { if (size > 1) { put(&g_palette[a & 0x7FF], v, size); ++g_palette_writes; } return; } break;
     case 0x06: vram_write(cpu, a, v, size); return;
-    case 0x07: if (cpu == 9) { gpu2d_sync(); if (size > 1) std::memcpy(&g_oam[a & 0x7FF], &v, size); return; } break;
+    case 0x07: if (cpu == 9) { gpu2d_sync(); if (size > 1) put(&g_oam[a & 0x7FF], v, size); return; } break;
     case 0x08: case 0x09: case 0x0A: return;
     }
     nds_once("unmapped write", a, "ARM%d: %d-byte write of %08X to %08X (unmapped)", cpu, size, v, a);

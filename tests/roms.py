@@ -56,6 +56,7 @@ fail at the case it names, and passes only then.
   timer_rules     when a timer takes its reload value, its prescalers, stopping, counting another's overflows
   dma_units       DMA at once: each channel and direction, by words and halves, the count, the end's interrupt
   dma_tcm         DMA to and from the addresses of the ITCM and the DTCM, which it does not reach
+  dma_blocks      many words at once to VRAM, OAM and the palettes, by DMA and stm: over pages, banks and their ends
   dma_modes       DMA at HBlank, to GXFIFO, for the ARM7's card, a count of 0, and those that wait for what is not there
   irq_masks       a request behind IME, IE or the CPSR waits, and is taken once; two are taken one after the other
   ipc_sync_irq    IPCSYNC's nibble and its interrupt, both ways, allowed and not
@@ -1042,7 +1043,7 @@ TESTS = {f.__name__: f for f in (literal_write, unaligned, code_copy, dma_code, 
                                  roms_threads.own_itcm, roms_threads.own_nowhere, roms_threads.own_many,
                                  roms_memory.memory_map, roms_memory.mmio_width, roms_memory.vram_banks, roms_memory.maths,
                                  roms_memory.nothing_there, roms_memory.wramcnt_refused, roms_events.timer_rules,
-                                 roms_events.dma_units, roms_events.dma_tcm, roms_events.dma_modes, roms_events.irq_masks, roms_events.ipc_sync_irq,
+                                 roms_events.dma_units, roms_events.dma_tcm, roms_events.dma_blocks, roms_events.dma_modes, roms_events.irq_masks, roms_events.ipc_sync_irq,
                                  roms_events.ipc_queue_9to7, roms_events.ipc_queue_7to9, roms_events.gx_fifo_level)}
 # the negative controls: a cartridge with a fault put in, which must be seen (its option "fails" says at which case)
 TESTS.update({name: functools.partial(f, *(how or [True])) for name, f, *how in (
@@ -1054,6 +1055,7 @@ TESTS.update({name: functools.partial(f, *(how or [True])) for name, f, *how in 
     ("timer_rules: 1 to 256 for 1 to 64", roms_events.timer_rules, "prescaler"),
     ("dma_units: one unit more", roms_events.dma_units),
     ("dma_tcm: the ITCM written by it", roms_events.dma_tcm),
+    ("dma_blocks: a word more", roms_events.dma_blocks),
     ("dma_modes: one line more", roms_events.dma_modes),
     ("irq_masks: IE left on", roms_events.irq_masks),
     ("ipc_sync_irq: no request sent", roms_events.ipc_sync_irq),

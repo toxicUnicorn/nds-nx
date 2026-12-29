@@ -263,7 +263,8 @@ void nds_stm_slow(int cpu, uint32_t a, const uint32_t* w, uint32_t n) {
 #ifndef NDS_NO_DEBUG
     if (!g_watch_len)
 #endif
-    if (a >> 24 == 0x04) {
+    // the I/O registers, the palettes, VRAM, OAM; none of it in the DTCM, which may begin among them
+    if (a - 0x04000000u < 0x04000000u && !(cpu == 9 && g_dtcm_size && g_dtcm_base - a < 4 * n)) {
         ARM_NO_TRIAL();
         if (nds_mmio_block(cpu, a, w, n)) return;
     }

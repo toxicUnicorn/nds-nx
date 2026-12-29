@@ -91,6 +91,7 @@ def checks(full, out=None, seeds=None):
         ("gpu-loads", "the known loads for the Switch's renderer, counted", [PY, "tests/gpu_loads.py"]),
         ("gx-trace", "who gave the geometry engine its commands", [PY, "tests/gx_trace.py"]),
         ("geometry", "the geometry's drawing half on other threads, against all at once", [PY, "tests/geometry.py"]),
+        ("lines", "the 2D's lines on other threads as the game writes on, against each at once", [PY, "tests/lines.py"]),
         ("props", "properties, seed 1", [PY, "tests/props.py"]),
         ("repeat", "the same C++ on any number of threads", [PY, "tests/repeat.py"]),
         ("harness", "the checks themselves", [PY, "tests/harness.py"]),

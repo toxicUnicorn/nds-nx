@@ -5,6 +5,8 @@
 
 uint32_t nds_mmio_read(int cpu, uint32_t a, int size);  // what nds_io_* does not hold: the hardware
 void     nds_mmio_write(int cpu, uint32_t a, uint32_t v, int size);
+// n bytes out of p at once to the ARM9's VRAM, OAM or palettes, as n / 2 or n / 4 stores one after another; false: not there
+bool     nds_mmio_bytes(uint32_t a, const uint8_t* p, uint32_t n);
 bool     nds_mmio_block(int cpu, uint32_t a, const uint32_t* w, uint32_t n);   // n words at once, where the hardware takes them so (GXFIFO); false: not there
 
 // Guest memory as bytes, for loaders and tests (main RAM, the TCMs, the ARM7's WRAMs).
