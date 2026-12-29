@@ -301,8 +301,8 @@ ndskit is a copy, not a submodule: it carries our changes, listed in `ndskit/VEN
 ## Plan
 
 The architecture: static recompilation (AOT), an interpreter for code that was not translated, and an optional profile
-of the game (PGO). A profile is there for speed, and a game does not need one to run. No JIT is planned
-unless measurements on the console show the interpreter taking a noticeable share of the time.
+of the game (PGO). A profile is there for speed, and a game does not need one to run. There will be
+no JIT.
 
 None of this is in v1.0.4, and version numbers are tentative:
 
