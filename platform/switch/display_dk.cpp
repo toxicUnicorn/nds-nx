@@ -35,6 +35,7 @@
 #include "gpu_time.h"
 #include "pace.h"
 #include "texels.h"
+#include "decoded.h"
 #include <deko3d.h>
 #include <switch.h>
 #include <algorithm>
@@ -52,6 +53,7 @@ const uint32_t kW = 1280, kH = 720;                 // the layouts', the menu's 
 uint32_t out_w = kW, out_h = kH;                     // the picture's: 1920x1080 in the dock
 const int kSlots = 2;
 const uint32_t kVtxBytes = 4u << 20, kTexBytes = 0x80000, kPalBytes = 0x18000, kWordBytes = 256 * 384 * 8, kKeepBytes = kWordBytes / 2;
+const uint32_t kDecodedBytes = 16u << 20;           // the decoded textures (decoded.h): 4 bytes a texel
 // (the command memory: a scene's runs of alternating polygon IDs and shadows cost a few draws each; see kMaxRuns)
 const uint32_t kUboBytes = 0x2000, kCmdBytes = 0x100000;
 const size_t kMaxRuns = 3000;                        // past it, runs no longer split by polygon ID (~300 bytes a run)
@@ -99,12 +101,17 @@ struct Block {
 
 DkDevice dev;
 DkQueue queue;
-Block b_data, b_img, b_code, b_read, b_time;
+Block b_data, b_img, b_code, b_read, b_time, b_tex;
 
 GpuFault gpu_fault;                                  // what the console said of it (gpu_fault.h), written by the two below
 
 struct Shader { DkShader sh; };
 Shader s_full, s_render_v, s_render_f, s_render_w, s_render_s, s_clear, s_fog, s_edge, s_edge_fog, s_comp, s_ovl;
+// the 3D's for most polygons (render_fsh.glsl, KIND), by their files' names
+struct KindShader { const char* path; Shader s; };
+KindShader s_kinds[] = {{"romfs:/shaders/render_sn_fsh.dksh", {}}, {"romfs:/shaders/render_st_fsh.dksh", {}}, {"romfs:/shaders/render_stt_fsh.dksh", {}},
+                        {"romfs:/shaders/render_t_fsh.dksh", {}}, {"romfs:/shaders/render_tt_fsh.dksh", {}}, {"romfs:/shaders/render_a_fsh.dksh", {}},
+                        {"romfs:/shaders/render_at_fsh.dksh", {}}, {"romfs:/shaders/render_wa_fsh.dksh", {}}, {"romfs:/shaders/render_wat_fsh.dksh", {}}};
 
 // the descriptors: images and samplers
 enum { IMG_WORDS, IMG_WIN_COL, IMG_WIN_ATTR, IMG_WIN_DEPTH, IMG_WIN_OUT,
@@ -325,6 +332,28 @@ void list_done(Slot& S) {
 }
 
 // ---- the 3D frame (render_gl.cpp's render_draw and draw_polys) ----------------------------
+Decoded g_decoded;
+
+// Which of the shaders for most polygons (render_fsh.glsl, KIND) draws this one: 1 no texture, 2 one with no alpha but 0 and
+// 31, 4 one with an alpha of its own, and 1 more where it is turned over at each other repeat; 0: none of them. place: the
+// decoded texture's first word.
+int kind_of(const Render3dJob& J, const GxPoly& p, uint32_t disp3dcnt, uint32_t& place) {
+    const uint32_t mode = p.attr >> 4 & 3, fmt = disp3dcnt & 1 ? p.tex >> 26 & 7 : 0;
+    if (g_set.gpu_test == TEST_NO_SHORT) return 0;          // (a measurement's: the same picture by the shaders for any)
+    if (!(p.attr >> 16 & 31) || mode == 2) return 0;        // (a wireframe; toon and highlight)
+    if (!fmt) return 1;
+    if (mode & 1 || (place = g_decoded.at(J, p.tex, p.pal)) == Decoded::kNone) return 0;       // (a decal, a shadow with a texture)
+    const bool turned = (p.tex & 0x50000) == 0x50000 || (p.tex & 0xA0000) == 0xA0000;
+    return (fmt == 1 || fmt == 6 ? 4 : 2) + turned;
+}
+// The shader by that number less 1. Where some pixels may be thrown away (without a texture: only a shadow that the alpha
+// test leaves out whole); where all are seen (an alpha of the texture's own is 31 everywhere then); and where the shader
+// gives the depth.
+const Shader* const kKinds[3][5] = {
+    {&s_render_f, &s_kinds[3].s, &s_kinds[4].s, &s_kinds[5].s, &s_kinds[6].s},
+    {&s_kinds[0].s, &s_kinds[1].s, &s_kinds[2].s, &s_kinds[1].s, &s_kinds[2].s},
+    {&s_render_w, &s_kinds[7].s, &s_kinds[8].s, &s_kinds[7].s, &s_kinds[8].s}};
+
 float zdepth(int32_t z, int32_t w) { return w ? (float)((double)z / w * 0.5 + 0.5) : 0.5f; }
 
 void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
@@ -343,9 +372,10 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
         void add(float x, float y) { x0 = std::min(x0, x); y0 = std::min(y0, y); x1 = std::max(x1, x); y1 = std::max(y1, y); }
         void add(const Box& b) { if (b.x0 <= b.x1) { add(b.x0, b.y0); add(b.x1, b.y1); } }
     };
-    struct Run { uint32_t first, n; int kind, id; bool eq, solid; Box box = {}; };
+    struct Run { uint32_t first, n; int kind, id; bool eq, solid; int by = 0; bool foggy = true; Box box = {}; };  // by: kind_of; foggy: all have the fog flag
     static std::vector<Run> runs;
     static PixelKinds pixels;
+    g_decoded.job();
     vs.clear();
     sides.clear();
     runs.clear();
@@ -369,6 +399,8 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
             if (!runs.empty() && runs.back().kind == 4 && runs.size() < kMaxRuns) runs.push_back({(uint32_t)vs.size(), 0, kind, (int)(p.attr >> 24 & 63), (p.attr & 0x4000) != 0, false});
             continue;
         }
+        uint32_t place = 0;                         // of its decoded texture
+        const int by = kind_of(J, p, disp, place);
         bool split = (kind == 1 || kind == 2) && alpha == 31 && runs.size() + 2 + (J.polys.size() - pi - 1) < kMaxRuns;
         // (each polygon after it may need a run of its own: they are kept room for)
         uint32_t first = (uint32_t)vs.size();
@@ -384,7 +416,7 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
             v.wraw = (float)g.w;
             if (p.attr & 0x4000) equal_depth(v.pos[2], v.wraw);
             if (J.wbuffer) v.pos[2] = w_depth(v.wraw);
-            v.poly[0] = p.attr; v.poly[1] = p.tex; v.poly[2] = p.pal; v.poly[3] = part;
+            v.poly[0] = p.attr; v.poly[1] = p.tex; v.poly[2] = p.pal; v.poly[3] = part | place << 2;
             vs.push_back(v);
         };
         const GxVertex* g = &J.verts[p.first];
@@ -407,7 +439,7 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
             part = 1;
             if (seen & TEXEL_FULL) {
                 fan();
-                runs.push_back({first, (uint32_t)vs.size() - first, 7, id, eq, solid});
+                runs.push_back({first, (uint32_t)vs.size() - first, 7, id, eq, solid, by});
                 first = (uint32_t)vs.size();
             }
             if (!(seen & TEXEL_PART)) continue;
@@ -423,11 +455,14 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
         // does not blend over it)
         bool alone = ((kind == 5 || kind == 6) && runs.size() < kMaxRuns) || split;
         // (a solid one and another make two runs only where each polygon still to come could have two of its own)
+        const bool foggy = p.attr >> 15 & 1;
         const bool room = runs.size() + 1 + 2 * (J.polys.size() - pi - 1) < kMaxRuns;
-        if (!runs.empty() && !alone && runs.back().kind == kind && runs.back().eq == eq && ((runs.back().id == id && (runs.back().solid == solid || !room)) || runs.size() >= kMaxRuns)) {
+        if (!runs.empty() && !alone && runs.back().kind == kind && runs.back().eq == eq && ((runs.back().id == id && ((runs.back().solid == solid && runs.back().by == by) || !room)) || runs.size() >= kMaxRuns)) {
             runs.back().n += n;
             runs.back().solid = runs.back().solid && solid;
-        } else runs.push_back({first, n, kind, id, eq, solid});
+            if (runs.back().by != by) runs.back().by = 0;
+            runs.back().foggy = runs.back().foggy && foggy;
+        } else runs.push_back({first, n, kind, id, eq, solid, by, foggy});
         if (kind == 4)
             for (uint32_t i = first; i < first + n; ++i) runs.back().box.add(vs[i].pos[0], vs[i].pos[1]);
     }
@@ -508,8 +543,9 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     if (marks_edges) dkCmdBufBindVtxBuffer(cmd, 1, b_data.gpu(S.vtx) + bytes, (uint32_t)(held * sizeof(Side)));
     dkCmdBufBindStorageBuffer(cmd, DkStage_Fragment, 0, b_data.gpu(S.tex), kTexBytes);
     dkCmdBufBindStorageBuffer(cmd, DkStage_Fragment, 1, b_data.gpu(S.pal), kPalBytes);
-    struct { uint32_t disp, alpharef, wbuf, pad; Entry toon[32]; } u{};
-    u.disp = disp; u.alpharef = J.alpha_ref; u.wbuf = J.wbuffer ? 1 : 0;
+    dkCmdBufBindStorageBuffer(cmd, DkStage_Fragment, 2, b_tex.gpu(0), kDecodedBytes);
+    struct { uint32_t disp, alpharef, wbuf; float least; Entry toon[32]; } u{};
+    u.disp = disp; u.alpharef = J.alpha_ref; u.wbuf = J.wbuffer ? 1 : 0; u.least = disp & 4 ? J.alpha_ref : 0;
     for (int i = 0; i < 32; ++i) u.toon[i].x = J.toon[i];
     ubo(cmd, S, &T == &t_one ? 0x400 : 0, &u, sizeof u, DkStage_Fragment);
 
@@ -599,6 +635,8 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     // the first one
     bool marks = false;
     int last_kind = -1;
+    // what is bound for the run before, where this one wants the same but for its shader (0, 1, 2, 3 and 7 alone)
+    const Run* like = nullptr;
 
     for (const Run& r : runs) {
         if (r.first >= limit) break;
@@ -610,8 +648,14 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
         dkDepthStencilStateDefaults(&ds);
         ds.depthTestEnable = 1;
         ds.depthCompareOp = J.wbuffer ? (r.eq ? DkCompareOp_Gequal : DkCompareOp_Greater) : r.eq ? DkCompareOp_Lequal : DkCompareOp_Less;
-        const Shader& shader = J.wbuffer && r.eq ? s_render_w : r.solid ? s_render_s : s_render_f;
+        const bool gives = J.wbuffer && r.eq;       // (its depth, by the shader)
+        const Shader& shader = r.by ? *kKinds[gives ? 2 : r.solid][r.by - 1] : gives ? s_render_w : r.solid ? s_render_s : s_render_f;
         shaders(shader);
+        if (like && like->kind == r.kind && like->id == r.id && like->eq == r.eq && like->foggy == r.foggy) {
+            dkCmdBufDraw(cmd, r.kind == 3 ? DkPrimitive_Lines : DkPrimitive_Triangles, count, 1, r.first, 0);
+            continue;
+        }
+        like = r.kind == 4 || r.kind == 5 || r.kind == 6 ? nullptr : &r;
         DkColorState cs;
         dkColorStateDefaults(&cs);
         DkColorWriteState cw;
@@ -662,6 +706,9 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
             dkColorWriteStateSetMask(&cw, 1, DkColorMask_R);   // the opaque polygon's ID and mark stay under it
         // (a polygon of alpha 31 left whole when the runs ran out: its opaque pixels then mark no edges either)
         bool blend = (r.kind == 1 || r.kind == 2 || shadow) && (J.disp3dcnt & 8);
+        // The second picture is for the fog and the edges alone: with neither nothing goes there, nor where a translucent
+        // polygon would leave what is there: blended, the flag stays only where both have it, and without fog none is asked for
+        if (!(J.disp3dcnt & 0xA0) || ((r.kind == 1 || r.kind == 2 || shadow) && (!(J.disp3dcnt & 0x80) || (blend && r.foggy)))) dkColorWriteStateSetMask(&cw, 1, 0);
         if (blend) {
             // the colour blended, its alpha the greater; the fog flag kept only where both have it
             DkBlendState bs[2];
@@ -1463,6 +1510,8 @@ bool display_open(bool vis) {
     b_img.create(dev, 72u << 20, DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image);
     b_data.create(dev, (kSlots + 1) * (kVtxBytes + kTexBytes + kPalBytes + kWordBytes + kKeepBytes + kUboBytes + kCmdBytes + kW * kH * 4) + 0x20000,
                   DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached);
+    b_tex.create(dev, kDecodedBytes, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached);
+    g_decoded.open((uint32_t*)b_tex.cpu(0), kDecodedBytes / 4);
     b_read.create(dev, 256 * 192 * 4, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached);
     read_off = b_read.take(256 * 192 * 4, 0x100);
     b_time.create(dev, 4096, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuUncached);
@@ -1470,6 +1519,7 @@ bool display_open(bool vis) {
     if (!load_shader(s_full, "romfs:/shaders/full_vsh.dksh") || !load_shader(s_render_v, "romfs:/shaders/render_vsh.dksh") ||
         !load_shader(s_render_f, "romfs:/shaders/render_fsh.dksh") || !load_shader(s_render_w, "romfs:/shaders/render_w_fsh.dksh") ||
         !load_shader(s_render_s, "romfs:/shaders/render_s_fsh.dksh") ||
+        std::any_of(std::begin(s_kinds), std::end(s_kinds), [](KindShader& k) { return !load_shader(k.s, k.path); }) ||
         !load_shader(s_clear, "romfs:/shaders/clear_fsh.dksh") || !load_shader(s_fog, "romfs:/shaders/fog_only_fsh.dksh") ||
         !load_shader(s_edge, "romfs:/shaders/edge_fsh.dksh") || !load_shader(s_edge_fog, "romfs:/shaders/edge_fog_fsh.dksh") ||
         !load_shader(s_comp, "romfs:/shaders/comp_fsh.dksh") || !load_shader(s_ovl, "romfs:/shaders/ovl_fsh.dksh")) {

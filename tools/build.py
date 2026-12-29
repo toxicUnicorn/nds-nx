@@ -47,9 +47,14 @@ EXE = ".exe" if WINDOWS else ""
 VERSION = "1.0.4"
 SHADERS = {"full_vsh": "vert", "render_vsh": "vert", "render_fsh": "frag", "render_w_fsh": "frag", "render_s_fsh": "frag",
            "clear_fsh": "frag", "fog_only_fsh": "frag", "edge_fsh": "frag", "edge_fog_fsh": "frag", "comp_fsh": "frag", "ovl_fsh": "frag"}
-# a source built with these defined
+# a source built with these defined (as 1, or as what is said)
 MADE = {"render_w_fsh": ("render_fsh", "WBUFFER"), "render_s_fsh": ("render_fsh", "SOLID"), "clear_fsh": ("fog_fsh", "CLEAR"),
         "fog_only_fsh": ("fog_fsh", "FOG"), "edge_fsh": ("fog_fsh", "EDGES"), "edge_fog_fsh": ("fog_fsh", "EDGES FOG")}
+# ... and those of the 3D for most polygons (display_dk.cpp, kind_of)
+MADE |= {"render_%s_fsh" % name: ("render_fsh", "KIND=" + of) for name, of in {
+    "sn": "0 SOLID", "st": "1 SOLID", "stt": "1 SOLID TURNED", "t": "1", "tt": "1 TURNED",
+    "a": "2", "at": "2 TURNED", "wa": "2 WBUFFER", "wat": "2 WBUFFER TURNED"}.items()}
+SHADERS |= {name: "frag" for name in MADE}
 RUNTIME = "core interp machine bios mmio system video gpu2d gx png cart spi sound input".split()
 PLATFORM = "main_switch display_dk menu audio_switch coro_a64".split()
 
@@ -208,7 +213,7 @@ def shaders(cc, work):
             f = os.path.join(src, s + ".glsl")
             if s in MADE:
                 with open(os.path.join(src, MADE[s][0] + ".glsl"), encoding="utf-8") as g:
-                    w = g.read().replace("#version 460", "#version 460" + "".join("\n#define %s 1" % x for x in MADE[s][1].split()))
+                    w = g.read().replace("#version 460", "#version 460" + "".join("\n#define " + (x.replace("=", " ") if "=" in x else x + " 1") for x in MADE[s][1].split()))
                 f = os.path.join(work, s + ".glsl")
                 with open(f, "w", encoding="utf-8", newline="\n") as g:
                     g.write(w)

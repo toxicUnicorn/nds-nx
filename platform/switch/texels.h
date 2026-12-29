@@ -79,10 +79,11 @@ private:
         auto [it, added] = known.try_emplace(param, (uint8_t)TEXEL_ANY);
         // (as much as the slots hold is looked at, no more: textures laid over each other would be looked at for ever)
         const uint32_t size = 64u << ((param >> 20 & 7) + (param >> 23 & 7));
+        const uint32_t fmt = param >> 26 & 7;
         if (added && looked + size <= 0x80000) {
             looked += size;
             it->second = texel_kinds(J.tex.data(), param);
-        }
+        } else if (added && fmt != 1 && fmt != 6) it->second = TEXEL_CLEAR | TEXEL_FULL;     // (no alpha between in the format)
         return it->second;
     }
 };

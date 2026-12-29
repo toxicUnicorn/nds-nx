@@ -14,6 +14,9 @@ no window (Mesa's llvmpipe); without them it is "incomplete". No game is needed.
   wraps    textures of other sizes, kept to their sides, gone round, turned over, from before their beginning on; toon and highlight
   shadows  28 of them one after another: each starts from no marks, which costs no layer more
   hidden   what is behind a polygon with no clear texel is not worked out, and shows through one that has some
+  decoded  the textures' cache alone (platform/switch/decoded.h, tests/decoded.cpp): every format against GBATEK's, the memory
+           changing, too little room; nothing the GPU may still read is written over. And the textures and wraps above once
+           more with none decoded
   kinds    textures of texels all clear, all opaque, all between and of each two, in each format: the same rules' colours,
            and only the draws that can show something are given to the GPU (platform/switch/texels.h)
   order    a game that captures its 3D: the small picture for the capture is given to the GPU before the last frame's
@@ -92,10 +95,11 @@ def made(out):
     return exe, ""
 
 
-def drawn(exe, jobs, out, shaders=SHADERS):
+def drawn(exe, jobs, out, shaders=SHADERS, decoded=True):
     """[(job file, scale)] -> [the picture's bytes, RGBA8], or None: no OpenGL here."""
     names = [os.path.join(out, "%d.rgba" % k) for k in range(len(jobs))]
-    p = subprocess.run([exe, shaders, *(str(x) for (j, s), n in zip(jobs, names) for x in (j, s, n))], capture_output=True, text=True, timeout=300)
+    p = subprocess.run([exe, shaders, *(str(x) for (j, s), n in zip(jobs, names) for x in (j, s, n))], capture_output=True, text=True, timeout=300,
+                       env=dict(os.environ, **({} if decoded else {"DK_GL_NOT_DECODED": "1"})))
     if p.returncode == 77:
         return None
     if p.returncode:
@@ -316,6 +320,10 @@ def texture_jobs(out):
         param = addr >> 3 | 3 << 16 | 5 << 20 | 5 << 23 | fmt << 26 | clear0 << 29
         job_file(path, [(((0, 0, 0x1000), (512, 0, 0x1000), (0, 384, 0x1000)), 0x7FFF)], disp=9, tex=tex, pal=pal, of=(param, base, fmt in (1, 6)))
         these.append((name, path, texels(tex, pal, fmt, addr, base, clear0)))
+        if fmt in (1, 6):                               # (and of a polygon that is translucent itself)
+            path = os.path.join(out, "tex%d.3d" % len(these))
+            job_file(path, [(((0, 0, 0x1000), (512, 0, 0x1000), (0, 384, 0x1000)), 0x7FFF)], disp=9, tex=tex, pal=pal, of=(param, base, True), attr=0x80C0 | 12 << 16)
+            these.append((name + " under alpha 12", path, [(c, (a + 1) * 13 - 1 >> 5) for c, a in these[-1][2]]))
     return these
 
 
@@ -509,12 +517,14 @@ def wrap_jobs(out):
     return these
 
 
-def texture_wrong(want, px):
-    """How many pixels have another colour. (Blended, a / 31 over black: the GPU's rounding may be a step of 63 off.)"""
+def texture_wrong(want, px, one=False):
+    """How many pixels have another colour (one: 1 as soon as there is one). (Blended, a / 31 over black: the GPU's rounding may be a step of 63 off.)"""
     bad = abs(len(px) - 4 * len(want))
     for i, (c, a) in enumerate(want):
         got = [(v * 63 + 127) // 255 for v in px[4 * i:4 * i + 3]]
         bad += any(abs(g - v * a / 31) > (0 if a in (0, 31) else 1) for g, v in zip(got, c))
+        if one and bad:
+            return 1
     return bad
 
 
@@ -523,10 +533,14 @@ FAULTS = {
     "the w depth in half the range": ("render_vsh.glsl", "a_pos.z * w, w)", "(a_pos.z * 0.0009765625 + 0.5) * w, w)"),
     "w brought back by the division alone": ("fog_fsh.glsl", "? w_back(d)", "? uint(1.0 / d + 0.25)"),
     "a polygon's w taken for a clear depth near it": ("fog_fsh.glsl", "floatBitsToInt(d)) <= 1", "floatBitsToInt(d)) <= 8"),
-    "the equal test's depth w itself": ("render_fsh.glsl", "gl_FragDepth = 1.0 / max(v_wraw, 1.0);", "gl_FragDepth = v_wraw / 16777215.0;"),
+    "the equal test's depth w itself": ("render_fsh.glsl", "return 1.0 / max(v_wraw, 1.0);", "return v_wraw / 16777215.0;"),
     "the second pair of a 4x4 block's colours": ("render_fsh.glsl", "(second ? 2u : 0u)", "0u"),
     "a texture turned over where it only goes round": ("render_vsh.glsl", "mix(uvec2(0u), size, turned)", "size"),
-    "a palette's end not gone round": ("render_fsh.glsl", "min(i, i - 0xC000u)", "min(i, 0xBFFFu)")}
+    "a palette's end not gone round": ("render_fsh.glsl", "min(i, i - 0xC000u)", "min(i, 0xBFFFu)"),
+    "a decoded colour mixed one too high": ("render_fsh.glsl", "* 0.015625 + 0.015625) - 0.015625)", "* 0.015625 + 0.015625))"),
+    "a decoded texture's clear texels drawn": ("render_fsh.glsl", "if (!seen) discard;", ""),
+    "a decoded texture not turned over": ("render_fsh.glsl", "v ^= mix(uvec2(0u), v_wrap.xy, notEqual(v & v_wrap.zw, uvec2(0u)));\n#endif", "#endif"),
+    "a decoded texture's own alpha not mixed": ("render_fsh.glsl", "(float(own) + 1.0) * v_flat.w - 0.03125", "float(own)")}
 
 
 # ---- the order of the lists: steps (dk_gl.cpp) and what the GPU is given. o1: the 3D of job 1 for a capture, p1: its picture --
@@ -540,17 +554,17 @@ ORDERS = {
     "all done, with a picture not sent yet": ("LrvLrvx", "o1 o2 p1 p2")}
 
 
-# ---- the GPU's memory when the display closes: steps, and how many blocks they make (code, time, read, images, data; the 3D's
+# ---- the GPU's memory when the display closes: steps, and how many blocks they make (code, time, read, images, data, decoded textures; the 3D's
 # two targets; the kept pictures; one more target for each other scale) --
 CLOSED = {
-    "while it was being opened": ("!", 2),
-    "nothing drawn": ("c", 7),
-    "no captures": ("lvlvc", 7),
-    "a captured picture kept": ("lklkc", 8),
-    "kept, a picture not sent yet": ("LrkLrkc", 8),
-    "kept, then another scale": ("lk3lvc", 9),
-    "kept at two scales": ("lk3lkc", 10),
-    "kept, then the DS's own size": ("lk1lkc", 9)}
+    "while it was being opened": ("!", 3),
+    "nothing drawn": ("c", 8),
+    "no captures": ("lvlvc", 8),
+    "a captured picture kept": ("lklkc", 9),
+    "kept, a picture not sent yet": ("LrkLrkc", 9),
+    "kept, then another scale": ("lk3lvc", 10),
+    "kept at two scales": ("lk3lkc", 11),
+    "kept, then the DS's own size": ("lk1lkc", 10)}
 
 
 def closed(n, exe):
@@ -627,6 +641,19 @@ STOPPED = {
     "seen at the end": ("lvfc", [picture(1)])}
 
 
+def decoded(n, out):
+    exe = os.path.join(out, "decoded")
+    p = subprocess.run(["g++", "-std=c++20", "-O2", "-Wall", "-Wextra", "-fsanitize=address,undefined", "-I" + os.path.join(ROOT, "ndskit", "runtime"),
+                        os.path.join(ROOT, "tests", "decoded.cpp"), "-o", exe], capture_output=True, text=True)
+    n.check("decoded.cpp builds, with no warning", (p.returncode, p.stderr[-600:]), (0, ""))
+    if p.returncode:
+        return
+    runs = [("1", "400", "4194304"), ("2", "500", "200000"), ("3", "500", "60000"), ("4", "600", "400000"), ("5", "400", "20000")]    # (seed, jobs, words)
+    with concurrent.futures.ThreadPoolExecutor(len(runs)) as ex:
+        for a, p in zip(runs, ex.map(lambda a: subprocess.run([exe, *a], capture_output=True, text=True, timeout=120), runs)):
+            n.check("the decoded textures, seed %s, %s jobs, %s words" % a, (p.returncode, p.stdout.split(", wrong")[-1:], p.stderr[-300:]), (0, [" 0, written over 0, made again 0\n"], ""))
+
+
 def stopped(n, exe):
     for name, (steps, left) in STOPPED.items():
         p = subprocess.run([exe, SHADERS, "order", steps], capture_output=True, text=True, timeout=60)
@@ -673,6 +700,7 @@ def main():
             stopped(n, exe)
             measured(n, exe)
             looks = kinds(n, exe, out)
+            decoded(n, out)
             these = scene_jobs(out, a.jobs)
             scales = (1, 3)
 
@@ -681,9 +709,12 @@ def main():
                 os.makedirs(d)
                 px = drawn(exe, [(j, s) for _, j in these for s in scales] + [(d[1], 1) for d in depths] + [(f[1], 1) for f in fogs + images], d, shaders)
                 a, b = len(these) * len(scales), len(these) * len(scales) + len(depths)
-                return px[:a], px[a:b], px[b:b + len(fogs)], px[b + len(fogs):]
+                os.makedirs(d + "-plain")
+                plain = drawn(exe, [(f[1], 1) for f in images], d + "-plain", shaders, False)      # (by the shaders that read the DS's formats)
+                return px[:a], px[a:b], px[b:b + len(fogs)], px[b + len(fogs):] + plain
+            images_both = images + [("not decoded, " + name, path, want) for name, path, want in images]
             px, dx, fx, tx = all_of("as-it-is", SHADERS)
-            for (name, _, want), p in zip(images, tx):
+            for (name, _, want), p in zip(images_both, tx):
                 n.check("a texture, %s: pixels of another colour" % name, texture_wrong(want, p), 0)
             for (name, _, want), p in zip(fogs, fx):
                 n.check("fog in W, %s" % name, {(v * 63 + 127) // 255 for at in (0, 96 * 256 + 128, 256 * 192 - 1) for v in p[4 * at:4 * at + 3]}, {want})
@@ -691,18 +722,20 @@ def main():
             for (name, *_), (bad, of) in zip(depths, depth_wrong(depths, dx, sure)):
                 n.check("%s: enough pixels looked at" % name, of > 5000, True)
                 n.check("%s: pixels that show another triangle than the nearest" % name, bad, 0)
-            for k, (name, (f, was, now)) in enumerate(FAULTS.items()):
+            def fault(k, f, was, now):
                 d = os.path.join(out, "shaders%d" % k)
                 shutil.copytree(SHADERS, d)
                 with open(os.path.join(d, f), encoding="utf-8") as g:
                     text = g.read()
-                n.check("the fault %r can be put in" % name, text.count(was), 1)
                 with open(os.path.join(d, f), "w", encoding="utf-8") as g:
                     g.write(text.replace(was, now))
                 px, dx, fx, tx = all_of("fault%d" % k, d)
-                n.check("the fault %r is seen" % name, scenes_right(n, these, px, scales, False) + sum(b for b, _ in depth_wrong(depths, dx, sure)) +
-                        sum((p[1] * 63 + 127) // 255 != want for (_, _, want), p in zip(fogs, fx)) +
-                        sum(texture_wrong(want, p) for (_, _, want), p in zip(images, tx)) > 0, True)
+                return text.count(was), (scenes_right(scenes.Count(), these, px, scales, False) or any((p[1] * 63 + 127) // 255 != want for (_, _, want), p in zip(fogs, fx)) or
+                                         any(texture_wrong(want, p, True) for (_, _, want), p in zip(images_both, tx)) or sum(b for b, _ in depth_wrong(depths, dx, sure)))
+            with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
+                for name, (there, wrong) in zip(FAULTS, ex.map(lambda x: fault(x[0], *x[1]), enumerate(FAULTS.values()))):
+                    n.check("the fault %r can be put in" % name, there, 1)
+                    n.check("the fault %r is seen" % name, wrong > 0, True)
             print("render: %d scenes at %s times the DS's size, %d jobs of depth, %d of fog, %d of textures, %d of what can be seen, %d orders, %d closings, %d times the GPU stopped, %d faults" % (len(these), " and ".join(map(str, scales)), len(depths), len(fogs), len(images), looks, len(ORDERS), len(CLOSED), len(STOPPED), len(FAULTS)))
     print("cases: %d run, %d failed, %d skipped, %d incomplete" % (n.run, n.failed, n.skipped, n.incomplete))
     return n.failed != 0

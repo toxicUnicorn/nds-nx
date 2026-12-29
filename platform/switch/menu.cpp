@@ -12,7 +12,7 @@
 Settings g_set;
 const char* const kLayoutNames[] = {"Side by side", "Stacked", "Upper large", "Lower large", "Upper only", "Lower only"};
 const int kLayoutCount = 6;
-const char* const kGpuTests[] = {"Nothing", "Textures", "Translucent polygons", "Fog and edges", "The depth drawn first"};
+const char* const kGpuTests[] = {"Nothing", "Textures", "Translucent polygons", "Fog and edges", "The depth drawn first", "The short shaders"};
 
 // ---- the settings file: key=value lines ----------------------------------------------------
 namespace {

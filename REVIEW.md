@@ -127,6 +127,30 @@ The figures are of the game's own code and its memory accesses, the console's pa
 
 **Remaining risk.** After a fault the report's registers may be older than the instruction that failed, as they are in variables until the next call. `--off regs` builds without that.
 
+## KAN-499 · What a layer of the 3D costs the GPU
+
+Read from the Switch's logs of 29 December 2026 (build `e01c570`, handheld, 5x, stock clocks) and from the same sessions played again on the PC by their recorded input.
+
+**What was slow.** The slowest windows are the GPU's 3D pass: Phantom Hourglass 28 ms a frame at 5.1 layers shaded and 2.6 passed, GTA 23 ms at 3.8 layers. The scenes played again show what the layers are: glows, clouds and explosions, each of them seen. There is little left to hide there, so a layer itself has to cost less. By `gpu_loads` on the Switch (an older build) a layer takes 2.6 ms with no texture, 6.4 ms with a palette and 9.9 ms in the 4x4 format: about as the instructions of its shader. In the 3D scenes of GoldenEye, Mario Kart, GTA and both Zeldas most of the pixels are 4x4.
+
+**What was made.**
+
+| Change | Effect |
+|---|---|
+| Textures decoded by the CPU once, kept by address, size, format and palette (`decoded.h`, 16 MB) | One read a pixel in place of two to four, no look-up |
+| Nine short shaders for one kind of polygon each; the general ones stay for the rest | About 75 instructions run for a textured pixel in place of about 180-190 (counted in uam's code). 91-100% of the pixels of six games are drawn by them |
+| A pixel that is not seen is known before its colour is worked out | A polygon of alpha 31 whose texture has opaque and half-clear texels is drawn twice, for the one and for the others: what each draw throws away ends early |
+| The second picture is not written where neither fog nor edges read it, nor where it would stay as it is | Less memory written |
+| States not bound again between runs that differ in their shader alone | Less for the CPU, as there are more runs |
+
+**Checked on the PC.** 1,025 scenes of 14 games at 5x and those of 8 of them at 1x: not one pixel differs from the renderer before, with the decoded textures or with none. `tests/render.py` has the cache alone (random textures, too little room, memory that changes, what the GPU may still read), the textures once more with none decoded, and four more faults that must be seen. The cache takes 4-10 us a frame on the PC (busy with other work) over eight sessions, 0.6 ms at most.
+
+**Not known.** The time on the Switch: instructions are not milliseconds, and the PC has no such GPU. "Leave out of the 3D: The short shaders" draws the same picture the old way, for a comparison in one build. The PC's count of shaded pixels leaves out those a shader throws away, which the Switch's counts: that is why the two draws of such polygons were not seen as a cost before.
+
+**Codex's review.** No pixel found that would differ. Two needless costs in rare cases, both mended: a texture past the frame's budget was held to its bytes again for each of its polygons, and the places given back were gone through at each new texture.
+
+**Tried and dropped.** Fifteen shaders, one for each format, reading the DS's memory (4x4 still about 130 instructions, and more runs).
+
 ## OPS-01 · Coordination and the Lua plan
 
 Claude Code reviewed the plan, and Codex checked the proposals against the code at `8ade6bd`. The corrections concern documentation only.

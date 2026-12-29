@@ -2,9 +2,12 @@
 // Differences from the OpenGL one: the uniforms are a uniform block, and the
 // texture and palette slots are storage buffers of words (uam has no buffer
 // textures), read as bytes and halfwords here. The DS's maths are the same.
-// Built three times (tools/build.py): with WBUFFER for the depth test "equal" in the frames whose depth is w, whose room only the
+// Built more than once (tools/build.py). Three for any polygon: with WBUFFER for the depth test "equal" in the frames whose depth is w, whose room only the
 // shader can give (depth.h); with SOLID for the polygons all of whose pixels are seen (texels.h): nothing is thrown away, so
 // the GPU may write the depth and the stencil before the shader, which runs for no hidden pixel; and with neither.
+// And those with KIND, for most polygons: filled, no toon, no decal, its texture decoded (decoded.h). A layer's time on the
+// GPU goes by the instructions it takes, and these take less than half. What they give is the same. KIND 0: no texture;
+// 1: one with no alpha but 0 and 31; 2: one with an alpha of its own (or any). TURNED: turned over at each other repeat.
 #version 460
 layout(location = 0) in vec3 v_col;
 layout(location = 1) in vec2 v_tc;
@@ -21,15 +24,22 @@ layout(std140, binding = 0) uniform Params {
     uint u_disp;                                    // DISP3DCNT
     uint u_alpharef;
     uint u_wbuf;
-    uint u_pad;
+    float u_least;                                  // what a pixel's alpha has to be over: 0, or the alpha test's
     uvec4 u_toon[32];                               // an entry in each vector's x (fog_fsh.glsl says why)
 };
+layout(location = 10) flat in vec4 v_flat;
+layout(location = 11) flat in uvec4 v_own;
+layout(std430, binding = 2) readonly buffer Decoded { uint own_w[]; };
 #ifdef SOLID
 layout(early_fragment_tests) in;
 #endif
 layout(location = 0) out vec4 o_col;
 layout(location = 1) out vec4 o_attr;               // r: the fog flag
 
+#ifdef WBUFFER
+float depth_w() { return 1.0 / max(v_wraw, 1.0); }
+#endif
+#ifndef KIND
 // Colours and alphas are whole numbers in floats, exact far past what comes up here: the GPU multiplies a float in one
 // instruction, an integer in three, and what is written is a float.
 // (a palette's place is under C000h and what is added under C000h too: taken off once is as good as the remainder)
@@ -85,7 +95,7 @@ void main() {
     // the DS interpolates at a pixel's top left corner (y up here, as in OpenGL)
     vec3 col = interpolateAtOffset(v_col, vec2(-0.5, 0.5));
     vec2 tc = interpolateAtOffset(v_tc, vec2(-0.5, 0.5));
-    vec3 vc = clamp(floor(col * 2.0), 0.0, 63.0);
+    vec3 vc = clamp(floor(col), 0.0, 63.0);
     vec3 rgb = vc;
     float a = float(pa);
     if (mode == 2u) {
@@ -121,6 +131,46 @@ void main() {
         side = min(min(min(v_side.x, v_side.y), min(v_side.z, v_side.w)), v_side4) < 1.0 ? 1.0 : 0.0;
     o_attr = vec4((attr & 0x8000u) != 0u ? 1.0 : 0.0, float(attr >> 24 & 63u) / 63.0, side, 1.0);
 #ifdef WBUFFER
-    gl_FragDepth = 1.0 / max(v_wraw, 1.0);
+    gl_FragDepth = depth_w();
 #endif
 }
+#else
+void main() {
+    float a = v_flat.z;
+    // the DS interpolates at a pixel's top left corner (y up here, as in OpenGL)
+    vec3 col = interpolateAtOffset(v_col, vec2(-0.5, 0.5)), rgb = vec3(0.0);
+#if KIND == 0
+    rgb = clamp(floor(col), 0.0, 63.0);
+#else
+    // s and t in the texture: gone round or turned over, else kept to its sides
+    ivec2 st = ivec2(floor(interpolateAtOffset(v_tc, vec2(-0.5, 0.5)) + 1.0 / 1024.0));
+    uvec2 v = uvec2(st) & v_wrap.xy;
+#ifdef TURNED
+    v ^= mix(uvec2(0u), v_wrap.xy, notEqual(v & v_wrap.zw, uvec2(0u)));
+#endif
+    st = clamp(ivec2(v), ivec2(0), v_last.xy);
+    uint t = own_w[v_own.z + (uint(st.y) << v_tex.z) + uint(st.x)];
+#ifndef SOLID
+    // Whether the pixel is seen. (The polygon's own alpha passes the alpha test, or it would not be drawn: texels.h)
+#if KIND == 1
+    bool seen = t >> 24 != 0u;
+#else
+    uint own = t >> 24;
+    a = floor((float(own) + 1.0) * v_flat.w - 0.03125);
+    bool seen = own >= v_own.x && own <= v_own.y && a > u_least;
+#endif
+    if (!seen) discard;
+#endif
+    // floor((t v + t + v) / 64), as the DS mixes the texture's t and the vertices' v, is floor((t + 1) (v + 1) / 64 - 1 / 64)
+    rgb = floor(vec3(float(t & 255u), float(t >> 8 & 255u), float(t >> 16 & 255u)) * (clamp(floor(col), 0.0, 63.0) * 0.015625 + 0.015625) - 0.015625);
+#endif
+    o_col = vec4(rgb / 63.0, a / 31.0);
+    float side = 1.0;                                  // (o_attr: as above)
+    if ((u_disp & 0x20u) != 0u)
+        side = min(min(min(v_side.x, v_side.y), min(v_side.z, v_side.w)), v_side4) < 1.0 ? 1.0 : 0.0;
+    o_attr = vec4(v_flat.xy, side, 1.0);
+#ifdef WBUFFER
+    gl_FragDepth = depth_w();
+#endif
+}
+#endif

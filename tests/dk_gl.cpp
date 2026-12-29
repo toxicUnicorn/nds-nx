@@ -2,6 +2,7 @@
 // makes, done with OpenGL 4.5 at once, in order, with no window (EGL's surfaceless platform; Mesa's llvmpipe will do).
 //   dk_gl SHADERS {JOB.3d SCALE OUT.rgba}...
 //   dk_gl SHADERS order STEPS [K]
+// DK_GL_NOT_DECODED set: there is no room for one decoded texture (platform/switch/decoded.h).
 // JOB.3d: a 3D job as gx_dump_job saves it. OUT.rgba: 256x192 times SCALE, 8 bits a component, top row first. For each:
 // "job N shaded S passed P drawn V covered C": the fragments the shader ran for and those that passed (as this OpenGL counts them:
 // llvmpipe leaves out what the shader throws away), the vertices of all its draws, and the DS's pixels its
@@ -41,7 +42,7 @@ static inline u64 armGetSystemTick() { return 0; }
 #include <sstream>
 
 Settings g_set;
-const char* const kGpuTests[] = {"", "", "", "", ""};
+const char* const kGpuTests[] = {"", "", "", "", "", ""};
 void nds_note(const char* f, ...) { va_list a; va_start(a, f); std::vfprintf(stderr, f, a); va_end(a); std::fputc('\n', stderr); }
 void nds_once(const char*, uint32_t, const char* f, ...) { va_list a; va_start(a, f); std::vfprintf(stderr, f, a); va_end(a); std::fputc('\n', stderr); }
 static void (*g_fatal)();                           // what is done of the game's end (ndskit's g_exit_hook)
@@ -58,7 +59,7 @@ void nds_fatal(const char* f, ...) { va_list a; va_start(a, f); std::vfprintf(st
     X(PFNGLSHADERSOURCEPROC, glShaderSource) X(PFNGLCOMPILESHADERPROC, glCompileShader) X(PFNGLGETSHADERIVPROC, glGetShaderiv) \
     X(PFNGLGETSHADERINFOLOGPROC, glGetShaderInfoLog) X(PFNGLCREATEPROGRAMPROC, glCreateProgram) X(PFNGLATTACHSHADERPROC, glAttachShader) \
     X(PFNGLLINKPROGRAMPROC, glLinkProgram) X(PFNGLGETPROGRAMIVPROC, glGetProgramiv) X(PFNGLGETPROGRAMINFOLOGPROC, glGetProgramInfoLog) \
-    X(PFNGLUSEPROGRAMPROC, glUseProgram) X(PFNGLCREATEBUFFERSPROC, glCreateBuffers) X(PFNGLNAMEDBUFFERDATAPROC, glNamedBufferData) \
+    X(PFNGLUSEPROGRAMPROC, glUseProgram) X(PFNGLCREATEBUFFERSPROC, glCreateBuffers) X(PFNGLDELETEBUFFERSPROC, glDeleteBuffers) X(PFNGLNAMEDBUFFERDATAPROC, glNamedBufferData) \
     X(PFNGLBINDBUFFERBASEPROC, glBindBufferBase) X(PFNGLCREATEVERTEXARRAYSPROC, glCreateVertexArrays) X(PFNGLBINDVERTEXARRAYPROC, glBindVertexArray) \
     X(PFNGLVERTEXARRAYVERTEXBUFFERPROC, glVertexArrayVertexBuffer) X(PFNGLENABLEVERTEXARRAYATTRIBPROC, glEnableVertexArrayAttrib) \
     X(PFNGLDISABLEVERTEXARRAYATTRIBPROC, glDisableVertexArrayAttrib) X(PFNGLVERTEXARRAYATTRIBFORMATPROC, glVertexArrayAttribFormat) \
@@ -239,7 +240,12 @@ void dkCmdBufBindUniformBuffers(DkCmdBuf, DkStage, uint32_t first, DkBufExtents 
     for (uint32_t i = 0; i < n; ++i) glBindBufferBase(GL_UNIFORM_BUFFER, first + i, buffer(b[i].addr, b[i].size));
 }
 void dkCmdBufBindStorageBuffers(DkCmdBuf, DkStage, uint32_t first, DkBufExtents const b[], uint32_t n) {
-    for (uint32_t i = 0; i < n; ++i) glBindBufferBase(GL_SHADER_STORAGE_BUFFER, first + i, buffer(b[i].addr, b[i].size));
+    static std::map<uint32_t, GLuint> bound;         // (the one before is given back: they are megabytes)
+    for (uint32_t i = 0; i < n; ++i) {
+        GLuint& was = bound[first + i];
+        glDeleteBuffers(1, &was);
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, first + i, was = buffer(b[i].addr, b[i].size));
+    }
 }
 void dkCmdBufBindTextures(DkCmdBuf, DkStage, uint32_t first, DkResHandle const h[], uint32_t n) {
     for (uint32_t i = 0; i < n; ++i) glBindTextureUnit(first + i, g_described.at(h[i] & 0xFFFFF));
@@ -545,12 +551,16 @@ int main(int argc, char** argv) {
                  {&s_edge.sh, compiled(GL_FRAGMENT_SHADER, source(dir, "fog_fsh", "\n#define EDGES 1"), "fog_fsh, EDGES")},
                  {&s_edge_fog.sh, compiled(GL_FRAGMENT_SHADER, source(dir, "fog_fsh", "\n#define EDGES 1\n#define FOG 1"), "fog_fsh, EDGES, FOG")},
                  {&s_comp.sh, compiled(GL_FRAGMENT_SHADER, source(dir, "comp_fsh"), "comp_fsh")}};
+    static const char* const with[] = {"\n#define KIND 0\n#define SOLID 1", "\n#define KIND 1\n#define SOLID 1", "\n#define KIND 1\n#define SOLID 1\n#define TURNED 1", "\n#define KIND 1", "\n#define KIND 1\n#define TURNED 1", "\n#define KIND 2", "\n#define KIND 2\n#define TURNED 1", "\n#define KIND 2\n#define WBUFFER 1", "\n#define KIND 2\n#define WBUFFER 1\n#define TURNED 1"};      // (as s_kinds)
+    for (size_t i = 0; i < std::size(s_kinds); ++i) g_shaders[&s_kinds[i].s.sh] = compiled(GL_FRAGMENT_SHADER, source(dir, "render_fsh", with[i]), s_kinds[i].path);
     glCreateFramebuffers(1, &G.fbo);
     glCreateVertexArrays(1, &G.vao);
     glBindVertexArray(G.vao);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     b_data.create(dev, (kSlots + 1) * (kVtxBytes + kTexBytes + kPalBytes + kWordBytes + kUboBytes + 0x2000) + 0x20000, 0);
     desc_img_off = b_data.take(IMG_COUNT * sizeof(DkImageDescriptor), 0x100);
+    b_tex.create(dev, kDecodedBytes, 0);
+    if (!std::getenv("DK_GL_NOT_DECODED")) g_decoded.open((uint32_t*)b_tex.cpu(0), kDecodedBytes / 4);   // (else: no texture is, each by the shaders for any)
     if (lists) return order(argv[3]);
     Slot& S = slots[0];
     S.vtx = b_data.take(kVtxBytes, 0x100); S.tex = b_data.take(kTexBytes, 0x100); S.pal = b_data.take(kPalBytes, 0x100); S.ubo = b_data.take(kUboBytes, 0x100);
