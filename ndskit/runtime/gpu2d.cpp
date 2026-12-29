@@ -912,8 +912,47 @@ void gpu2d_line(int y) {
 // 15-bit colour with the alpha bit, lines of the capture's width; then the enable bit clears.
 // The 3D comes from the renderer at the DS's resolution. Source B is VRAM or the main memory
 // display's FIFO (its pixels' bit 15 taken for alpha, as VRAM's).
-static inline uint16_t c555(uint32_t c666) {
-    return (uint16_t)((c666 >> 1 & 31) | (c666 >> 7 & 31) << 5 | (c666 >> 13 & 31) << 10);
+// A row of a capture's source A: engine A's words with the 3D's (gpu2d_compose without the master brightness, in 15 bits),
+// or the 3D alone. Four pixels at a time, each colour as red and blue (a twelve-bit field each) and green apart.
+static void captured(const uint32_t* w, const uint32_t* px3d, bool only3d, int n, uint16_t* out) {
+    typedef uint32_t Four __attribute__((vector_size(16)));
+    const uint32_t RB = 0x3F03F, G = 0x3F;
+    auto pick = [](Four which, Four a, Four b) { return (a & which) | (b & ~which); };
+    auto is = [](Four a, uint32_t b) { return (Four)(a == b); };
+    auto least = [](Four a, uint32_t most) { const Four over = (Four)(a > most); return (over & most) | (a & ~over); };
+    for (int x = 0; x < n; x += 4) {
+        Four p, w0 = {}, w1 = {};
+        std::memcpy(&p, px3d + x, sizeof p);
+        const Four rb3 = p & RB, g3 = p >> 6 & G, a3 = p >> 18 & 31u, there = ~is(a3, 0);
+        Four rb = rb3, g = g3, alpha = there;
+        if (!only3d) {
+            for (int k = 0; k < 4; ++k) { w0[k] = w[2 * (x + k)]; w1[k] = w[2 * (x + k) + 1]; }
+            rb = w0 & RB;
+            g = w0 >> 6 & G;
+            alpha = ~Four{};
+            const Four mode = w0 >> 24 & 3u, over = is(mode, 1) & there, under = is(mode, 2) & there;
+            if (const Four any = over | under; any[0] | any[1] | any[2] | any[3]) {
+                // the 3D on top: blended by its own alpha, or alone; then brighter or darker
+                const Four a = a3 + 1u, b = 31u - a3, mixed = ~is(w0 & 1u << 26, 0);
+                Four rbo = pick(mixed, (rb3 * a + rb * b) >> 5 & RB, rb3), go = pick(mixed, (g3 * a + g * b) >> 5, g3);
+                const Four bm = w1 >> 21 & 3u, evy = w1 >> 16 & 31u, up = is(bm, 2), down = is(bm, 3);
+                if (const Four e = (up | down) & over; e[0] | e[1] | e[2] | e[3]) {
+                    const Four rbu = rbo + ((RB - rbo) * evy >> 4 & RB), gu = go + ((G - go) * evy >> 4);
+                    const Four rbd = rbo - ((rbo * evy + 0x7007u) >> 4 & RB), gd = go - ((go * evy + 7u) >> 4);
+                    rbo = pick(up, rbu, pick(down, rbd, rbo));
+                    go = pick(up, gu, pick(down, gd, go));
+                }
+                // the 3D under a colour that is blended with it: each field may pass 63
+                const Four eva = w1 & 31u, evb = w1 >> 8 & 31u;
+                const Four rs = ((rb & G) * eva + (rb3 & G) * evb + 8u) >> 4, bs = ((rb >> 12) * eva + (rb3 >> 12) * evb + 8u) >> 4;
+                const Four gs = (g * eva + g3 * evb + 8u) >> 4;
+                rb = pick(over, rbo, pick(under, least(rs, 63) | least(bs, 63) << 12, rb));
+                g = pick(over, go, pick(under, least(gs, 63), g));
+            }
+        }
+        const Four c = (rb >> 1 & 31u) | (g >> 1 & 31u) << 5 | (rb >> 13 & 31u) << 10 | (alpha & 0x8000u);
+        for (int k = 0; k < 4; ++k) out[x + k] = (uint16_t)c[k];
+    }
 }
 
 static int g_cap3d_left;                            // frames for which a capture with the 3D is still expected
@@ -979,20 +1018,14 @@ void gpu2d_capture() {
         nds_trace("capture: DISPCAPCNT %08X, 3D %llu, DISPCNT %08X, VRAMCNT %08X, POWCNT1 %04X", cnt, (unsigned long long)gx_job().serial,
                   reg32(0x04000000u), io_reg(9, 0x04000240u), io_reg16(9, 0x04000304u));
     auto t0 = std::chrono::steady_clock::now();
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w && g_cap_to[y]; ++x) {
-            uint16_t a = 0, b = 0;
-            if (src != 1) {
-                uint32_t px = p3[y * 256 + x];
-                if (only3d) {
-                    a = c555(px) | ((px >> 18 & 31) ? 0x8000 : 0);
-                } else {
-                    const uint32_t* wd = g_cap_own[y] ? g_capline[y][x] : g_2d.px[0][y][x];
-                    uint32_t ww[2] = {wd[0], wd[1] & ~(3u << 24)};
-                    uint32_t rgb = gpu2d_compose(ww, px);
-                    a = (uint16_t)((rgb >> 19 & 31) | (rgb >> 11 & 31) << 5 | (rgb >> 3 & 31) << 10 | 0x8000);
-                }
-            }
+    for (int y = 0; y < h; ++y) {
+        if (!g_cap_to[y]) continue;
+        uint16_t row[256] = {};
+        if (src != 1) captured(g_cap_own[y] ? &g_capline[y][0][0] : &g_2d.px[0][y][0][0], p3 + y * 256, only3d, w, row);
+        uint8_t* to = dst + ((woff + (uint32_t)(y * w) * 2) & 0x1FFFF);     // (a row's bytes are not parted by the bank's end)
+        if (src == 0) { std::memcpy(to, row, (size_t)w * 2); continue; }
+        for (int x = 0; x < w; ++x) {
+            uint16_t a = row[x], b = 0;
             if (src != 0 && fifo) {
                 b = g_mmem[y][x];
             } else if (src != 0 && g_cap_from[y] >= 0) {
@@ -1011,10 +1044,9 @@ void gpu2d_capture() {
                     out |= (uint16_t)((v > 31 ? 31 : v) << s);
                 }
             }
-            uint32_t o = (woff + (uint32_t)(y * w + x) * 2) & 0x1FFFF;
-            dst[o] = (uint8_t)out;
-            dst[o + 1] = (uint8_t)(out >> 8);
+            std::memcpy(to + x * 2, &out, 2);
         }
+    }
     g_capture_ns += (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
     if (keep && have3d) {
         bool with3d = only3d, own = false;
@@ -1034,7 +1066,7 @@ void gpu2d_capture() {
             keep->shift = w == 128 ? 7 : 8;
             keep->h = h;
             for (int y = 0; y < 192; ++y) keep->gone[y] = !g_cap_to[y];
-            for (int i = 0; i < w * h; ++i) std::memcpy(&keep->px[i], dst + ((woff + (uint32_t)i * 2) & 0x1FFFF), 2);
+            for (int y = 0; y < h; ++y) std::memcpy(&keep->px[y * w], dst + ((woff + (uint32_t)(y * w) * 2) & 0x1FFFF), (size_t)w * 2);
             if (own)
                 for (int y = 0; y < 192; ++y) std::memcpy(g_keep_words[y], g_cap_own[y] ? g_capline[y] : g_2d.px[0][y], sizeof g_keep_words[y]);
             g_keep_own = own;
