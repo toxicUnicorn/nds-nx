@@ -610,24 +610,24 @@
     "region": "USA/EUR",
     "revision": 0,
     "build": "v1.0.4, 19924c11a388",
-    "tested_at": "2026-12-27",
+    "tested_at": "2026-12-28",
     "status": "playable",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": "handheld (2x)",
+    "fps_average": 59.97,
+    "fps_1_percent_low": 33.5,
+    "resolution": "handheld (5x)",
     "overclock": false,
     "graphics": null,
     "audio": null,
     "save": null,
     "issues": [
-      "Community report, not checked by the project: Darkman361985 on GBAtemp (post #21) says that the USA, Europe version runs at full speed and that everything seems to work. The version of nds-nx is the one the player names.",
-      "The player's log (post #24), of cartridge revision 0 and a build at -O2, handheld at 2x with automatic lowering of the resolution on: all 118 samples of 10 s are at 2x and stock clocks (1020/307/1331 MHz). Their mean is 59.98 FPS: 57.76 in the first, 59.94 to 60.06 in the others. The log has no summary of the session, so the table gives no average and no 1% low.",
-      "The game wrote its save 4 times in that log. Whether it loads after a restart is not shown."
+      "From a player's logs; the project has not run the game itself. Darkman361985 on GBAtemp (post #21) says that the USA, Europe version runs at full speed and that everything seems to work.",
+      "The figures in the table are from the player's log received on 28 December 2026, of cartridge revision 0 and a build at -O2: one handheld session of 146559 frames in 2443.7 s (40 min 44 s) that ended by a normal exit, 59.97 FPS on average, 1% low 33.5. All 242 performance samples are at 5x and stock clocks (1020/307/1331 MHz).",
+      "An earlier log of the same build (post #24), handheld at 2x: the mean of its 118 samples of 10 s is 59.98 FPS, at the same stock clocks. The game wrote its save 4 times in that log; whether it loads after a restart is not shown there."
     ],
     "issues_uk": [
-      "Повідомлення спільноти, проєкт його не перевіряв: Darkman361985 на GBAtemp (допис #21) пише, що версія USA, Europe працює на повній швидкості й що, схоже, усе працює. Версію nds-nx названо зі слів гравця.",
-      "Лог гравця (допис #24), ревізія картриджа 0, збірка з -O2, портативно на 2x з увімкненим автоматичним зниженням роздільності: усі 118 вимірів по 10 с зроблено на 2x і штатних частотах (1020/307/1331 МГц). Їхнє середнє — 59.98 FPS: 57.76 у першому, 59.94–60.06 у решті. Підсумку сеансу в лозі немає, тому середнього та 1% low у таблиці не вказано.",
-      "За даними лога гра 4 рази записала збереження. Чи завантажується воно після перезапуску, лог не показує."
+      "За логами гравця; проєкт сам гру не запускав. Darkman361985 на GBAtemp (допис #21) пише, що версія USA, Europe працює на повній швидкості й що, схоже, усе працює.",
+      "Числа в таблиці — з лога гравця, отриманого 28 грудня 2026 року, ревізія картриджа 0, збірка з -O2: один портативний сеанс на 146559 кадрів за 2443.7 с (40 хв 44 с) зі штатним виходом, у середньому 59.97 FPS, 1% low 33.5. Усі 242 виміри швидкодії зроблено на 5x і штатних частотах (1020/307/1331 МГц).",
+      "Попередній лог тієї самої збірки (допис #24), портативно на 2x: середнє 118 вимірів по 10 с — 59.98 FPS на тих самих штатних частотах. У тому лозі гра 4 рази записала збереження; чи завантажується воно після перезапуску, там не видно."
     ]
   },
   {
