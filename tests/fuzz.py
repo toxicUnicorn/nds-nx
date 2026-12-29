@@ -641,7 +641,9 @@ def matrix_faults(rows, wanted, ways):
             out.append(me + ": not every way had the same program and vectors")
         same = {}
         for w, r in rows_:
-            if same.setdefault(r["code"], w) != w:      # (then one of them was not off, or acts nowhere here)
+            # (then one of them was not off, or acts nowhere here; "regs" is the ARM9's alone: cpp.rs, Opts)
+            first = same.setdefault(r["code"], w)
+            if first != w and not (cpu == 7 and set(first.split(",")) ^ set(w.split(",")) <= {"regs", ""}):
                 out.append("%s: the same code with %s off as with %s" % (me, w or "nothing", same[r["code"]] or "nothing"))
     return out
 
