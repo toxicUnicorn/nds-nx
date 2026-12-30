@@ -30,7 +30,7 @@ GX = os.path.join(RT, "gx.cpp")
 FLAGS = ["-std=gnu++20", "-DNDS_NO_DEBUG", "-I" + RT]
 LIMIT = 300
 # what was seen with these seeds, whichever way (another number: the geometry itself, or the made-up game, is another)
-SEEDS, SUM = "1-60", "A27DE93F"
+SEEDS, SUM = "1-60", "13D618D6"
 
 # (what, its text in gx.cpp, what is put there, the run that must see it: "" plain, or a sanitizer)
 FAULTS = [
@@ -44,6 +44,7 @@ FAULTS = [
     ("the lists change hands after the commands behind the swap", "    journal(kSwap, 0, kNone);\n    g_swap_at = g_given;\n", "", "late"),
     ("POS_TEST's vertex kept from the drawing half", "    if (cmd == 0x71) journal(", "    if (cmd == 0x7F) journal(", ""),
     ("a stack error not told", "        if (g_deferred) matrix(g_front, cmd, p);\n", "        if (g_deferred && cmd != 0x12) matrix(g_front, cmd, p);\n", ""),
+    ("bits that no picture is made of taken for a change", "(io_reg16(9, 0x04000060u) & 0x4FFF)", "io_reg16(9, 0x04000060u)", ""),
     ("the end of the work shown before it is done", "    g_drawn.store(at, std::memory_order_release);", "    g_drawn.store(at, std::memory_order_relaxed);", None),
     ("the last swap's place left 2^31 words behind", "    if ((int32_t)(g_seen - g_swap_at) > 0) g_swap_at = g_seen;\n", "", ""),
     ("two threads at the journal at once", "    if (g_taken.exchange(true, std::memory_order_acquire)) return false;\n", "", "thread"),

@@ -1085,20 +1085,23 @@ void gx_render_start() {
     for (const GxPoly& p : J.polys) owner.push_back(of[p.first]);
     gxt_job(owner.data(), owner.size());
 #endif
+    // The registers without their bits that no picture is made of: a game that acknowledges DISP3DCNT's bits 12 and 13 (a line
+    // not done in time, a list run over) at each VBlank would else have every scene drawn again, one that it changes 30 times
+    // a second twice over.
     set(J.wbuffer, g_render_wbuf);
-    set(J.disp3dcnt, io_reg16(9, 0x04000060u));
+    set(J.disp3dcnt, (uint16_t)(io_reg16(9, 0x04000060u) & 0x4FFF));
     uint32_t w;
     std::memcpy(&w, &g_regs[0x350 - 0x320], 4);
-    set(J.clear_color, w);
+    set(J.clear_color, w & 0x3F1FFFFFu);
     set(J.clear_depth, (uint16_t)(r16(0x04000354u) & 0x7FFF));
     set(J.clrimage_offset, r16(0x04000356u));
     set(J.alpha_ref, (uint8_t)(g_regs[0x340 - 0x320] & 31));
-    for (int i = 0; i < 8; ++i) set(J.edge[i], r16(0x04000330u + 2 * i));
+    for (int i = 0; i < 8; ++i) set(J.edge[i], (uint16_t)(r16(0x04000330u + 2 * i) & 0x7FFF));
     std::memcpy(&w, &g_regs[0x358 - 0x320], 4);
-    set(J.fog_color, w);
-    set(J.fog_offset, r16(0x0400035Cu));
-    for (int i = 0; i < 32; ++i) set(J.fog_table[i], g_regs[0x360 - 0x320 + i]);
-    for (int i = 0; i < 32; ++i) set(J.toon[i], r16(0x04000380u + 2 * i));
+    set(J.fog_color, w & 0x1F7FFFu);
+    set(J.fog_offset, (uint16_t)(r16(0x0400035Cu) & 0x7FFF));
+    for (int i = 0; i < 32; ++i) set(J.fog_table[i], (uint8_t)(g_regs[0x360 - 0x320 + i] & 0x7F));
+    for (int i = 0; i < 32; ++i) set(J.toon[i], (uint16_t)(r16(0x04000380u + 2 * i) & 0x7FFF));
     const bool all = J.tex.empty();                 // (none before: the first, or after a reset)
     J.tex.resize(0x80000);
     J.texpal.resize(0x18000);

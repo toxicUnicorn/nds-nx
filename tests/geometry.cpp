@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <mutex>
 #include <random>
+#include <tuple>
 #include <string>
 #include <thread>
 #include <unistd.h>
@@ -206,6 +207,34 @@ static void long_ago() {
     alarm(0);
 }
 
+// A picture is another one when a bit it is made of is, and is the same when a bit that no picture is made of is: those of
+// DISP3DCNT that a game acknowledges, and those that are not there.
+static int serials() {
+    gx_reset();
+    int bad = 0;
+    auto picture = [] { gx_render_start(); return gx_job().serial; };
+    auto flip = [&](uint32_t a, uint32_t bits, bool another) {
+        const bool io = a == 0x04000060u;
+        auto put = [&](uint32_t v) { io ? io_set16(9, a, (uint16_t)v) : gx_write(a, v, 4); };
+        for (int k = 0; k < (io ? 16 : 32); ++k) {
+            if (!(bits >> k & 1)) continue;
+            put(0);
+            const uint64_t was = picture();
+            put(1u << k);
+            if ((picture() != was) == another) continue;
+            std::printf("bit %d of %08X: %s\n", k, a, another ? "the same picture still" : "taken for another picture");
+            ++bad;
+        }
+        put(0);
+    };
+    for (const auto& [a, bits, there] : {std::tuple{0x04000060u, 0x4FFFu, 0xFFFFu}, {0x04000350u, 0x3F1FFFFFu, ~0u}, {0x04000358u, 0x1F7FFFu, ~0u}, {0x0400035Cu, 0x7FFFu, 0xFFFFu},
+                                         {0x04000330u, 0x7FFF7FFFu, ~0u}, {0x04000360u, 0x7F7F7F7Fu, ~0u}, {0x04000380u, 0x7FFF7FFFu, ~0u}}) {
+        flip(a, bits, true);
+        flip(a, there & ~bits, false);
+    }
+    return bad;
+}
+
 int main(int argc, char** argv) {
     const std::string seeds = argc > 1 ? argv[1] : "1-20";
     const unsigned a = (unsigned)std::stoul(seeds), b = (unsigned)std::stoul(seeds.substr(seeds.find('-') + 1));
@@ -215,7 +244,7 @@ int main(int argc, char** argv) {
     std::vector<std::thread> t;
     for (int k = 0; k < workers; ++k) t.emplace_back(worker, 77u + (unsigned)k);
     long_ago();
-    int bad = 0;
+    int bad = serials();
     size_t seen = 0;
     uint32_t all = 2166136261u;
     for (unsigned s = a; s <= b; ++s) {
