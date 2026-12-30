@@ -10,14 +10,12 @@ bool g_count_io;
 bool g_perf;
 int g_perf_part;
 uint64_t g_perf_at, g_perf_ticks[PERF_N];
-static uint8_t g_io[2][0x2000];
+uint8_t g_io[2][0x2000];
 static uint64_t g_units, g_wrong;                   // units come; those of another width, place or value than the next
 static uint32_t g_to;
 static int g_width, g_irqs;
 
-uint16_t io_reg16(int cpu, uint32_t a) { uint16_t v; std::memcpy(&v, &g_io[ci(cpu)][a & 0x1FFE], 2); return v; }
 void io_set16(int cpu, uint32_t a, uint16_t v) { std::memcpy(&g_io[ci(cpu)][a & 0x1FFE], &v, 2); }
-uint32_t io_reg(int cpu, uint32_t a) { return io_reg16(cpu, a) | (uint32_t)io_reg16(cpu, a + 2) << 16; }
 void io_set(int cpu, uint32_t a, uint32_t v) { io_set16(cpu, a, (uint16_t)v); io_set16(cpu, a + 2, (uint16_t)(v >> 16)); }
 uint32_t nds_io_read(int, uint32_t, int) { return 0; }
 void nds_io_write(int, uint32_t a, uint32_t v, int size) {

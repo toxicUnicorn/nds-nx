@@ -12,7 +12,7 @@
 #include <cstdio>
 #include <cstring>
 
-static uint8_t g_io[2][0x2000];
+alignas(64) uint8_t g_io[2][0x2000];
 static uint8_t g_wifi[0x10000];
 uint8_t g_palette[0x800], g_oam[0x800];
 uint32_t g_palette_writes;
@@ -20,13 +20,7 @@ static uint16_t g_keys = 0x03FF, g_extkeys = 0x007F;
 
 static int ci(int cpu) { return cpu == 9 ? 0 : 1; }
 
-uint16_t io_reg16(int cpu, uint32_t a) {
-    uint16_t v;
-    std::memcpy(&v, &g_io[ci(cpu)][(a - 0x04000000u) & 0x1FFE], 2);
-    return v;
-}
 void io_set16(int cpu, uint32_t a, uint16_t v) { std::memcpy(&g_io[ci(cpu)][(a - 0x04000000u) & 0x1FFE], &v, 2); }
-uint32_t io_reg(int cpu, uint32_t a) { return io_reg16(cpu, a) | (uint32_t)io_reg16(cpu, a + 2) << 16; }
 void io_set(int cpu, uint32_t a, uint32_t v) { io_set16(cpu, a, (uint16_t)v); io_set16(cpu, a + 2, (uint16_t)(v >> 16)); }
 
 void mmio_set_keys(uint16_t keys, uint16_t ext) { g_keys = keys; g_extkeys = ext; }
@@ -165,7 +159,10 @@ static uint32_t io_read(int cpu, uint32_t a, int size) {
         return 0;
     }
     if (cpu == 9 && off >= 0x320 && off < 0x6A4 && size == 4) return gx_read(a, 4);
-    if (cpu == 9 && off >= 0x280 && off < 0x2C0) math_read(a);   // DIV and SQRT: the results of what was written
+    if (cpu == 9 && off >= 0x280 && off < 0x2C0) {               // DIV and SQRT: the results of what was written
+        math_read(a);
+        if (size == 4) return io_reg(9, a);
+    }
     if (size == 4) return r16(cpu, a) | (uint32_t)r16(cpu, a + 2) << 16;
     uint16_t h = r16(cpu, a & ~1u);
     return size == 2 ? h : (uint32_t)(h >> (a & 1) * 8) & 0xFF;

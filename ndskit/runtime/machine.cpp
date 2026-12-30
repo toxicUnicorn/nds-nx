@@ -48,7 +48,7 @@
 
 NdsConfig g_cfg;
 
-static NdsCpu g_cpus[2];
+NdsCpu g_cpus[2];
 static int g_running;
 static uint64_t g_now, g_qend, g_vblanks;
 static const char* g_stop;
@@ -56,7 +56,6 @@ static const uint64_t kQuantum = kLineTicks / 4;
 static const int32_t kBudget = 32;
 static int32_t g_budget_start[2];
 
-NdsCpu& nds_cpu(int cpu) { return g_cpus[cpu == 9 ? 0 : 1]; }
 int nds_running() { return g_running; }
 // While a CPU runs: its clock and the safe points it has passed since it was last brought up to date (a timer's
 // counter, a clock read twice, move on between them, as melonDS's do).
@@ -74,6 +73,9 @@ void nds_count_vblank() { input_vblank(++g_vblanks); }
 // ---- logging -----------------------------------------------------------------------------
 static void vlog(const char* tag, const char* fmt, va_list ap) {
     uint64_t t = nds_now();
+    // (a line whole, whichever thread it is of)
+    static std::mutex m;
+    std::lock_guard<std::mutex> l(m);
     std::fprintf(stderr, "[%5llu:%03llu %s] ", (unsigned long long)(t / kFrameTicks),
                  (unsigned long long)(t % kFrameTicks / kLineTicks), tag);
     std::vfprintf(stderr, fmt, ap);
@@ -156,16 +158,21 @@ struct Event { uint64_t when; NdsEventFn fn; bool on; };
 static Event g_ev[EV_COUNT];
 
 void nds_event_set(int ev, NdsEventFn fn) { g_ev[ev].fn = fn; }
-void nds_schedule(int ev, uint64_t when) { g_ev[ev].when = when; g_ev[ev].on = true; }
+static uint64_t g_soonest;
+void nds_schedule(int ev, uint64_t when) { g_ev[ev].when = when; g_ev[ev].on = true; g_soonest = std::min(g_soonest, when); }
 void nds_cancel(int ev) { g_ev[ev].on = false; }
 
-static uint64_t next_event() {
+// The first event before `by`, or a time not before it. (g_soonest: when the soonest is, or earlier, for one that is moved or
+// taken away leaves it; the events are gone through only when it says that one may be near.)
+static uint64_t next_event(uint64_t by) {
+    if (g_soonest >= by) return by;
     uint64_t t = UINT64_MAX;
     for (auto& e : g_ev) if (e.on && e.when < t) t = e.when;
-    return t;
+    return g_soonest = t;
 }
 
 static void fire_events() {
+    if (g_now < g_soonest) return;
     for (;;) {
         int best = -1;
         for (int i = 0; i < EV_COUNT; ++i)
@@ -1115,7 +1122,7 @@ bool nds_run_frame() {
     perf_to(PERF_OTHER);
     uint64_t vbl = g_vblanks;
     while (!g_stop && g_vblanks == vbl) {
-        g_qend = std::min(next_event(), g_now + kQuantum);
+        g_qend = std::min(next_event(g_now + kQuantum), g_now + kQuantum);
         run_cpu(9);
         run_cpu(7);
         g_now = g_qend;

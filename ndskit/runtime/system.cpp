@@ -11,6 +11,7 @@
 // the results melonDS gives (division by zero included).
 #include "nds.h"
 #include "gxtrace.h"
+#include <cmath>
 #include <cstdio>
 #include <algorithm>
 #include <cstring>
@@ -357,12 +358,11 @@ static uint64_t rd64(uint32_t a) { return io_reg(9, a) | (uint64_t)io_reg(9, a +
 static void wr64(uint32_t a, uint64_t v) { io_set(9, a, (uint32_t)v); io_set(9, a + 4, (uint32_t)(v >> 32)); }
 
 static uint64_t isqrt(uint64_t v) {
-    uint64_t r = 0, bit = 1ull << 62;
-    while (bit > v) bit >>= 2;
-    while (bit) {
-        if (v >= r + bit) { v -= r + bit; r = (r >> 1) + bit; } else r >>= 1;
-        bit >>= 2;
-    }
+    // (the double's own root is at most one off, for v itself is rounded to 53 bits: put right)
+    uint64_t r = (uint64_t)std::sqrt((double)v);
+    if (r > 0xFFFFFFFFull) r = 0xFFFFFFFFull;
+    while (r * r > v) --r;
+    while (r < 0xFFFFFFFFull && (r + 1) * (r + 1) <= v) ++r;
     return r;
 }
 

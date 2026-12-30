@@ -248,7 +248,13 @@ template <int CPU> ARM_INLINE void nds_st32(uint32_t a, uint32_t v) { nds_st32_f
 
 // Blocks of n words at a (aligned: ldm, stm, push, pop). All in one memory held here: one copy, and one look at
 // whether code lies there; otherwise word by word, as single transfers.
-template <int CPU> static inline uint8_t* nds_fast_block(uint32_t a, uint32_t n) {
+template <int CPU> ARM_INLINE uint8_t* nds_fast_block(uint32_t a, uint32_t n) {
+    // (the ARM9's stack is in its DTCM, most else in main RAM: all of it in the one or in the other, with one look)
+    if (CPU == 9) {
+        const uint32_t d = a - g_dtcm_base, k = a - 0x02000000u;
+        if (d < g_dtcm_size && d + 4 * n <= g_dtcm_size) return g_dtcm + d;
+        if (k < g_main_plain[0] && k + 4 * n <= g_main_plain[0]) return g_main + k;
+    }
     uint8_t* p = nds_fast<CPU>(a);
     return p && nds_fast<CPU>(a + 4 * n - 4) == p + 4 * n - 4 ? p : nullptr;
 }
@@ -258,11 +264,11 @@ static inline void nds_stored_block(const uint8_t* p, uint32_t n) {
     if (ARM_UNLIKELY(end >> 8 != at >> 8 && g_code_page[end >> 8])) nds_code_written(end & ~0xFFu, (end & 0xFFu) + 1);
 }
 void nds_stm_slow(int cpu, uint32_t a, const uint32_t* w, uint32_t n);
-template <int CPU> static inline void nds_ldm(uint32_t a, uint32_t* w, uint32_t n) {
+template <int CPU> ARM_INLINE void nds_ldm_words(uint32_t a, uint32_t* w, uint32_t n) {
     if (const uint8_t* p = nds_fast_block<CPU>(a, n)) { std::memcpy(w, p, 4 * n); return; }
     for (uint32_t k = 0; k < n; ++k) w[k] = nds_ld32<CPU>(a + 4 * k);
 }
-template <int CPU> static inline void nds_stm(uint32_t a, const uint32_t* w, uint32_t n) {
+template <int CPU> ARM_INLINE void nds_stm_words(uint32_t a, const uint32_t* w, uint32_t n) {
 #ifndef NDS_NO_DEBUG
     if (!g_watch_len)
 #endif
@@ -273,6 +279,24 @@ template <int CPU> static inline void nds_stm(uint32_t a, const uint32_t* w, uin
         return;
     }
     nds_stm_slow(CPU, a, w, n);                     // word by word (core.cpp)
+}
+// One function for each number of words, the same one for all the program's files: not a copy of it in each of them.
+template <int CPU, uint32_t N> ARM_APART void nds_ldm_n(uint32_t a, uint32_t* w) { nds_ldm_words<CPU>(a, w, N); }
+template <int CPU, uint32_t N> ARM_APART void nds_stm_n(uint32_t a, const uint32_t* w) { nds_stm_words<CPU>(a, w, N); }
+template <int CPU> ARM_APART void nds_ldm_any(uint32_t a, uint32_t* w, uint32_t n) { nds_ldm_words<CPU>(a, w, n); }
+template <int CPU> ARM_APART void nds_stm_any(uint32_t a, const uint32_t* w, uint32_t n) { nds_stm_words<CPU>(a, w, n); }
+#define NDS_EACH_COUNT(X) X(1) X(2) X(3) X(4) X(5) X(6) X(7) X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15) X(16)
+template <int CPU> ARM_INLINE void nds_ldm(uint32_t a, uint32_t* w, uint32_t n) {
+#define X(N) if (__builtin_constant_p(n) && n == N) return nds_ldm_n<CPU, N>(a, w);
+    NDS_EACH_COUNT(X)
+#undef X
+    nds_ldm_any<CPU>(a, w, n);
+}
+template <int CPU> ARM_INLINE void nds_stm(uint32_t a, const uint32_t* w, uint32_t n) {
+#define X(N) if (__builtin_constant_p(n) && n == N) return nds_stm_n<CPU, N>(a, w);
+    NDS_EACH_COUNT(X)
+#undef X
+    nds_stm_any<CPU>(a, w, n);
 }
 
 static inline uint32_t arm_ror(uint32_t v, uint32_t n) {
@@ -286,7 +310,10 @@ static inline uint32_t arm_ror(uint32_t v, uint32_t n) {
 // ARM7 rotate it (ldrh) or read the signed byte (ldrsh).
 // (At -O1 the compiler leaves each a function of its own that is called, main RAM looked at first in it. In place, a game's
 // code is half as large again and slower for it: it does not fit the console's instruction cache as it is.)
-template <int CPU> ARM_APART uint32_t nds_ldr32_far(uint32_t a) { return arm_ror(nds_ld32_far<CPU>(a & ~3u), (a & 3u) * 8); }
+template <int CPU> ARM_APART uint32_t nds_ldr32_far(uint32_t a) {
+    if (ARM_LIKELY(!(a & 3u))) return nds_ld32_far<CPU>(a);
+    return arm_ror(nds_ld32_far<CPU>(a & ~3u), (a & 3u) * 8);
+}
 #define NDS_CPU_ACCESSORS(CPU)                                                                       \
     namespace nds##CPU {                                                                             \
     static inline uint32_t ld8(uint32_t a) { return nds_ld8<CPU>(a); }                               \
@@ -308,8 +335,8 @@ template <int CPU> ARM_APART uint32_t nds_ldr32_far(uint32_t a) { return arm_ror
         if (CPU == 9 || !(a & 1)) return (uint32_t)(int16_t)nds_ld16<CPU>(a & ~1u);                  \
         return (uint32_t)(int8_t)nds_ld8<CPU>(a);                                                    \
     }                                                                                                \
-    static inline void ldm(uint32_t a, uint32_t* w, uint32_t n) { nds_ldm<CPU>(a, w, n); }           \
-    static inline void stm(uint32_t a, const uint32_t* w, uint32_t n) { nds_stm<CPU>(a, w, n); }     \
+    ARM_INLINE void ldm(uint32_t a, uint32_t* w, uint32_t n) { nds_ldm<CPU>(a, w, n); }              \
+    ARM_INLINE void stm(uint32_t a, const uint32_t* w, uint32_t n) { nds_stm<CPU>(a, w, n); }        \
     }
 NDS_CPU_ACCESSORS(9)
 NDS_CPU_ACCESSORS(7)

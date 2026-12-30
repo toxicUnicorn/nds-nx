@@ -855,6 +855,7 @@ void run(int n) {
 }  // namespace
 
 void (*g_thread_hook)(int);
+void (*g_lines_hook)();
 
 void gpu2d_threads(int n) {
     if (g_abandoned) return;
@@ -1002,6 +1003,9 @@ void gpu2d_remapped() {
 bool g_2d_on = true;
 
 void gpu2d_line(int y) {
+    static int last = 192;                          // (a VCOUNT written may leave line 0 out)
+    if (y <= last && g_lines_hook) { PerfIn perf(PERF_2D_WAIT); g_lines_hook(); }
+    last = y;
     PerfIn perf(PERF_2D);
     if (y == 0) {
         uint32_t cnt = io_reg(9, 0x04000064u);
@@ -1035,7 +1039,8 @@ void gpu2d_line(int y) {
         job.cap = g_cap;
         job.pow = io_reg16(9, 0x04000304u);
         std::memcpy(job.ref, g_ref[e], sizeof job.ref);
-        for (uint32_t i = 0; i < 0x38; ++i) job.io[i] = reg16(io + 2 * i);
+        static_assert(sizeof job.io == 0x70);
+        std::memcpy(job.io, &g_io[0][io & 0x1FFF], sizeof job.io);
         // the affine reference points move on a line where the engine draws its graphics
         uint32_t d = job.io[0] | (uint32_t)job.io[1] << 16;
         if ((job.pow & (e ? 0x200 : 0x2)) && !(d & 0x80) && (((d >> 16) & (e ? 1 : 3)) == 1 || (e == 0 && g_cap)))

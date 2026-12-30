@@ -13,15 +13,13 @@
 #include <vector>
 
 // ---- what the two want of the machine ---------------------------------------------------------------
-static uint16_t io[2][0x1000];
+uint8_t g_io[2][0x2000];
 uint8_t g_palette[0x800], g_oam[0x800];
 uint32_t g_palette_writes = 1;
 bool g_perf = false;
 int g_perf_part = PERF_HOST;
 uint64_t g_perf_at, g_perf_ticks[PERF_N], g_perf_count[6];
-static uint16_t& reg(uint32_t a) { return io[a >> 12 & 1][(a & 0xFFF) / 2]; }
-uint16_t io_reg16(int, uint32_t a) { return reg(a); }
-uint32_t io_reg(int, uint32_t a) { return reg(a) | (uint32_t)reg(a + 2) << 16; }
+static uint16_t& reg(uint32_t a) { return reinterpret_cast<uint16_t&>(g_io[0][a & 0x1FFE]); }
 void io_set16(int, uint32_t a, uint16_t v) { reg(a) = v; }
 void nds_irq_raise(int, int) {}
 void nds_once(const char*, uint32_t, const char*, ...) {}
@@ -132,7 +130,7 @@ struct Game {
     void start() {
         gpu2d_reset();
         gpu2d_keeps(true);
-        std::memset(io, 0, sizeof io);
+        std::memset(g_io, 0, sizeof g_io);
         reg(0x304) = 0x8203;
         for (uint32_t i = 0; i < 0xA4000; i += 4) { const uint32_t v = r(); std::memcpy(vram_bank(0) + i, &v, 4); }
         for (uint32_t i = 0; i < 0x800; i += 4) { uint32_t v = r(); std::memcpy(g_palette + i, &v, 4); v = r(); std::memcpy(g_oam + i, &v, 4); }
@@ -235,7 +233,7 @@ static int textures() {
     int bad = 0;
     uint64_t changed = 0, not_changed = 0;
     gpu2d_reset();
-    std::memset(io, 0, sizeof io);
+    std::memset(g_io, 0, sizeof g_io);
     reg(0x304) = 0x8203;
     reg(0) = 0;
     reg(2) = 1;

@@ -983,8 +983,10 @@ void gx_fifo_irq() { fifo_irq(); }
 
 static uint16_t r16(uint32_t a) { uint16_t v; std::memcpy(&v, &g_regs[a - 0x04000320u], 2); return v; }
 
+void (*g_job_hook)();
 void gx_render_start() {
     if (!g_2d_on) return;                           // a headless run with no picture of the next frame
+    if (g_job_hook) { PerfIn perf(PERF_2D_WAIT); g_job_hook(); }
     PerfIn perf(PERF_3D);
     gx_disp3dcnt();
     wait_until(g_swap_at);                          // the last swap's lists are whole, and this thread's until the next one
@@ -1085,6 +1087,7 @@ bool gx_dump_job(const char* path) {
 
 void gx_reset() {
     gx_settle();
+    if (g_job_hook) g_job_hook();
     std::memset(g_regs, 0, sizeof g_regs);
     Matrices& M = g_front;
     identity(M.proj); identity(M.pos); identity(M.vec); identity(M.tex);

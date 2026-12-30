@@ -13,18 +13,17 @@
 #include <unistd.h>
 
 // ---- what gx.cpp wants of the machine ---------------------------------------------------------------
-static NdsCpu cpu9;
-static uint16_t io[0x800];
+NdsCpu g_cpus[2];
+static NdsCpu& cpu9 = g_cpus[0];
+uint8_t g_io[2][0x2000];
 static std::vector<uint32_t> told;                  // what the run saw, in order
 bool g_perf = true, g_2d_on = true;
 int g_perf_part = PERF_HOST;
 uint64_t g_perf_at, g_perf_ticks[PERF_N], g_perf_count[6];
-NdsCpu& nds_cpu(int) { return cpu9; }
 void nds_irq_update(int) {}
 void nds_irq_raise(int, int bit) { cpu9.iflags |= 1u << bit; told.push_back(0x1A000000u + (uint32_t)bit); }
 void nds_once(const char*, uint32_t, const char*, ...) {}
-uint16_t io_reg16(int, uint32_t a) { return io[(a & 0xFFF) / 2]; }
-void io_set16(int, uint32_t a, uint16_t v) { io[(a & 0xFFF) / 2] = v; }
+void io_set16(int, uint32_t a, uint16_t v) { std::memcpy(&g_io[0][a & 0x1FFE], &v, 2); }
 bool vram_sync(int, uint8_t*, uint32_t, bool) { return false; }
 void display_read3d_soon(bool) {}
 bool gpu2d_capture_soon() { return false; }
@@ -159,7 +158,7 @@ static std::vector<uint32_t> play(unsigned seed, bool deferred, uint32_t words) 
     g_render_wbuf = g_render_manual = false;
     g_swap_param = 0;
     gx_reset();
-    std::memset(io, 0, sizeof io);
+    std::memset(g_io, 0, sizeof g_io);
     std::memset(g_gx_count, 0, sizeof g_gx_count);
     std::memset(g_made, 0, sizeof g_made);
     std::memset(g_port_params, 0, sizeof g_port_params);

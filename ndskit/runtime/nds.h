@@ -62,7 +62,8 @@ struct NdsCpu {
     bool halted;
     uint32_t ime, ie, iflags;           // IME, IE, IF
 };
-NdsCpu& nds_cpu(int cpu);
+extern NdsCpu g_cpus[2];
+inline NdsCpu& nds_cpu(int cpu) { return g_cpus[cpu == 9 ? 0 : 1]; }
 int     nds_running();                  // 9, 7, or 0 between quanta
 uint64_t nds_now();                     // the running CPU's time, or the machine's
 uint64_t nds_vblanks();
@@ -103,9 +104,18 @@ void bios_irq(ArmContext& c);           // take an interrupt (IRQ mode, the user
 
 // ---- the I/O and memory map (mmio.cpp) --------------------------------------------------
 void mmio_reset();
-uint32_t io_reg(int cpu, uint32_t addr);                // raw storage, 32-bit, aligned
+extern uint8_t g_io[2][0x2000];                         // the ARM9's, the ARM7's
+inline uint16_t io_reg16(int cpu, uint32_t addr) {      // raw storage
+    uint16_t v;
+    std::memcpy(&v, &g_io[cpu == 9 ? 0 : 1][(addr - 0x04000000u) & 0x1FFE], 2);
+    return v;
+}
+inline uint32_t io_reg(int cpu, uint32_t addr) {        // ... 32-bit, aligned
+    uint32_t v;
+    std::memcpy(&v, &g_io[cpu == 9 ? 0 : 1][(addr - 0x04000000u) & 0x1FFC], 4);
+    return v;
+}
 void     io_set(int cpu, uint32_t addr, uint32_t v);    // raw storage
-uint16_t io_reg16(int cpu, uint32_t addr);
 void     io_set16(int cpu, uint32_t addr, uint16_t v);
 void     mmio_set_keys(uint16_t keys, uint16_t ext);    // active low, as KEYINPUT and EXTKEYIN
 
@@ -210,6 +220,10 @@ void gpu2d_sync();                                      // waits until every lin
 // before such a write to engine e's VRAM, within a page: waits only where it must. false: not to be written, it is there already
 bool gpu2d_vram(const uint8_t* p, const void* v, uint32_t n, int e);
 void gpu2d_remapped();                                  // the banks are mapped otherwise (no line is being drawn)
+// A host that reads the frame before while the next one runs (display_frame gone back before it was done): called before the
+// 3D's job is changed (line 215, a reset), and before the 2D's pixels are (a frame's first line).
+extern void (*g_job_hook)();
+extern void (*g_lines_hook)();
 extern void (*g_thread_hook)(int n);                    // called by each of them as it starts (1, 2): the host's choice of core
 void gpu2d_vblank();
 void gpu2d_written(uint32_t off);       // a write to the ARM9's registers 0x000-0x06F or 0x1000-0x106F
