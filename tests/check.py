@@ -81,6 +81,7 @@ def checks(full, out=None, seeds=None):
         ("validate", "validate.py's verdicts", [PY, "tests/validate_status.py"]),
         ("logs", "switch_logs.py", [PY, "tests/switch_logs.py"]),
         ("sessions", "sessions and repro.py", [PY, "tests/sessions.py"]),
+        ("replay", "a recorded run played again, and what it says", [PY, "tests/replay.py"]),
         ("display", "the Switch's renderer, without a GPU", [PY, "tests/display.py"]),
         ("endings", "a game's end by a fault, as the player is told", [PY, "tests/endings.py"]),
         ("tls", "no thread_local in the Switch's code", [PY, "tests/tls.py"]),

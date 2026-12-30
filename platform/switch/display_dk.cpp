@@ -34,6 +34,10 @@
 #include "gpu_fault.h"
 #include "gpu_time.h"
 #include "pace.h"
+#ifdef NDS_REPLAY
+#include "replay.h"
+extern Replay g_replay;                             // main_switch.cpp
+#endif
 #include "texels.h"
 #include "decoded.h"
 #include <deko3d.h>
@@ -1082,6 +1086,13 @@ In read_input() {
     padUpdate(&pad);
     u64 held = padGetButtons(&pad), down = padGetButtonsDown(&pad);
     const u64 both = HidNpadButton_Plus | HidNpadButton_Minus;
+#ifdef NDS_REPLAY
+    if (g_replay.on) {                               // a recorded run: its buttons only, but + and - together end it
+        if ((held & both) == both) g_replay.stopped = true;
+        input_replay_frame();
+        return In::Play;
+    }
+#endif
     if ((held & both) == both && (down & both)) return In::Menu;
     if (mask_keys) {
         if (held & ~(u64)(HidNpadButton_StickL | HidNpadButton_StickR) & 0xFFFFFFFFull) held = 0, down = 0;

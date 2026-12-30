@@ -21,6 +21,8 @@ Needs Python 3.10+, Ninja (pip install ninja) and the Switch's compiler: devkitP
                  tools/diagnose.py --apply finds
   --conservative the recompiler's optimisations off (constants from the program, flags computed only where
                  read, direct calls): slower, and what tells whether a fault comes of them
+  --replay       a developer's build: when the card has a recorded run (sdmc:/switch/nds-nx/<code>/test/input.txt) it plays
+                 that, in a folder of its own, and says whether the run was the same (platform/switch/replay.h)
   --out DIR      where the games go (games/ here): DIR/NAME/NAME.nro
   --work DIR     where the C++ and the objects are kept: a second build does only what changed
 """
@@ -123,14 +125,14 @@ def words(args):
     return " ".join('"%s"' % slashes(a) if " " in a else slashes(a) for a in args).replace("$", "$$")
 
 
-def write_ninja(path, cc, recomp, opt, info=None, tools=""):
+def write_ninja(path, cc, recomp, opt, info=None, tools="", replay=False):
     rt, here = os.path.join(ROOT, "ndskit", "runtime"), os.path.join(ROOT, "platform", "switch")
     base = cc["compile"] + ["-ffunction-sections", "-fdata-sections", "-D__SWITCH__", "-DNDEBUG", "-DNDS_NO_DEBUG", "-std=gnu++20",
                             "-I" + rt] + (["-DNDS_TOOLCHAIN=" + tools] if tools else [])   # (another compiler: all again)
     # what is hardly ever run is put apart from the rest (ARM_COLD, ARM_UNLIKELY): an eighth less to go through the console's
     # instruction cache
     game = base + ["-fPIC", opt, "-freorder-blocks", "-freorder-blocks-and-partition", "-g0", "-Wno-unused-label", "-Wno-unused-variable", "-Wno-unused-but-set-variable"]
-    own = base + ["-fPIE", "-O2"]
+    own = base + ["-fPIE", "-O2"] + (["-DNDS_REPLAY"] if replay else [])
     out = ["ninja_required_version = 1.5", "",
            # NDS_CCACHE: a compiler cache to call the compiler through (a developer's: the same runtime, or a game's
            # code that did not change, compiled once for all builds)
@@ -250,6 +252,7 @@ def main():
     ap.add_argument("--no-rom", action="store_true")
     ap.add_argument("--log")
     ap.add_argument("--conservative", action="store_true")
+    ap.add_argument("--replay", action="store_true")
     ap.add_argument("--plain")
     ap.add_argument("--profile")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
@@ -311,9 +314,9 @@ def main():
             f.write(icon.jpeg(icon.SIZE, icon.SIZE, icon.picture(info["icon"])))
     print("== building the .nro", flush=True)
     files = shaders(cc, work)
-    manifest = buildid.make(ROOT, h.hexdigest(), a.rom, recomp, a.opt, cc["gxx"], [cc["compile"], cc["link"], cc["before"], cc["libs"]])
+    manifest = buildid.make(ROOT, h.hexdigest(), a.rom, recomp, a.opt, cc["gxx"], [cc["compile"] + (["-DNDS_REPLAY"] if a.replay else []), cc["link"], cc["before"], cc["libs"]])
     tools = hashlib.sha256("\n".join(buildid.tools_id(cc["gxx"], cc["link"] + cc["before"] + cc["libs"])).encode()).hexdigest()[:12]
-    write_ninja(os.path.join(build, "build.ninja"), cc, recomp, a.opt, buildid.source(manifest), tools)
+    write_ninja(os.path.join(build, "build.ninja"), cc, recomp, a.opt, buildid.source(manifest), tools, a.replay)
     env = dict(os.environ, DEVKITPRO=slashes(cc["dir"]) if cc["kind"] == "devkitpro" else "", NINJA_STATUS="[%f/%t] ")
     r = subprocess.run([nj, "-C", build, "-j", str(a.jobs)], env=env)
     if r.returncode:

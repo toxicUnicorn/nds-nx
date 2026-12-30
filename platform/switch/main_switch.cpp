@@ -18,10 +18,23 @@
 #include "end_words.h"
 #include "menu.h"
 #include "nds.h"
+#ifdef NDS_REPLAY
+#include "replay.h"
+#include "rt.h"
+Replay g_replay;                                   // (display_dk.cpp: whose buttons the game gets)
+// Started by the program that talks to the PC, with "--replay CODE": that game's recorded run or nothing, and back to that
+// program at the end, whatever it was. It starts only builds that have these words in them, for they keep to that.
+static const char kReplayBuild[] = "nds-nx replay build, contract 1";
+static const char kProbe[] = "sdmc:/switch/nds-nx-usb-probe.nro";
+#endif
+static bool g_unattended;                           // ... and then nobody is there to press a button
 #include <switch.h>
 #include <algorithm>
+#include <cerrno>
 #include <cstdio>
+#include <cstring>
 #include <string>
+#include <utility>
 #include <sys/stat.h>
 
 void display_close();                              // display_dk.cpp
@@ -34,6 +47,7 @@ void display_game_time(uint64_t ticks);
 static void fail(const char* what) {
     consoleInit(nullptr);
     std::printf("nds-nx\n\n%s\n\nPress + to leave.\n", what);
+    const u64 since = armGetSystemTick();
     consoleUpdate(nullptr);
     PadState pad;
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
@@ -41,6 +55,7 @@ static void fail(const char* what) {
     while (appletMainLoop()) {
         padUpdate(&pad);
         if (padGetButtonsDown(&pad) & HidNpadButton_Plus) break;
+        if (g_unattended && armTicksToNs(armGetSystemTick() - since) > 10'000'000'000ull) break;
         consoleUpdate(nullptr);
     }
     consoleExit(nullptr);
@@ -123,6 +138,18 @@ int main(int argc, char** argv) {
     size_t slash = base.find_last_of('/');
     std::string name = slash == std::string::npos ? base : base.substr(slash + 1);
 
+    std::string only;                              // the code that --replay named
+#ifdef NDS_REPLAY
+    for (int i = 1; i + 1 < argc; ++i) if (!std::strcmp(argv[i], "--replay")) only = argv[i + 1];
+    if (!only.empty()) {
+        g_unattended = true;
+        if (!envHasNextLoad() || !exists(kProbe) || R_FAILED(envSetNextLoad(kProbe, (std::string("\"") + kProbe + "\"").c_str()))) {
+            fail("The program that asked for this run cannot be started again after it.");
+            romfsExit();
+            return 1;
+        }
+    }
+#endif
     NdsConfig cfg;
     cfg.rom = exists("romfs:/game.nds") ? "romfs:/game.nds" : base + ".nds";
     FILE* f = std::fopen(cfg.rom.c_str(), "rb");
@@ -140,17 +167,50 @@ int main(int argc, char** argv) {
         id += (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ? c : '_';
     if (id.size() != 4) id = name;
 
+    if (!only.empty() && only != id) {
+        fail(("This is " + id + ", not " + only + ", whose recorded run was asked for.").c_str());
+        romfsExit();
+        return 1;
+    }
     mkdir("sdmc:/switch", 0777);
     mkdir("sdmc:/switch/nds-nx", 0777);
     cfg.out = "sdmc:/switch/nds-nx/" + id;
     mkdir(cfg.out.c_str(), 0777);
     cfg.save = cfg.out + "/save.sav";
+    [[maybe_unused]] std::string test, wrong;                       // a recorded run to play again: its folder, and why it cannot be
+#ifdef NDS_REPLAY
+    struct stat there;
+    errno = 0;
+    const bool asked = stat((cfg.out + "/test/input.txt").c_str(), &there) == 0;
+    if (!asked && errno != ENOENT && errno != ENOTDIR) {   // (not known: then the player's own files are not to be opened)
+        fail("The card cannot be read: is there a recorded run to play?");
+        romfsExit();
+        return 1;
+    }
+    if (!asked && !only.empty()) { fail("There is no recorded run to play."); romfsExit(); return 1; }
+    if (asked) {
+        test = cfg.out + "/test";
+        char run[16];
+        int n = 1;
+        do std::snprintf(run, sizeof run, "/run-%04d", n); while (exists(test + run) && ++n < 10000);
+        // (all from here on is in the run's folder: the player's save is not opened)
+        cfg.out = test + run;
+        if (mkdir(cfg.out.c_str(), 0777)) { fail(("No folder for the run: " + cfg.out).c_str()); romfsExit(); return 1; }
+        cfg.save = cfg.out + "/save.sav";
+        for (const auto& [from, to] : {std::pair{"/session.sav", "/save.sav"}, std::pair{"/settings.ini", "/settings.ini"}}) {
+            errno = 0;
+            const bool is = stat((test + from).c_str(), &there) == 0;
+            // (one that cannot be looked at is not one that is not there: the run would begin elsewhere)
+            if (is ? !copy_file(test + from, cfg.out + to) : errno != ENOENT) wrong = std::string(from + 1) + " cannot be copied";
+        }
+    }
+#endif
     // The folder of 0.4.0 and before: its saves (every slot, a write cut short as .new included, which the
     // cartridge takes back) and settings, once. A slot that has either file here already is left as it is. When
     // that folder had anything, the older places below are not looked at: their saves are older still.
     std::string moved_note;
     bool had_040 = false;
-    {
+    if (test.empty()) {
         std::string was = "sdmc:/nds-nx/saves/" + id + "/";
         for (const char* f : {"save.sav", "save2.sav", "save3.sav", "save4.sav", "save5.sav", "save6.sav", "save7.sav",
                               "save8.sav", "save9.sav", "settings.ini"}) {
@@ -169,23 +229,42 @@ int main(int argc, char** argv) {
     // the first builds kept the save and the settings beside the .nro, which was then
     // in sdmc:/switch/ itself: bring them over once
     for (const std::string& old : {base + "/", "sdmc:/switch/" + name + "/"}) {
-        if (had_040) break;
+        if (had_040 || !test.empty()) break;
         if (!exists(cfg.save) && !exists(cfg.save + ".new") && exists(old + name + ".sav")) copy_file(old + name + ".sav", cfg.save);
         if (!exists(cfg.out + "/settings.ini") && exists(old + "settings.ini")) copy_file(old + "settings.ini", cfg.out + "/settings.ini");
     }
     settings_load(cfg.out + "/settings.ini");
+    if (!test.empty()) { g_set.start_screen = false; g_set.slot = 1; }
     cfg.window = true;
     cfg.dump = false;                              // no memory dumps on the console
     std::string log = cfg.out + "/log.txt";
     const uint64_t session = randomGet64();
     const bool kept = session_begin(cfg.out, session);   // the session before's log, input and save set aside, all at once
-    std::freopen(log.c_str(), "w", stderr);        // ndskit's notes, for reports
+    [[maybe_unused]] const bool logged = std::freopen(log.c_str(), "w", stderr);        // ndskit's notes, for reports
+#ifdef NDS_REPLAY
+    if (!test.empty() && !logged) { fail("The run's log cannot be written."); romfsExit(); return 1; }
+#endif
     static char logbuf[4096];                       // (its own: a write still goes out when memory has run out)
     std::setvbuf(stderr, logbuf, _IOLBF, sizeof logbuf);   // each line written at once: a crash keeps what came before it
     nds_note("session id: %016llx", (unsigned long long)session);
     if (!kept) nds_note("logs: the log before the last session's could not be kept, and is lost");
     if (!moved_note.empty()) nds_note("saves: could not copy %s here; it is still there", moved_note.c_str());
 
+#ifdef NDS_REPLAY
+    if (!test.empty()) {
+        appletSetAutoSleepDisabled(true);          // (nobody touches it for as long as the run is)
+        if (wrong.empty() && g_replay.open(test, cfg.out, wrong) && !input_replay(test + "/input.txt")) wrong = "input.txt is not a session's input";
+        if (!wrong.empty()) {
+            nds_note("replay: NOT PLAYED: %s", wrong.c_str());
+            nds_note("exit: NORMAL_EXIT");
+            fail(("The recorded run cannot be played: " + wrong).c_str());
+            romfsExit();
+            return 1;
+        }
+        nds_note("%s", kReplayBuild);
+        nds_note("replay: to VBlank %llu, %zu sums to compare with", (unsigned long long)g_replay.end, g_replay.want.size());
+    }
+#endif
     menu_read_banner(cfg.rom);
     g_exit_hook = display_close;                   // on a fatal error too the GPU is given back, or the console goes down
     g_session_hook = display_session_report;
@@ -211,13 +290,14 @@ int main(int argc, char** argv) {
     // the game on this core (0), the DS's two 2D engines on the other two a homebrew may use
     g_thread_hook = [](int n) { svcSetThreadCoreMask(CUR_THREAD_HANDLE, n, 1u << n); };
     gpu2d_threads(2);
-    {   // the save as this session starts (as booting left it: a .new taken back), and (input_record) what is pressed
+    if (!test.empty()) nds_note("recording: none (a recorded run is played)");
+    else {   // the save as this session starts (as booting left it: a .new taken back), and (input_record) what is pressed
         // in it: a crash's run, played again on the PC (tools/repro.py); the session before's went aside with its log
         const std::string at = cfg.out + "/session.sav";
         if (exists(cfg.save) && !copy_file(cfg.save, at))
             nds_note("saves: %s cannot be copied: this session cannot be played again from its save", at.c_str());
+        input_record(cfg.out, exists(cfg.save) ? cfg.save : "");
     }
-    input_record(cfg.out, exists(cfg.save) ? cfg.save : "");
     for (;;) {
         g_2d_on = true;
         u64 t = armGetSystemTick();
@@ -226,7 +306,25 @@ int main(int argc, char** argv) {
         display_game_time(armGetSystemTick() - t);
         cart_autosave();                           // a save the game has just finished writing goes to the SD card now
         if (!display_frame()) break;
+#ifdef NDS_REPLAY
+        if (g_replay.on && !g_replay.frame(nds_vblanks(), [](uint32_t& ram, uint32_t& pic) {
+                ram = nds_crc32(g_main, 0x400000);
+                pic = nds_crc32((const uint8_t*)&g_2d.px, sizeof g_2d.px);
+            })) break;
+#endif
     }
+#ifdef NDS_REPLAY
+    if (g_replay.on) {
+        const std::string v = g_replay.verdict();
+        nds_note("replay: %s", v.c_str());
+        if (std::fflush(stderr) || std::ferror(stderr)) {      // (the log could not take it: said here, or it is lost)
+            audio_close();
+            display_close();
+            fail(("The run's log cannot be written. " + v).c_str());
+            nds_finish();
+        }
+    }
+#endif
     // the console's things given back first (the GPU above all), then the save
     audio_close();
     display_close();

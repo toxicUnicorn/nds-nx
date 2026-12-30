@@ -13,10 +13,13 @@
 // NDS_SERIALS=1 (after each frame "serial VBLANK N": its 3D job's number, another one when the 3D changed; tests/scenes.py),
 // NDS_GX_TRACE=FROM-TO (built with GXTRACE, with NDS_INTERP=1: who gave the geometry engine what in those frames, into
 // NDS_OUT/gx.trace: gxtrace.cpp),
-// NDS_INPUT_FILE=FILE (a session's input.txt from the console, played again).
+// NDS_INPUT_FILE=FILE (a session's input.txt from the console, played again),
+// NDS_TEST=DIR (a recorded run as the console's --replay builds play it, platform/switch/replay.h: DIR/input.txt to its end or
+// FRAMES, the sums into NDS_OUT/sums.txt and held to DIR/sums.txt; the save is the caller's to put in NDS_OUT).
 #include "rt.h"
 #include "display.h"
 #include "render3d.h"
+#include "../switch/replay.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -134,6 +137,12 @@ int main(int argc, char** argv) {
     // NDS_INPUT_FILE: a session's input.txt from the console, played again (after each frame, as the console set it)
     if (const char* f = std::getenv("NDS_INPUT_FILE"))
         if (!input_replay(f)) { std::fprintf(stderr, "NDS_INPUT_FILE: %s is not a session's input\n", f); return 1; }
+    Replay test;
+    if (const char* d = std::getenv("NDS_TEST")) {
+        std::string why;
+        if (std::getenv("NDS_INPUT_FILE")) { std::fprintf(stderr, "NDS_TEST and NDS_INPUT_FILE: one of them\n"); return 1; }
+        if (!test.open(d, cfg.out, why) || !input_replay(std::string(d) + "/input.txt")) { std::fprintf(stderr, "NDS_TEST: %s\n", why.empty() ? "input.txt is not a session's input" : why.c_str()); return 1; }
+    }
     if (const char* t = std::getenv("NDS_2D_THREADS")) gpu2d_threads(std::atoi(t));
 #ifndef NDS_GX_TRACE
     if (const char* w = std::getenv("NDS_GX_DEFERRED"); w && std::atoi(w) > 0) gx_deferred(true, std::atoi(w) > 1 ? (uint32_t)std::atoi(w) : 1u << 15);
@@ -183,11 +192,16 @@ int main(int argc, char** argv) {
         }
         polys += (uint32_t)gx_job().polys.size();
         if (gx_job().serial != last) { last = gx_job().serial; ++drawn; moved = n; if (sum3d) jobs = job_sum(jobs); }
+        if (test.on && !test.frame(nds_vblanks(), [](uint32_t& ram, uint32_t& pic2d) {
+                ram = nds_crc32(g_main, 0x400000);
+                pic2d = nds_crc32((const uint8_t*)&g_2d.px, sizeof g_2d.px);
+            })) { ++n; break; }
         if (serials) std::printf("serial %llu %llu\n", (unsigned long long)nds_vblanks(), (unsigned long long)gx_job().serial);
     }
     double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     std::printf("%d frames in %.2f s (%.0f a second), 2D %08X, RAM %08X, %u polygons, 3D pictures that differ: %u, last change at %d\n",
                 n, s, n / s, pic, nds_crc32(g_main, 0x400000), polys, drawn, moved);
+    if (test.on) std::printf("replay: %s\n", test.verdict().c_str());
     if (sum3d) std::printf("3D jobs %08X\n", jobs);
     if (g_perf) std::printf("%s\n", nds_perf_report().c_str());
     if (const char* p = std::getenv("NDS_COVERAGE")) nds_coverage(p);

@@ -230,6 +230,7 @@ bool input_replay(const std::string& file) {
         if (ok) g_replay.push_back({v, (uint16_t)k, (uint16_t)e, p != 0, x, y});
         else std::fprintf(stderr, "input: %s, line %d: not a change of what is held\n", file.c_str(), n + 1);
     }
+    if (std::ferror(f)) ok = false;                     // (a part of a session is not a session)
     std::fclose(f);
     return ok;
 }
