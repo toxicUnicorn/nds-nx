@@ -95,8 +95,9 @@ def made(out):
     return exe, ""
 
 
-def drawn(exe, jobs, out, shaders=SHADERS, words=None, said=None):
-    """[(job file, scale)] -> [the picture's bytes, RGBA8], or None: no OpenGL here. said: a list for (decoded, older) of each."""
+def drawn(exe, jobs, out, shaders=SHADERS, words=None, said=None, boxes=None):
+    """[(job file, scale)] -> [the picture's bytes, RGBA8], or None: no OpenGL here. said: a list for (decoded, older) of each; boxes: one for how often
+    a box was set to draw in."""
     names = [os.path.join(out, "%d.rgba" % k) for k in range(len(jobs))]
     p = subprocess.run([exe, shaders, *(str(x) for (j, s), n in zip(jobs, names) for x in (j, s, n))], capture_output=True, text=True, timeout=300,
                        env=dict(os.environ, **({} if words is None else {"DK_GL_WORDS": str(words)})))
@@ -106,6 +107,8 @@ def drawn(exe, jobs, out, shaders=SHADERS, words=None, said=None):
         raise RuntimeError("dk_gl: exit code %d: %s" % (p.returncode, (p.stdout + p.stderr)[-600:]))
     if said is not None:
         said += [(int(a), int(b)) for a, b in re.findall(r"^job .* decoded (\d+) older (\d+)$", p.stdout, re.M)]
+    if boxes is not None:
+        boxes += [int(a) for a in re.findall(r"^job .* boxes (\d+) ", p.stdout, re.M)]
     pictures = []
     for n in names:
         with open(n, "rb") as f:
@@ -704,18 +707,28 @@ def lives(n, exe):
 def mixed(n, exe, out):
     """Pictures of everything at once, in no order: each format and none, opaque, translucent, shadows, toon, decals, lines, the
     test "equal", fog, edges, the alpha test, by Z and by W; more polygons than there are runs. With all textures decoded, with
-    room for some, for none: the same bytes."""
+    room for some, for none: the same bytes. In a third of them the textures are clear but for a patch, and the polygons lean away:
+    what cut.h leaves out of a decoded one with an alpha of its own, and the older shaders go over all the same."""
     jobs = []
     for k in range(36):
         r = random.Random(100 + k)
         tex, pal = r.randbytes(0x80000), r.randbytes(0x18000)
         many = 3600 if k % 12 == 11 else r.randrange(20, 90)
+        if patches := k % 3 == 1:
+            clear = bytearray(0x80000)
+            for at in range(0, 0x20000, 0x1000):            # (each place that a texture here begins at, 64 texels wide)
+                s0, t0 = r.randrange(56), r.randrange(56)
+                s1, t1 = r.randrange(s0 + 1, 65), r.randrange(t0 + 1, 65)
+                for t in range(t0, t1):
+                    clear[at + 64 * t + s0:at + 64 * t + s1] = tex[at + 64 * t + s0:at + 64 * t + s1]
+            tex = bytes(clear)
         tris, each = [], []
         for i in range(many):
             x, y, s = r.randrange(-40, 240), r.randrange(-40, 180), 12 if many > 1000 else r.randrange(20, 200)
             w = r.randrange(0x800, 0x2000)
-            tris.append((((x, y, w, r.randrange(-w, w)), (x + s, y + r.randrange(20), w, 0), (x + r.randrange(20), y + s, w, 0)), r.getrandbits(15)))
-            fmt = r.choice((0, 1, 2, 3, 4, 5, 5, 5, 6, 7))
+            w2, w3 = [r.randrange(0x400, 0x8000) for _ in "23"] if patches else (w, w)
+            tris.append((((x, y, w, r.randrange(-w, w)), (x + s, y + r.randrange(20), w2, 0), (x + r.randrange(20), y + s, w3, 0)), r.getrandbits(15)))
+            fmt = r.choice((1, 6, 6, 5) if patches else (0, 1, 2, 3, 4, 5, 5, 5, 6, 7))
             alpha = r.choice((31, 31, 31, 31, 0, 12, 24))
             mode = r.choice((0,) * 8 + (1, 2, 3))
             seen = mode == 3 or 0 < alpha < 31 or fmt in (1, 6)
@@ -733,9 +746,9 @@ def mixed(n, exe, out):
     ways = {"all decoded": None, "room for some": 6000, "for a few": 700, "none": 0}
     for w in ways:
         os.makedirs(os.path.join(out, "mixed-" + w))
-    said = {w: [] for w in ways}
+    said, boxes = {w: [] for w in ways}, {w: [] for w in ways}
     with concurrent.futures.ThreadPoolExecutor(4) as ex:
-        px = dict(zip(ways, ex.map(lambda w: drawn(exe, jobs, os.path.join(out, "mixed-" + w), SHADERS, ways[w], said[w]), ways)))
+        px = dict(zip(ways, ex.map(lambda w: drawn(exe, jobs, os.path.join(out, "mixed-" + w), SHADERS, ways[w], said[w], boxes[w]), ways)))
     # (that the ways are what they are called: in how many pictures there are both kinds of polygon, decoded ones alone, others alone)
     kinds = {w: (len(said[w]), sum(a > 0 < b for a, b in said[w]), sum(a > 0 == b for a, b in said[w]), sum(b > 0 == a for a, b in said[w])) for w in ways}
     # (but for the three pictures of 3,600 polygons, whose textures are more than one frame may decode)
@@ -744,6 +757,7 @@ def mixed(n, exe, out):
     n.check("room for some, for a few: both in most pictures", [kinds[w][1] > len(jobs) // 2 for w in ("room for some", "for a few")], [True, True])
     for w in list(ways)[:3]:
         n.check("polygons of every kind in one picture, %s against none: pictures that differ" % w, [os.path.basename(j) + " at %d" % s for (j, s), a, b in zip(jobs, px[w], px["none"]) if a != b], [])
+    n.check("polygons drawn only where they have something to show", sum(boxes["all decoded"]) - sum(boxes["none"]) > 300, True)
     n.check("... and they are not alike", len(set(px["none"])) > 60, True)
 
 

@@ -210,7 +210,8 @@ void dkCmdBufSetViewports(DkCmdBuf, uint32_t, DkViewport const v[], uint32_t) {
     else if (v->near == 0 && v->far == 1) glClipControl(GL_LOWER_LEFT, GL_NEGATIVE_ONE_TO_ONE);
     else nds_fatal("a depth range not known here: %g to %g", v->near, v->far);
 }
-void dkCmdBufSetScissors(DkCmdBuf, uint32_t, DkScissor const s[], uint32_t) { glEnable(GL_SCISSOR_TEST); glScissor((GLint)s->x, (GLint)s->y, (GLsizei)s->width, (GLsizei)s->height); }
+static uint64_t g_boxes;                            // how often a box was set to draw in, the whole picture among them
+void dkCmdBufSetScissors(DkCmdBuf, uint32_t, DkScissor const s[], uint32_t) { ++g_boxes; glEnable(GL_SCISSOR_TEST); glScissor((GLint)s->x, (GLint)s->y, (GLsizei)s->width, (GLsizei)s->height); }
 void dkCmdBufClearColor(DkCmdBuf, uint32_t id, uint32_t mask, const void* c) {
     for (int k = 0; k < 4; ++k) (void)mask;
     glColorMaski(id, 1, 1, 1, 1);
@@ -783,6 +784,7 @@ int main(int argc, char** argv) {
         count_on(true);
         g_drawn = 0;
         g_covered = 0;
+        g_boxes = 0;
         list_new(S);
         g_decoded.frame();
         g_decoded.told();
@@ -794,7 +796,7 @@ int main(int argc, char** argv) {
         std::ofstream o(argv[k + 2], std::ios::binary);
         for (size_t y = H; y--;) o.write((const char*)&px[y * W * 4], (std::streamsize)(W * 4));
         if (GLenum e = glGetError()) nds_fatal("OpenGL error %x", e);
-        std::printf("job %d shaded %llu passed %llu drawn %llu covered %.0f decoded %llu older %llu\n", n, (unsigned long long)c[0], (unsigned long long)c[1], (unsigned long long)g_drawn, g_covered,
-                    (unsigned long long)g_decoded.count.hits + g_decoded.count.fresh, (unsigned long long)g_decoded.count.older[OLDER_ROOM] + g_decoded.count.older[OLDER_TIME]);
+        std::printf("job %d shaded %llu passed %llu drawn %llu covered %.0f boxes %llu decoded %llu older %llu\n", n, (unsigned long long)c[0], (unsigned long long)c[1], (unsigned long long)g_drawn, g_covered, (unsigned long long)g_boxes,
+                    (unsigned long long)(g_decoded.count.hits + g_decoded.count.fresh + g_decoded.count.changed), (unsigned long long)g_decoded.count.older[OLDER_ROOM] + g_decoded.count.older[OLDER_TIME]);
     }
 }

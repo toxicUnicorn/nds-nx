@@ -426,7 +426,7 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T, uint32_t
         void add(float x, float y) { x0 = std::min(x0, x); y0 = std::min(y0, y); x1 = std::max(x1, x); y1 = std::max(y1, y); }
         void add(const Box& b) { if (b.x0 <= b.x1) { add(b.x0, b.y0); add(b.x1, b.y1); } }
     };
-    struct Run { uint32_t first, n; int kind, id; bool eq, solid; int by = 0; bool foggy = true; Box box = {}; };  // by: kind_of; foggy: all have the fog flag
+    struct Run { uint32_t first, n; int kind, id; bool eq, solid; int by = 0; bool foggy = true; Box box = {}; bool cut = false; };  // by: kind_of; foggy: all have the fog flag; cut: nothing of it is seen outside its box
     static std::vector<Run> runs;
     static PixelKinds pixels;
     g_decoded.job(S.number, oldest_list());
@@ -455,6 +455,19 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T, uint32_t
         }
         uint32_t place = 0;                         // of its decoded texture
         const int by = kind_of(J, p, disp, place);
+        // where its texels of alpha 31 are on the screen, and the others that are seen, if that leaves out a good part of it (cut.h)
+        const bool own_alpha = T.scale > 1 && kind <= 2 && !solid && place != Decoded::kNone && ((p.tex >> 26 & 7) == 1 || (p.tex >> 26 & 7) == 6) && by;
+        const TexelBox full = own_alpha ? g_decoded.opaque_texels() : TexelBox{}, others = own_alpha ? g_decoded.other_texels() : TexelBox{};
+        auto cut = [&](const TexelBox& texels, Box& to) {
+            Box all;
+            for (uint32_t i = 0; i < p.n; ++i) all.add(J.verts[p.first + i].sx, J.verts[p.first + i].sy);
+            const float area = (all.x1 - all.x0) * (all.y1 - all.y0);
+            Cut c;
+            if (!own_alpha || area < 256 || !cut_of(&J.verts[p.first], p.n, p.tex, texels, 0.5f / (float)T.scale, c)) return false;
+            if (c.none()) { to = Box{0, 0, 0, 0}; return true; }
+            to = Box{std::max(c.x0, 0.0f), std::max(c.y0, 0.0f), std::min(c.x1, 256.0f), std::min(c.y1, 192.0f)};
+            return std::max(to.x1 - to.x0, 0.0f) * std::max(to.y1 - to.y0, 0.0f) < area * 0.9f;
+        };
         bool split = (kind == 1 || kind == 2) && alpha == 31 && runs.size() + 2 + (J.polys.size() - pi - 1) < kMaxRuns;
         // (each polygon after it may need a run of its own: they are kept room for)
         uint32_t first = (uint32_t)vs.size();
@@ -494,6 +507,7 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T, uint32_t
             if (seen & TEXEL_FULL) {
                 fan();
                 runs.push_back({first, (uint32_t)vs.size() - first, 7, id, eq, solid, by});
+                runs.back().cut = cut(full, runs.back().box);
                 first = (uint32_t)vs.size();
             }
             if (!(seen & TEXEL_PART)) continue;
@@ -511,12 +525,18 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T, uint32_t
         // (a solid one and another make two runs only where each polygon still to come could have two of its own)
         const bool foggy = p.attr >> 15 & 1;
         const bool room = runs.size() + 1 + 2 * (J.polys.size() - pi - 1) < kMaxRuns;
+        TexelBox seen_texels = others;
+        if (!split) seen_texels.add(full);
+        Box box;
+        const bool is_cut = room && cut(seen_texels, box);
+        alone = alone || is_cut || (!runs.empty() && runs.back().cut && room);
         if (!runs.empty() && !alone && runs.back().kind == kind && runs.back().eq == eq && ((runs.back().id == id && ((runs.back().solid == solid && runs.back().by == by) || !room)) || runs.size() >= kMaxRuns)) {
             runs.back().n += n;
             runs.back().solid = runs.back().solid && solid;
             if (runs.back().by != by) runs.back().by = 0;
             runs.back().foggy = runs.back().foggy && foggy;
-        } else runs.push_back({first, n, kind, id, eq, solid, by, foggy});
+            runs.back().cut = false;
+        } else runs.push_back({first, n, kind, id, eq, solid, by, foggy, is_cut ? box : Box{}, is_cut});
         if (kind == 4)
             for (uint32_t i = first; i < first + n; ++i) runs.back().box.add(vs[i].pos[0], vs[i].pos[1]);
     }
@@ -664,18 +684,24 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T, uint32_t
     dkColorWriteStateDefaults(&none);
     dkColorWriteStateSetMask(&none, 0, 0);
     dkColorWriteStateSetMask(&none, 1, 0);
+    // only what lies in the box is drawn from here on, until all is again; false: nothing would be
+    const DkScissor all{0, 0, 256 * (uint32_t)T.scale, 192 * (uint32_t)T.scale};
+    auto within = [&](const Box& b) {
+        const float s = (float)T.scale;             // (a pixel more all round; the picture's origin is its lower left)
+        auto at = [&](float v, float most) { return (uint32_t)std::clamp(v, 0.0f, most); };
+        const float w = 256 * s, h = 192 * s;
+        const uint32_t x0 = at(std::floor(b.x0 * s) - 1, w), x1 = at(std::ceil(b.x1 * s) + 1, w);
+        const uint32_t y0 = at(std::floor(h - b.y1 * s) - 1, h), y1 = at(std::ceil(h - b.y0 * s) + 1, h);
+        if (b.x0 >= b.x1 || b.y0 >= b.y1 || x0 >= x1 || y0 >= y1) return false;
+        const DkScissor some{x0, y0, x1 - x0, y1 - y0};
+        dkCmdBufSetScissors(cmd, 0, &some, 1);
+        return true;
+    };
     // The marks taken away where masks may have left some, `marked`: no depth test, no colour. (Not over the whole
     // picture: with a shadow under each of a scene's figures that is a layer more for every one of them.)
     Box marked;
     auto unmark = [&] {
-        const float s = (float)T.scale;             // (a pixel more all round; the picture's origin is its lower left)
-        auto at = [&](float v, float most) { return (uint32_t)std::clamp(v, 0.0f, most); };
-        const float w = 256 * s, h = 192 * s;
-        const uint32_t x0 = at(std::floor(marked.x0 * s) - 1, w), x1 = at(std::ceil(marked.x1 * s) + 1, w);
-        const uint32_t y0 = at(std::floor(h - marked.y1 * s) - 1, h), y1 = at(std::ceil(h - marked.y0 * s) + 1, h);
-        marked = Box{};
-        if (x0 >= x1 || y0 >= y1) return;
-        const DkScissor some{x0, y0, x1 - x0, y1 - y0}, all{0, 0, (uint32_t)w, (uint32_t)h};
+        if (!within(std::exchange(marked, Box{}))) return;
         DkDepthStencilState ds;
         dkDepthStencilStateDefaults(&ds);
         ds.depthTestEnable = 0;
@@ -688,7 +714,6 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T, uint32_t
         dkCmdBufBindColorState(cmd, &cs);
         dkCmdBufBindColorWriteState(cmd, &none);
         shaders(s_render_s);
-        dkCmdBufSetScissors(cmd, 0, &some, 1);
         dkCmdBufDraw(cmd, DkPrimitive_Triangles, 3, 1, whole, 0);
         dkCmdBufSetScissors(cmd, 0, &all, 1);
     };
@@ -700,6 +725,7 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T, uint32_t
     int last_kind = -1;
     // what is bound for the run before, where this one wants the same but for its shader (0, 1, 2, 3 and 7 alone)
     const Run* like = nullptr;
+    bool cut_now = false;
 
     for (const Run& r : runs) {
         if (r.first >= limit) break;
@@ -714,6 +740,11 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T, uint32_t
         const bool gives = J.wbuffer && r.eq;       // (its depth, by the shader)
         const Shader& shader = r.by ? *kKinds[gives ? 2 : r.solid][r.by - 1] : gives ? s_render_w : r.solid ? s_render_s : s_render_f;
         shaders(shader);
+        if (cut_now && !r.cut) { dkCmdBufSetScissors(cmd, 0, &all, 1); cut_now = false; }
+        if (r.cut) {
+            cut_now = true;
+            if (!within(r.box)) { cut_now = false; last_kind = r.kind; dkCmdBufSetScissors(cmd, 0, &all, 1); continue; }
+        }
         if (like && like->kind == r.kind && like->id == r.id && like->eq == r.eq && like->foggy == r.foggy) {
             dkCmdBufDraw(cmd, r.kind == 3 ? DkPrimitive_Lines : DkPrimitive_Triangles, count, 1, r.first, 0);
             continue;
@@ -791,6 +822,7 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T, uint32_t
         dkCmdBufBindColorWriteState(cmd, &cw);
         dkCmdBufDraw(cmd, r.kind == 3 ? DkPrimitive_Lines : DkPrimitive_Triangles, count, 1, r.first, 0);
     }
+    if (cut_now) dkCmdBufSetScissors(cmd, 0, &all, 1);
     DkDepthStencilState off;
     dkDepthStencilStateDefaults(&off);
     off.depthTestEnable = 0;

@@ -30,6 +30,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "cut.h"
 
 // Why a polygon was drawn by the older shaders: a measurement's; a wireframe; a decal, or a shadow with a
 // texture; the texture has no room; it is not made yet
@@ -122,6 +123,9 @@ public:
         if (last_at == kNone && why) *why = missing;
         return last_at;
     }
+    // where the texture last asked for has texels of alpha 31 and of 1-30, if it is of a format with an alpha of its own (A3I5, A5I3)
+    const TexelBox& opaque_texels() const { return last_full; }
+    const TexelBox& other_texels() const { return last_part; }
     // f(first word, how many) for each texture that the list of this number draws, as far as is known now
     template <class F> void drawn_by(uint64_t list, F f) const {
         for (const auto& [key, e] : known) if (e.used == list && e.whole()) f(e.at, e.texels);
@@ -134,6 +138,7 @@ private:
         uint64_t missed = 0, until = 0;                        // not to be had in this job; not begun again before this one
         uint32_t upset = 0;                                    // how often in turn it changed before it was made to its end
         std::vector<uint16_t> pages;                           // 4x4: the palettes' pages its blocks name
+        TexelBox full, part;                                   // A3I5, A5I3: the texels of alpha 31, and of 1-30
         bool whole() const { return done == texels; }
     };
     struct Old { uint32_t at, texels; uint64_t used; };
@@ -142,6 +147,7 @@ private:
     size_t page_numbers = 0, page_numbers_most = 0;
     uint64_t now = 0, oldest = 0, jobs = 0, last = 0, newest = 0, full = 0, crowded = 0, ticks_before = 0;
     OlderWay missing = OLDER_ROOM;
+    TexelBox last_full, last_part;
     std::vector<uint8_t> shadow;
     std::vector<uint64_t> version, looked;                     // by page: its number; the memory (tex_serial) it was looked at in
     std::unordered_map<uint64_t, Entry> known;
@@ -209,7 +215,7 @@ private:
                 if (still) {
                     e.serial = J.tex_serial;
                     e.version = newest;                         // (all its pages are looked at: none is newer than now)
-                    if (e.whole()) { ++count.hits; e.used = now; return e.at; }
+                    if (e.whole()) { ++count.hits; return drawn(e); }
                 } else {
                     ++count.changed;
                     // (one that changes again and again before it is done would take the others' time: left for longer and longer)
@@ -260,7 +266,12 @@ private:
         }
         if (!e.whole()) { e.missed = jobs; missing = OLDER_TIME; return kNone; }
         e.upset = 0;
+        return drawn(e);
+    }
+    uint32_t drawn(Entry& e) {
         e.used = now;
+        last_full = e.full;
+        last_part = e.part;
         return e.at;
     }
     void forget_pages(Entry& e) { page_numbers -= e.pages.capacity(); std::vector<uint16_t>().swap(e.pages); }
@@ -310,6 +321,25 @@ private:
         return n ? take(n) : kNone;
     }
 
+    // The rows from texel `from` on, n texels: a byte each, seen from `some` on and of alpha 31 from `all` on.
+    static void boxes(const uint8_t* tex, uint32_t addr, int wide, int from, int n, uint8_t some, uint8_t all, Entry& e) {
+        uint8_t row[1024];
+        for (int y = from / wide; n > 0; ++y, n -= wide, addr += (uint32_t)wide) {
+            const uint32_t a = addr & (kTex - 1), first = std::min((uint32_t)wide, kTex - a);
+            std::memcpy(row, tex + a, first);
+            std::memcpy(row + first, tex, (uint32_t)wide - first);
+            auto ends = [&](TexelBox& b, auto is) {
+                int l = 0, r = wide - 1;
+                while (l < wide && !is(row[l])) ++l;
+                if (l == wide) return;
+                while (!is(row[r])) --r;
+                b.row(y, l, r);
+            };
+            ends(e.full, [&](uint8_t v) { return v >= all; });
+            ends(e.part, [&](uint8_t v) { return v >= some && v < all; });
+        }
+    }
+
     // ---- the formats ----
     static uint32_t word(uint32_t c, uint32_t alpha) {
         auto six = [](uint32_t v) { return 2 * v + (v ? 2 : 1); };
@@ -321,6 +351,7 @@ private:
         const uint8_t *tex = J.tex.data(), *texpal = J.texpal.data();
         const uint32_t fmt = key >> 26 & 7, addr = ((uint32_t)key & 0xFFFF) << 3, first = first_colour(key), from = e.done;
         uint32_t* out = base + e.at + from;
+        if (!e.done) e.full = e.part = TexelBox{};
         e.done += n;
         auto colour = [&](uint32_t i) { i = i >= kPal / 2 ? i - kPal / 2 : i; return (uint32_t)(texpal[2 * i] | texpal[2 * i + 1] << 8); };
         if (fmt == 5) {
@@ -363,6 +394,7 @@ private:
             for (uint32_t i = 0; i < n; ++i) { const uint8_t* p = tex + ((addr + 2 * (from + i)) & (kTex - 1)); const uint32_t c = p[0] | p[1] << 8; out[i] = word(c, c >> 15 ? 31 : 0); }
             return;
         }
+        if (fmt == 1 || fmt == 6) boxes(tex, addr + from, (int)(8u << (key >> 20 & 7)), (int)from, (int)n, fmt == 1 ? 0x20 : 0x08, fmt == 1 ? 0xE0 : 0xF8, e);
         uint32_t is[256];                                       // what each byte, or each index, comes to
         const uint32_t bits = fmt == 2 ? 2 : fmt == 3 ? 4 : 8, all = 1u << bits;
         for (uint32_t x = 0; x < all; ++x) {

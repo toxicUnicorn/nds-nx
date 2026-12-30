@@ -217,6 +217,12 @@ changes (a shadow of that memory by pages; no copies by texture). A texture's pl
 every list that reads it, by the fences waited for anyway (`oldest_list`). A texture with no room, or past what one frame may decode, is drawn from the DS's own format by the older shaders,
 which also do decals and wireframes. Both give the same pixels.
 
+A puff of smoke or a wave is a large polygon, most of it clear, and one of alpha 31 is drawn twice, for its opaque texels and
+for the others. For the two formats with an alpha of their own the decoder keeps where those texels are, and
+`platform/switch/cut.h` works out where on the screen they can come: the GPU draws within that box only. The pixels are the
+same (`tests/cut.cpp` looks each up by itself). And a scene is drawn again only when something its picture is made of has
+changed (`gx_render_start`): not for DISP3DCNT's bits 12 and 13, which some games acknowledge at each VBlank.
+
 `tools/gxwork.py` counts the same work on the PC from a saved 3D job, and says which of the game's functions asked for it.
 `tests/gpu_loads.py` makes one cartridge of 20 known loads, reads the console's logs of it and holds two builds to each other. With
 `--passes` it makes another, of scenes with edges marked, with fog and with both.
