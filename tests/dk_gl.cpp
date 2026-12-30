@@ -68,7 +68,7 @@ void nds_fatal(const char* f, ...) { va_list a; va_start(a, f); std::vfprintf(st
     X(PFNGLVERTEXARRAYVERTEXBUFFERPROC, glVertexArrayVertexBuffer) X(PFNGLENABLEVERTEXARRAYATTRIBPROC, glEnableVertexArrayAttrib) \
     X(PFNGLDISABLEVERTEXARRAYATTRIBPROC, glDisableVertexArrayAttrib) X(PFNGLVERTEXARRAYATTRIBFORMATPROC, glVertexArrayAttribFormat) \
     X(PFNGLVERTEXARRAYATTRIBIFORMATPROC, glVertexArrayAttribIFormat) X(PFNGLVERTEXARRAYATTRIBBINDINGPROC, glVertexArrayAttribBinding) \
-    X(PFNGLCREATETEXTURESPROC, glCreateTextures) X(PFNGLDELETETEXTURESPROC, glDeleteTextures) X(PFNGLTEXTURESTORAGE2DPROC, glTextureStorage2D) \
+    X(PFNGLCREATETEXTURESPROC, glCreateTextures) X(PFNGLDELETETEXTURESPROC, glDeleteTextures) X(PFNGLTEXTURESUBIMAGE2DPROC, glTextureSubImage2D) X(PFNGLTEXTURESTORAGE2DPROC, glTextureStorage2D) \
     X(PFNGLTEXTUREPARAMETERIPROC, glTextureParameteri) X(PFNGLBINDTEXTUREUNITPROC, glBindTextureUnit) X(PFNGLGETTEXTUREIMAGEPROC, glGetTextureImage) \
     X(PFNGLCREATEFRAMEBUFFERSPROC, glCreateFramebuffers) X(PFNGLNAMEDFRAMEBUFFERTEXTUREPROC, glNamedFramebufferTexture)       \
     X(PFNGLNAMEDFRAMEBUFFERDRAWBUFFERSPROC, glNamedFramebufferDrawBuffers) X(PFNGLBINDFRAMEBUFFERPROC, glBindFramebuffer)     \
@@ -393,11 +393,15 @@ Gpu2dFrame g_2d;
 uint64_t g_2d_wait_ns, g_capture_ns;
 static Render3dJob g_now;
 const Render3dJob& gx_job() { return g_now; }
-bool gpu2d_top_is_a() { return true; }
+static bool g_atop = true;
+bool gpu2d_top_is_a() { return g_atop; }
 static int g_keep = -1;                             // the slot the frame's capture is kept in
 int gpu2d_keep() { return g_keep; }
 const uint32_t* gpu2d_keep_words() { return nullptr; }
 void gpu2d_kept(int) {}
+void (*g_job_hook)();
+void (*g_lines_hook)();
+uint8_t g_io[2][0x2000];
 void gpu2d_keeps_lost() {}
 void gpu2d_threads(int) {}
 void gx_deferred(bool, uint32_t) {}
@@ -471,7 +475,10 @@ void dkCmdBufClear(DkCmdBuf c) {                    // (order() gives each slot 
 }
 void dkCmdBufAddMemory(DkCmdBuf, DkMemBlock, uint32_t, uint32_t) {}
 void dkCmdBufCopyImageToBuffer(DkCmdBuf, DkImageView const*, DkImageRect const*, DkCopyBuf const*, uint32_t) {}
-void dkCmdBufCopyBufferToImage(DkCmdBuf, DkCopyBuf const*, DkImageView const*, DkImageRect const*, uint32_t) {}
+void dkCmdBufCopyBufferToImage(DkCmdBuf, DkCopyBuf const* b, DkImageView const* v, DkImageRect const* r, uint32_t) {
+    if (of(v->pImage).format == GL_RG32UI)              // (the 2D's words; the overlay is not looked at here)
+        glTextureSubImage2D(of(v->pImage).tex, 0, (GLint)r->x, (GLint)r->y, (GLsizei)r->width, (GLsizei)r->height, GL_RG_INTEGER, GL_UNSIGNED_INT, (const void*)b->addr);
+}
 void dkCmdBufCopyImage(DkCmdBuf, DkImageView const*, DkImageRect const*, DkImageView const*, DkImageRect const*, uint32_t) {}
 void dkCmdBufSignalFence(DkCmdBuf, DkFence* f, bool) { g_signalled = f; }
 DkCmdList dkCmdBufFinishList(DkCmdBuf) { return 1; }
@@ -500,6 +507,8 @@ Result clkrstGetClockRate(ClkrstSession*, u32* hz) { *hz = 0; return 0; }     //
 Result clkrstSetClockRate(ClkrstSession*, u32) { return 0; }
 void clkrstCloseSession(ClkrstSession*) {}
 void clkrstExit() {}
+Result svcSetThreadCoreMask(Handle, s32, u32) { return 0; }
+Result svcSetThreadPriority(Handle, u32) { return 0; }
 void dkQueuePresentImage(DkQueue, DkSwapchain, int image) {
     used();
     List& l = g_lists.at(g_last);
@@ -515,6 +524,111 @@ DkResult dkFenceWait(DkFence* f, int64_t) {
 }
 uint64_t dkDeviceGetCurrentTimestamp(DkDevice) { return 0; }
 }
+// The screens put together (comp_fsh.glsl) of words, a 3D picture and kept ones made up, against the same in whole numbers: the
+// shader works in floats. Every pixel of the console's screen; the layout, the engine on top and what is kept go by the seed.
+static bool screens(uint32_t seed) {
+    uint32_t r = seed * 2654435761u + 1;
+    auto any = [&] { r ^= r << 13; r ^= r >> 17; r ^= r << 5; return r; };
+    const int k = t_win->scale, W = 256 * k, H = 192 * k;
+    // the images: the 3D's 6 bits a colour and 5 of alpha as the renderer leaves them; now and then clear or whole
+    auto fill = [&](GLuint t) {
+        std::vector<uint8_t> px((size_t)W * H * 4);
+        for (size_t i = 0; i < px.size(); i += 4) {
+            const uint32_t v = any(), a = v >> 18 & 3 ? v >> 20 & 31 : v >> 20 & 1 ? 31 : 0;
+            for (int c = 0; c < 3; ++c) px[i + c] = (uint8_t)std::lround((v >> 6 * c & 63) / 63.0 * 255);
+            px[i + 3] = (uint8_t)std::lround(a / 31.0 * 255);
+        }
+        glTextureSubImage2D(t, 0, 0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+        return px;
+    };
+    auto word = [&](uint32_t& x, uint32_t& y) {
+        x = any() & 0x070FFFFF;
+        // (what the 2D gives: factors of 0-16, a kept pixel's place, the master brightness in 16ths)
+        const uint32_t v = any(), place = (v & 255) | (v >> 8 & 255) % 192 << 8 | (v >> 16 & 3) << 16;
+        y = ((x >> 24 & 3) == 3 ? place : (v & 31) % 17 | (v >> 8 & 31) % 17 << 8 | (v >> 16 & 31) % 17 << 16 | (v >> 21 & 3) << 21) | (any() % 3) << 24 | (any() % 17) << 26;
+    };
+    for (auto& e : g_2d.px) for (auto& row : e) for (auto& p : row) word(p[0], p[1]);
+    const auto live = fill(g_described[(uint32_t)t_win->pic]);
+    std::vector<uint8_t> kept_px[kKeeps];
+    std::vector<uint32_t> kept_w(256 * 192 * kKeeps * 2);
+    const int have = kept3d.mem.mem ? (int)(any() & 3) : 0;
+    if (kept3d.mem.mem) {
+        for (int i = 0; i < kKeeps; ++i) kept_px[i] = fill(g_described[(uint32_t)kept3d.id[i]]);
+        for (size_t i = 0; i < kept_w.size(); i += 2) word(kept_w[i], kept_w[i + 1]);
+        glTextureSubImage2D(of(&kept3d.words).tex, 0, 0, 0, 256, 192 * kKeeps, GL_RG_INTEGER, GL_UNSIGNED_INT, kept_w.data());
+        kept3d.have = have;
+    }
+    g_set.layout = (int)(any() % std::size(kLayouts));
+    Ask A;
+    A.atop = g_atop = any() & 1;
+    draw_frame(A);
+    std::vector<uint8_t> got(1280 * 720 * 4);
+    glGetTextureImage(of(&fb[0][g_lists.at(g_last).image]).tex, 0, GL_RGBA, GL_UNSIGNED_BYTE, (GLsizei)got.size(), got.data());
+    float rect[2][4];
+    screen_rects(rect);
+    auto on = [](auto f, uint32_t a, uint32_t b) { uint32_t o = 0; for (int s = 0; s < 18; s += 6) o |= f(a >> s & 63, b >> s & 63) << s; return o; };
+    auto up = [&](uint32_t a, uint32_t e) { return on([e](uint32_t c, uint32_t) { return c + ((63 - c) * e >> 4); }, a, 0); };
+    auto down = [&](uint32_t a, uint32_t e) { return on([e](uint32_t c, uint32_t) { return c - ((c * e + 7) >> 4); }, a, 0); };
+    auto pixel = [&](const std::vector<uint8_t>& px, double u, double v, uint32_t& a) {       // (rows bottom first)
+        const int x = std::min((int)(u * W), W - 1), y = std::clamp((int)std::floor(v * H), 0, H - 1);
+        const uint8_t* p = &px[((size_t)y * W + x) * 4];
+        a = (p[3] * 31u + 127) / 255;
+        return (p[0] * 63u + 127) / 255 | (p[1] * 63u + 127) / 255 << 6 | (p[2] * 63u + 127) / 255 << 12;
+    };
+    auto composed = [&](const uint32_t* w, uint32_t c3, uint32_t a3) {
+        uint32_t c = w[0] & 0x3FFFF, mode = w[0] >> 24 & 3;
+        if (!a3) return c;
+        if (mode == 1) {
+            c = w[0] >> 26 & 1 ? on([a3](uint32_t t, uint32_t u) { return (t * (a3 + 1) + u * (31 - a3)) >> 5; }, c3, c) : c3;
+            const uint32_t bm = w[1] >> 21 & 3, evy = w[1] >> 16 & 31;
+            c = bm == 2 ? up(c, evy) : bm == 3 ? down(c, evy) : c;
+        } else if (mode == 2) {
+            const uint32_t ea = w[1] & 31, eb = w[1] >> 8 & 31;
+            c = on([ea, eb](uint32_t t, uint32_t u) { return std::min((t * ea + u * eb + 8) >> 4, 63u); }, c, c3);
+        }
+        return c;
+    };
+    long bad = 0, near = 0;
+    for (int Y = 0; Y < 720; ++Y)
+        for (int X = 0; X < 1280; ++X) {
+            int scr = -1;
+            double dx = 0, dy = 0;
+            for (int i = 0; i < 2; ++i) {
+                const float* q = rect[i];
+                const double x = X + 0.5 - q[0], y = Y + 0.5 - q[1];
+                if (x >= 0 && y >= 0 && x < q[2] && y < q[3]) { scr = i; dx = x / q[2] * 256; dy = y / q[3] * 192; }
+            }
+            uint32_t want = 0;
+            if (scr >= 0) {
+                // (a pixel on the very border of two texels of the 3D, or of the DS: a float may fall on either side)
+                auto edge = [](double v) { return std::fabs(v - std::round(v)) < 1e-3; };
+                if (edge(dx * k) || edge(dy * k)) { ++near; continue; }
+                const int e = (scr == 0) == A.atop ? 0 : 1;
+                const uint32_t* w = g_2d.px[e][(int)dy][(int)dx];
+                const uint32_t mode = w[0] >> 24 & 3;
+                uint32_t c = w[0] & 0x3FFFF, a3 = 0;
+                if (mode == 3) {
+                    const int slot = (int)(w[1] >> 16 & 1);
+                    if (have >> slot & 1) {
+                        const uint32_t x = w[1] & 255, y = w[1] >> 8 & 255;
+                        const uint32_t c3 = pixel(kept_px[slot], (x + dx - (int)dx) / 256, 1 - (y + dy - (int)dy) / 192, a3);
+                        if (w[1] >> 17 & 1) c = a3 ? c3 : c;
+                        else c = composed(&kept_w[((slot * 192 + y) * 256 + x) * 2], c3, a3);
+                    }
+                } else if (e == 0 && mode) {
+                    const uint32_t c3 = pixel(live, dx / 256, 1 - dy / 192, a3);
+                    c = composed(w, c3, a3);
+                }
+                const uint32_t mm = w[1] >> 24 & 3, mf = w[1] >> 26 & 31;
+                want = mm == 1 ? up(c, mf) : mm == 2 ? down(c, mf) : c;
+            }
+            const uint8_t* p = &got[((size_t)(719 - Y) * 1280 + X) * 4];
+            for (int c = 0; c < 3; ++c) { const uint32_t v = want >> 6 * c & 63; if (p[c] != (v << 2 | v >> 4)) { ++bad; break; } }
+        }
+    if (bad || near > 1280 * 720 / 2) std::printf("screens: %ld of them differ, %ld not looked at\n", bad, near);
+    return !bad && near <= 1280 * 720 / 2;
+}
+
 static int order(const char* steps) {
     g_2d = {};
     canvas.x0 = Canvas::W; canvas.y0 = Canvas::H;
@@ -544,13 +658,14 @@ static int order(const char* steps) {
     g_now.clear_depth = 0x7FFF;
     g_now.tex.assign(0x80000, 0); g_now.texpal.assign(0x18000, 0);
     std::vector<uint32_t> px(256 * 192);
-    uint64_t older = 0;
+    uint64_t older = 0, kept_is[kKeeps] = {};
     for (const char* s = steps; *s; ++s) {
         if (g_textured == 'T') for (Slot& S : slots) S.number = 0;
         if (*s == 'v') {
             draw_frame();
         } else if (*s == 'l' || *s == 'L') {
             ++g_now.serial;
+            g_now.clear_color = 31 << 16 | ((uint32_t)g_now.serial % 31 + 1);
             g_now.tex_serial = g_textured ? g_now.serial : 1;
             if (g_textured) for (size_t i = g_now.serial % 64; i < g_now.tex.size(); i += 64) g_now.tex[i] += (uint8_t)(1 + i / 4096);
             dk_soon(*s == 'L');
@@ -573,7 +688,24 @@ static int order(const char* steps) {
         } else if (*s == 'k') {
             g_keep = (g_keep + 1) % kKeeps;
             draw_frame();
+            if (kept3d.have >> g_keep & 1) kept_is[g_keep] = g_now.serial;
             g_keep = -1;
+        } else if (*s == 'C') {
+            draw_frame();                           // (the 3D's picture is there: its serial stays)
+            std::printf(screens((uint32_t)(s - steps)) ? "alike\n" : "differs\n");
+        } else if (*s == 'h') {
+            // each slot still holds the picture it was given, and the screen's is that of the job there is now
+            // (its clear colour is made of its number)
+            auto shows = [&](GLuint t, uint64_t serial) {
+                std::vector<uint8_t> all((size_t)(256 * t_win->scale) * (192 * t_win->scale) * 4);
+                glGetTextureImage(t, 0, GL_RGBA, GL_UNSIGNED_BYTE, (GLsizei)all.size(), all.data());
+                const uint8_t* c = &all[all.size() / 2];
+                const uint32_t want = (uint32_t)serial % 31 + 1;
+                return (c[0] * 63 + 127) / 255 == (int)(2 * want + 1);
+            };
+            bool ok = shows(g_described[(uint32_t)t_win->pic], t_win->serial);
+            for (int i = 0; i < kKeeps; ++i) if (kept3d.have >> i & 1) ok = ok && shows(g_described[(uint32_t)kept3d.id[i]], kept_is[i]) && of(&kept3d.pic[i]).tex == g_described[(uint32_t)kept3d.id[i]];
+            std::printf(ok ? "held\n" : "lost\n");
         } else if (*s >= '1' && *s <= '5') {
             g_set.res_handheld = *s - '0';
             apply_settings();
@@ -603,6 +735,7 @@ int main(int argc, char** argv) {
     if (lists && argc == 5) g_block_kept = std::atoi(argv[4]);
     if (!lists && (argc < 5 || (argc - 2) % 3)) { std::fprintf(stderr, "usage: %s SHADERS {JOB.3d SCALE OUT.rgba}...\n", argv[0]); return 2; }
     setenv("LIBGL_ALWAYS_SOFTWARE", "1", 0);
+    g_set.draw_aside = false;                       // (each picture asked for and looked at in turn)
     if (!open_gl()) { std::printf("no OpenGL 4.5 here\n"); return 77; }
     std::printf("%s\n", (const char*)glGetString(GL_RENDERER));
     const std::string dir = argv[1];
@@ -617,7 +750,11 @@ int main(int argc, char** argv) {
                  {&s_edge_fog.sh, compiled(GL_FRAGMENT_SHADER, source(dir, "fog_fsh", "\n#define EDGES 1\n#define FOG 1"), "fog_fsh, EDGES, FOG")},
                  {&s_comp.sh, compiled(GL_FRAGMENT_SHADER, source(dir, "comp_fsh"), "comp_fsh")}};
     static const char* const with[] = {"\n#define KIND 0\n#define SOLID 1", "\n#define KIND 1\n#define SOLID 1", "\n#define KIND 1\n#define SOLID 1\n#define TURNED 1", "\n#define KIND 1", "\n#define KIND 1\n#define TURNED 1", "\n#define KIND 2", "\n#define KIND 2\n#define TURNED 1", "\n#define KIND 2\n#define WBUFFER 1", "\n#define KIND 2\n#define WBUFFER 1\n#define TURNED 1"};      // (as s_kinds)
-    for (size_t i = 0; i < std::size(s_kinds); ++i) g_shaders[&s_kinds[i].s.sh] = compiled(GL_FRAGMENT_SHADER, source(dir, "render_fsh", with[i]), s_kinds[i].path);
+    // (each again with toon shading)
+    constexpr size_t half = std::size(with);
+    static_assert(std::size(s_kinds) == 2 * half);
+    for (size_t i = 0; i < 2 * half; ++i)
+        g_shaders[&s_kinds[i].s.sh] = compiled(GL_FRAGMENT_SHADER, source(dir, "render_fsh", (std::string(with[i % half]) + (i < half ? "" : "\n#define TOON 1")).c_str()), s_kinds[i].path);
     glCreateFramebuffers(1, &G.fbo);
     glCreateVertexArrays(1, &G.vao);
     glBindVertexArray(G.vao);

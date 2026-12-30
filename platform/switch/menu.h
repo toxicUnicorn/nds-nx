@@ -21,7 +21,12 @@ struct Settings {
     bool start_screen = true;    // the screen before the game
     bool gpu_time = false;   // the GPU's own time by pass, in log.txt (gpu_time.h)
     int gpu_test = 0;        // one thing left out of the 3D's picture, to see what it costs (kGpuTests); never saved
-    bool gx_threads = false; // the geometry's part that only the picture needs, on the 2D engines' cores (gx_deferred)
+    bool gx_cores = true;    // the geometry's part that only the picture needs, on the 2D engines' cores (gx_deferred); test builds kept it off as "gx_threads"
+    bool draw_aside = true;  // the picture made on another core while the game goes on (aside.h); in the file alone, for a comparison
+#ifdef NDS_REPLAY
+    int shots = 0;           // a recorded run (replay.h): the screen into the log at each so many VBlanks; 0: never. The time it takes is the run's
+    bool squeezed = true;    // the 3D's images kept compressed by the GPU (display_dk.cpp, make_target), for a comparison
+#endif
     int slot = 1;            // the save in use, 1..kSlotCount (read when the game starts)
 };
 

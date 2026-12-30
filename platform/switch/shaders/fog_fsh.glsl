@@ -11,12 +11,13 @@ layout(std140, binding = 0) uniform Params {
     uint u_wbuf;
     uint u_fogcol;
     uint u_fogoff;                                  // ... and CLRIMAGE_OFFSET in the top half
-    uvec4 u_table[32];                              // the fog's densities, 0-127
+    vec4 u_table[32];                               // the fog's densities, 0-127
     uvec4 u_edge[8];                                // the 8 edge colours
     uint u_clear_id;                                // the clear plane's polygon ID ...
     float u_clear_depth;                            // ... and depth: what lies beyond the picture's borders
     int u_scale;                                    // the picture's scale: a DS pixel's neighbour this far
-    uint u_pad;
+    uint u_from;                                    // where the fog begins, in the depth's 24 bits
+    vec4 u_fog;                                     // the fog's colour, 0-63, and alpha, 0-31
 };
 layout(location = 0) out vec4 o_col;
 uint c6(uint c5) { return c5 * 2u + min(c5, 1u); }
@@ -68,8 +69,8 @@ void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
     vec4 c = texelFetch(u_col, p, 0);
     vec4 at = texelFetch(u_attr, p, 0);
-    float d = texelFetch(u_depth, p, 0).r;
 #ifdef EDGES
+    float d = texelFetch(u_depth, p, 0).r;
     // edge marking (GPU3D_Soft): an opaque polygon's pixel on one of its own sides (at.b, render_fsh) next to one of
     // another ID that lies deeper takes the edge colour of its ID's group of 8
     if (at.b > 0.5) {
@@ -81,18 +82,23 @@ void main() {
     }
 #endif
 #ifdef FOG
-    uint z = u_wbuf != 0u ? w_back(d) : uint(clamp(((d * 2.0 - 1.0) * 16384.0 + 16383.0) * 512.0, 0.0, 16777215.0));
-    uint off = (u_fogoff & 0x7FFFu) * 0x200u;
-    uint q = z >= off ? ((z - off) >> 2) << (u_disp >> 8 & 15u) : 0u;
-    uint id = min(q >> 17, 32u), frac = q >> 17 >= 32u ? 0u : q & 0x1FFFFu;
-    uint d0 = u_table[id - min(id, 1u)].x, d1 = u_table[min(id, 31u)].x;
-    uint den = (d0 * (0x20000u - frac) + d1 * frac) >> 17;
-    den = den >= 127u ? 128u : den;
-    uvec3 rgb = uvec3(round(c.rgb * 63.0));
-    uint a = uint(round(c.a * 31.0)), fa = u_fogcol >> 16 & 31u;
-    if ((u_disp & 0x40u) == 0u) rgb = (rgb6(u_fogcol) * den + rgb * (128u - den)) >> 7;
-    a = (fa * den + a * (128u - den)) >> 7;
-    c = at.r < 0.5 ? c : vec4(vec3(rgb) / 63.0, float(a) / 31.0);      // (where the fog flag is)
+    if (at.r >= 0.5) {                                 // (where the fog flag is)
+#ifndef EDGES
+        float d = texelFetch(u_depth, p, 0).r;
+#endif
+        uint z = u_wbuf != 0u ? w_back(d) : uint(clamp(((d * 2.0 - 1.0) * 16384.0 + 16383.0) * 512.0, 0.0, 16777215.0));
+        uint q = z >= u_from ? ((z - u_from) >> 2) << (u_disp >> 8 & 15u) : 0u;
+        uint id = min(q >> 17, 32u);
+        // Whole numbers in floats from here on, none past 24 bits (127 x 20000h): a multiplication is one instruction so, of
+        // integers three
+        float part = q >> 17 >= 32u ? 0.0 : float(q & 0x1FFFFu);
+        float d0 = u_table[id - min(id, 1u)].x, d1 = u_table[min(id, 31u)].x;
+        float den = floor((d0 * (131072.0 - part) + d1 * part) * 0.00000762939453125);
+        den = den >= 127.0 ? 128.0 : den;
+        vec4 v = vec4(round(c.rgb * 63.0), round(c.a * 31.0));
+        vec4 with = floor((u_fog * den + v * (128.0 - den)) * 0.0078125);
+        c = vec4(((u_disp & 0x40u) == 0u ? with.rgb : v.rgb) / 63.0, with.a / 31.0);
+    }
 #endif
     o_col = c;
 }

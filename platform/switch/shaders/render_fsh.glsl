@@ -5,9 +5,10 @@
 // Built more than once (tools/build.py). Three for any polygon: with WBUFFER for the depth test "equal" in the frames whose depth is w, whose room only the
 // shader can give (depth.h); with SOLID for the polygons all of whose pixels are seen (texels.h): nothing is thrown away, so
 // the GPU may write the depth and the stencil before the shader, which runs for no hidden pixel; and with neither.
-// And those with KIND, for most polygons: filled, no toon, no decal, its texture decoded (decoded.h). A layer's time on the
+// And those with KIND, for most polygons: filled, no decal, its texture decoded (decoded.h). A layer's time on the
 // GPU goes by the instructions it takes, and these take less than half. What they give is the same. KIND 0: no texture;
 // 1: one with no alpha but 0 and 31; 2: one with an alpha of its own (or any). TURNED: turned over at each other repeat.
+// TOON: toon shading and highlights (the vertices' red is a place in the toon table).
 #version 460
 layout(location = 0) in vec3 v_col;
 layout(location = 1) in vec2 v_tc;
@@ -25,7 +26,7 @@ layout(std140, binding = 0) uniform Params {
     uint u_alpharef;
     uint u_wbuf;
     float u_least;                                  // what a pixel's alpha has to be over: 0, or the alpha test's
-    uvec4 u_toon[32];                               // an entry in each vector's x (fog_fsh.glsl says why)
+    uvec4 u_toon[32];                               // an entry in each vector's x (fog_fsh.glsl says why); y, z, w: its colour, 0-63, as floats
 };
 layout(location = 10) flat in vec4 v_flat;
 layout(location = 11) flat in uvec4 v_own;
@@ -138,9 +139,15 @@ void main() {
 void main() {
     float a = v_flat.z;
     // the DS interpolates at a pixel's top left corner (y up here, as in OpenGL)
-    vec3 col = interpolateAtOffset(v_col, vec2(-0.5, 0.5)), rgb = vec3(0.0);
+    vec3 col = clamp(floor(interpolateAtOffset(v_col, vec2(-0.5, 0.5))), 0.0, 63.0), rgb = vec3(0.0);
+#ifdef TOON
+    // toon: the table's colour in the place of the vertices'; a highlight: their red as a grey, and the table's added at the end
+    bool high = (u_disp & 2u) != 0u;
+    vec3 shade = uintBitsToFloat(u_toon[uint(col.r) >> 1].yzw);
+    col = high ? col.rrr : shade;
+#endif
 #if KIND == 0
-    rgb = clamp(floor(col), 0.0, 63.0);
+    rgb = col;
 #else
     // s and t in the texture: gone round or turned over, else kept to its sides
     ivec2 st = ivec2(floor(interpolateAtOffset(v_tc, vec2(-0.5, 0.5)) + 1.0 / 1024.0));
@@ -162,7 +169,10 @@ void main() {
     if (!seen) discard;
 #endif
     // floor((t v + t + v) / 64), as the DS mixes the texture's t and the vertices' v, is floor((t + 1) (v + 1) / 64 - 1 / 64)
-    rgb = floor(vec3(float(t & 255u), float(t >> 8 & 255u), float(t >> 16 & 255u)) * (clamp(floor(col), 0.0, 63.0) * 0.015625 + 0.015625) - 0.015625);
+    rgb = floor(vec3(float(t & 255u), float(t >> 8 & 255u), float(t >> 16 & 255u)) * (col * 0.015625 + 0.015625) - 0.015625);
+#endif
+#ifdef TOON
+    rgb = high ? min(rgb + shade, 63.0) : rgb;
 #endif
     o_col = vec4(rgb / 63.0, a / 31.0);
     float side = 1.0;                                  // (o_attr: as above)

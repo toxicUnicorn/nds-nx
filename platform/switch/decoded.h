@@ -31,9 +31,9 @@
 #include <unordered_map>
 #include <vector>
 
-// Why a polygon was drawn by the older shaders: a measurement's; toon or highlight; a wireframe; a decal, or a shadow with a
+// Why a polygon was drawn by the older shaders: a measurement's; a wireframe; a decal, or a shadow with a
 // texture; the texture has no room; it is not made yet
-enum OlderWay { OLDER_OFF, OLDER_TOON, OLDER_LINES, OLDER_DECAL, OLDER_ROOM, OLDER_TIME, OLDER_N };
+enum OlderWay { OLDER_OFF, OLDER_LINES, OLDER_DECAL, OLDER_ROOM, OLDER_TIME, OLDER_N };
 
 // What the cache did, for the log ("Measure the GPU"); counted always, timed only with a clock.
 struct DecodedCount {
@@ -99,12 +99,12 @@ public:
         char t[640];
         std::snprintf(t, sizeof t, "textures: a frame's decoding %.3f ms, comparing %.3f ms, the most in one %.3f ms (%llu texels at most); "
                       "%llu asked for, %llu found, %llu new, %llu changed, %llu put out; %llu texels made; decoded %zu KB, at most %zu KB, "
-                      "sources %zu KB, at most %zu KB, %zu textures; polygons by the older shaders: %llu switched off, %llu toon, %llu lines, %llu decal, "
+                      "sources %zu KB, at most %zu KB, %zu textures; polygons by the older shaders: %llu switched off, %llu lines, %llu decal, "
                       "%llu no room, %llu not made yet; %.1f shaders bound a frame",
                       (double)count.decode * tick / frames, (double)count.compare * tick / frames, (double)count.most * tick, (unsigned long long)count.most_texels,
                       (unsigned long long)count.asked, (unsigned long long)count.hits, (unsigned long long)count.fresh, (unsigned long long)count.changed,
                       (unsigned long long)count.evicted, (unsigned long long)count.texels, bytes() / 1024, bytes_peak() / 1024, source_bytes() / 1024, source_peak() / 1024,
-                      entries(), (unsigned long long)count.older[OLDER_OFF], (unsigned long long)count.older[OLDER_TOON], (unsigned long long)count.older[OLDER_LINES],
+                      entries(), (unsigned long long)count.older[OLDER_OFF], (unsigned long long)count.older[OLDER_LINES],
                       (unsigned long long)count.older[OLDER_DECAL], (unsigned long long)count.older[OLDER_ROOM], (unsigned long long)count.older[OLDER_TIME],
                       (double)count.switches / frames);
         return t;

@@ -27,6 +27,10 @@ Replay g_replay;                                   // (display_dk.cpp: whose but
 static const char kReplayBuild[] = "nds-nx replay build, contract 1";
 static const char kProbe[] = "sdmc:/switch/nds-nx-usb-probe.nro";
 #endif
+#ifdef NDS_SAMPLE
+#include "sample.h"
+static Sampler g_sampler;
+#endif
 static bool g_unattended;                           // ... and then nobody is there to press a button
 #include <switch.h>
 #include <algorithm>
@@ -101,7 +105,8 @@ static bool copy_file(const std::string& from, const std::string& to) {
 // the words on the stack that point into the code (the calls it was in, most of them), then the two
 // CPUs as nds_fatal gives them; the save is kept, the GPU given back.
 extern "C" {
-extern char __start__, __rodata_start;
+// (hidden: found from where the code is; by the table of addresses __start__, which lies in no section, comes out 0)
+extern __attribute__((visibility("hidden"))) char __start__, __rodata_start;
 alignas(16) u8 __nx_exception_stack[0x10000];
 u64 __nx_exception_stack_size = sizeof(__nx_exception_stack);
 
@@ -298,6 +303,9 @@ int main(int argc, char** argv) {
             nds_note("saves: %s cannot be copied: this session cannot be played again from its save", at.c_str());
         input_record(cfg.out, exists(cfg.save) ? cfg.save : "");
     }
+#ifdef NDS_SAMPLE
+    g_sampler.begin();
+#endif
     for (;;) {
         g_2d_on = true;
         u64 t = armGetSystemTick();
@@ -313,6 +321,9 @@ int main(int argc, char** argv) {
             })) break;
 #endif
     }
+#ifdef NDS_SAMPLE
+    g_sampler.end();
+#endif
 #ifdef NDS_REPLAY
     if (g_replay.on) {
         const std::string v = g_replay.verdict();

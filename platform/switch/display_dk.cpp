@@ -26,6 +26,7 @@
 // open the menu (menu.cpp), which pauses the game: its picture is laid over
 // the screen by one more pass. The start screen is the same menu, before the game.
 #include "display.h"
+#include "aside.h"
 #include "menu.h"
 #include "render3d.h"
 #include "depth.h"
@@ -47,6 +48,7 @@ extern Replay g_replay;                             // main_switch.cpp
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 void spi_set_pen(bool down, int x, int y);
@@ -115,7 +117,11 @@ Shader s_full, s_render_v, s_render_f, s_render_w, s_render_s, s_clear, s_fog, s
 struct KindShader { const char* path; Shader s; };
 KindShader s_kinds[] = {{"romfs:/shaders/render_sn_fsh.dksh", {}}, {"romfs:/shaders/render_st_fsh.dksh", {}}, {"romfs:/shaders/render_stt_fsh.dksh", {}},
                         {"romfs:/shaders/render_t_fsh.dksh", {}}, {"romfs:/shaders/render_tt_fsh.dksh", {}}, {"romfs:/shaders/render_a_fsh.dksh", {}},
-                        {"romfs:/shaders/render_at_fsh.dksh", {}}, {"romfs:/shaders/render_wa_fsh.dksh", {}}, {"romfs:/shaders/render_wat_fsh.dksh", {}}};
+                        {"romfs:/shaders/render_at_fsh.dksh", {}}, {"romfs:/shaders/render_wa_fsh.dksh", {}}, {"romfs:/shaders/render_wat_fsh.dksh", {}},
+                        // the same again with toon shading
+                        {"romfs:/shaders/render_osn_fsh.dksh", {}}, {"romfs:/shaders/render_ost_fsh.dksh", {}}, {"romfs:/shaders/render_ostt_fsh.dksh", {}},
+                        {"romfs:/shaders/render_ot_fsh.dksh", {}}, {"romfs:/shaders/render_ott_fsh.dksh", {}}, {"romfs:/shaders/render_oa_fsh.dksh", {}},
+                        {"romfs:/shaders/render_oat_fsh.dksh", {}}, {"romfs:/shaders/render_owa_fsh.dksh", {}}, {"romfs:/shaders/render_owat_fsh.dksh", {}}};
 
 // the descriptors: images and samplers
 enum { IMG_WORDS, IMG_WIN_COL, IMG_WIN_ATTR, IMG_WIN_DEPTH, IMG_WIN_OUT,
@@ -138,6 +144,7 @@ bool desc_dirty;
 struct Kept {
     Block mem;
     DkImage pic[kKeeps], words;                     // words: engine A's of each, one under the other
+    int id[kKeeps] = {IMG_KEPT, IMG_KEPT + 1};      // the pictures' descriptors: each goes with its image (keep_captured)
     int have = 0;                                   // the slots that hold one (a bit each)
 } kept3d;
 const int kImages = 3;                              // three, so that a frame a little late does not wait a whole VBlank
@@ -202,6 +209,12 @@ int fps_shown = -1, fps_count;
 // frames a second, half of them new. And the longest time from one frame to the next: an uneven pace shows there.
 int new_shown = -1, new_count;
 uint64_t new_2d_hash, new_3d_serial = ~0ull;
+#ifdef NDS_REPLAY
+int last_image;                                     // the screen's image drawn last, and the shot made last (log_shot)
+uint64_t shot_at;
+#endif
+Aside& aside = *new Aside;                          // the thread that makes the frames' pictures, when there is one (draw_frame); never destroyed: one left behind may still be in it
+std::vector<std::string> told;                      // what it has for the log
 u64 worst_gap, worst_shown;
 double fps_exact = -1;                                // the last second's frames over its own length (it runs a little over)
 int fps_frames = 1;                                   // ... and its frames, for the times a frame
@@ -274,16 +287,25 @@ void describe_target(Target& t) {
     describe(t.id_out, t.out);
 }
 
+// The 3D's images in the GPU's own compression (nothing is lost): what a layer of the 3D waits for is the memory far more than
+// its shader. Not at the DS's own size, which the CPU reads.
+uint32_t squeezed(int scale) {
+#ifdef NDS_REPLAY
+    if (!g_set.squeezed) return 0;
+#endif
+    return scale > 1 ? DkImageFlags_HwCompression : 0;
+}
+
 void make_target(Target& t, int scale, int first_id) {
     t.mem.give_back();
     t = Target{};
     t.scale = scale;
     uint32_t w = 256 * scale, h = 192 * scale;
     t.mem.create(dev, w * h * 24 + (4u << 20), DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image);
-    uint32_t rt = DkImageFlags_UsageRender | DkImageFlags_Usage2DEngine;
+    uint32_t rt = DkImageFlags_UsageRender | DkImageFlags_Usage2DEngine | squeezed(scale);
     image(t.color, DkImageFormat_RGBA8_Unorm, w, h, rt, t.mem);
     image(t.attr, DkImageFormat_RGBA8_Unorm, w, h, rt, t.mem);
-    image(t.depth, DkImageFormat_ZF32_X24S8, w, h, DkImageFlags_UsageRender, t.mem);
+    image(t.depth, DkImageFormat_ZF32_X24S8, w, h, DkImageFlags_UsageRender | squeezed(scale), t.mem);
     image(t.out, DkImageFormat_RGBA8_Unorm, w, h, rt, t.mem);
     t.id_col = first_id; t.id_attr = first_id + 1; t.id_depth = first_id + 2; t.id_out = first_id + 3;
     describe_target(t);
@@ -335,6 +357,11 @@ void fragments(Slot& S, int k) {
     report(S, DkCounter_FragmentShaderInvocations, GpuList::kShaded + k);
     report(S, DkCounter_SamplesPassed, GpuList::kPassed + k);
 }
+// A line for the log. The thread that makes the pictures leaves it to the game's (settle): a line has the game's time on it.
+void tell(const std::string& s) {
+    if (aside.mine()) told.push_back(s);
+    else nds_note("%s", s.c_str());
+}
 // the list's fence has been waited for: its times into the window, once
 void list_done(Slot& S) {
     // (a capture begun and never read is done too when a list sent after it is: one queue)
@@ -346,35 +373,38 @@ void list_done(Slot& S) {
     S.list.on = false;
     bool some = false;
     for (const Slot& o : slots) some = some || gpu_windows.wants(o.list);
-    for (const std::string& s : gpu_windows.settle(some)) nds_note("%s", s.c_str());
+    for (const std::string& s : gpu_windows.settle(some)) tell(s);
 }
 
 // ---- the 3D frame (render_gl.cpp's render_draw and draw_polys) ----------------------------
 Decoded g_decoded;
 
 // Which of the shaders for most polygons (render_fsh.glsl, KIND) draws this one: 1 no texture, 2 one with no alpha but 0 and
-// 31, 4 one with an alpha of its own, and 1 more where it is turned over at each other repeat; 0: none of them. place: the
-// decoded texture's first word.
+// 31, 4 one with an alpha of its own, and 1 more where it is turned over at each other repeat; 5 more with toon shading; 0: none
+// of them. place: the decoded texture's first word.
 int kind_of(const Render3dJob& J, const GxPoly& p, uint32_t disp3dcnt, uint32_t& place) {
     const uint32_t mode = p.attr >> 4 & 3, fmt = disp3dcnt & 1 ? p.tex >> 26 & 7 : 0;
     auto older = [](OlderWay why) { ++g_decoded.count.older[why]; return 0; };
     if (g_set.gpu_test == TEST_NO_SHORT) return older(OLDER_OFF);
     if (!(p.attr >> 16 & 31)) return older(OLDER_LINES);
-    if (mode == 2) return older(OLDER_TOON);
-    if (!fmt) return 1;
+    const int toon = mode == 2 ? 5 : 0;
+    if (!fmt) return 1 + toon;
     if (mode & 1) return older(OLDER_DECAL);
     OlderWay why;
     if ((place = g_decoded.at(J, p.tex, p.pal, &why)) == Decoded::kNone) return older(why);
     const bool turned = (p.tex & 0x50000) == 0x50000 || (p.tex & 0xA0000) == 0xA0000;
-    return (fmt == 1 || fmt == 6 ? 4 : 2) + turned;
+    return (fmt == 1 || fmt == 6 ? 4 : 2) + turned + toon;
 }
 // The shader by that number less 1. Where some pixels may be thrown away (without a texture: only a shadow that the alpha
 // test leaves out whole); where all are seen (an alpha of the texture's own is 31 everywhere then); and where the shader
 // gives the depth.
-const Shader* const kKinds[3][5] = {
-    {&s_render_f, &s_kinds[3].s, &s_kinds[4].s, &s_kinds[5].s, &s_kinds[6].s},
-    {&s_kinds[0].s, &s_kinds[1].s, &s_kinds[2].s, &s_kinds[1].s, &s_kinds[2].s},
-    {&s_render_w, &s_kinds[7].s, &s_kinds[8].s, &s_kinds[7].s, &s_kinds[8].s}};
+const Shader* const kKinds[3][10] = {
+    {&s_render_f, &s_kinds[3].s, &s_kinds[4].s, &s_kinds[5].s, &s_kinds[6].s,
+     &s_render_f, &s_kinds[12].s, &s_kinds[13].s, &s_kinds[14].s, &s_kinds[15].s},
+    {&s_kinds[0].s, &s_kinds[1].s, &s_kinds[2].s, &s_kinds[1].s, &s_kinds[2].s,
+     &s_kinds[9].s, &s_kinds[10].s, &s_kinds[11].s, &s_kinds[10].s, &s_kinds[11].s},
+    {&s_render_w, &s_kinds[7].s, &s_kinds[8].s, &s_kinds[7].s, &s_kinds[8].s,
+     &s_render_w, &s_kinds[16].s, &s_kinds[17].s, &s_kinds[16].s, &s_kinds[17].s}};
 
 float zdepth(int32_t z, int32_t w) { return w ? (float)((double)z / w * 0.5 + 0.5) : 0.5f; }
 
@@ -529,7 +559,8 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T, uint32_t
     const size_t each = sizeof(Vtx) + (marks_edges ? sizeof(Side) : 0);
     size_t held = vs.size();
     if (held * each > kVtxBytes) {
-        nds_once("display", 1, "display: a frame's 3D is larger than its vertex buffer, cut");
+        static bool once;
+        if (!std::exchange(once, true)) tell("display: a frame's 3D is larger than its vertex buffer, cut");
         held = kVtxBytes / each;
     }
     const size_t bytes = held * sizeof(Vtx);
@@ -570,7 +601,14 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T, uint32_t
     dkCmdBufBindStorageBuffer(cmd, DkStage_Fragment, 2, b_tex.gpu(0), kDecodedBytes);
     struct { uint32_t disp, alpharef, wbuf; float least; Entry toon[32]; } u{};
     u.disp = (disp & ~0xA0u) | (after & 0xA0); u.alpharef = J.alpha_ref; u.wbuf = J.wbuffer ? 1 : 0; u.least = disp & 4 ? J.alpha_ref : 0;
-    for (int i = 0; i < 32; ++i) u.toon[i].x = J.toon[i];
+    for (int i = 0; i < 32; ++i) {
+        u.toon[i].x = J.toon[i];
+        for (int k = 0; k < 3; ++k) {               // (6 bits each: 0 is 0, c is 2 c + 1)
+            const uint32_t c = J.toon[i] >> 5 * k & 31;
+            const float f = c ? (float)(2 * c + 1) : 0.0f;
+            std::memcpy(&u.toon[i].pad[k], &f, 4);
+        }
+    }
     ubo(cmd, S, &T == &t_one ? 0x400 : 0, &u, sizeof u, DkStage_Fragment);
 
     DkRasterizerState rs;
@@ -787,10 +825,16 @@ int render_draw(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
     dkCmdBufClearColorFloat(cmd, 1, DkColorMask_RGBA, (cc & 0x8000) ? 1.0f : 0.0f, (float)(cc >> 24 & 63) / 63.0f, 0, 1);
     dkCmdBufClearDepthStencil(cmd, true, depth, 0xFF, 0);
     // the fog_fsh pass's uniforms; the clear image's offsets ride in fogoff's top half
-    struct { uint32_t disp, wbuf, fogcol, fogoff; Entry table[32]; Entry edge[8]; uint32_t clear_id; float clear_depth; int32_t scale; uint32_t pad; } u{};
+    struct { uint32_t disp, wbuf, fogcol, fogoff; Entry table[32]; Entry edge[8]; uint32_t clear_id; float clear_depth; int32_t scale; uint32_t from; float fog[4]; } u{};
     u.disp = J.disp3dcnt; u.wbuf = J.wbuffer ? 1 : 0; u.fogcol = J.fog_color;
     u.fogoff = (J.fog_offset & 0x7FFFu) | (uint32_t)J.clrimage_offset << 16;
-    for (int i = 0; i < 32; ++i) u.table[i].x = J.fog_table[i] & 0x7F;
+    for (int i = 0; i < 32; ++i) {
+        const float f = (float)(J.fog_table[i] & 0x7F);
+        std::memcpy(&u.table[i].x, &f, 4);
+    }
+    u.from = (J.fog_offset & 0x7FFFu) * 0x200u;
+    for (int i = 0; i < 3; ++i) { const uint32_t c = J.fog_color >> 5 * i & 31; u.fog[i] = c ? (float)(2 * c + 1) : 0.0f; }
+    u.fog[3] = (float)(J.fog_color >> 16 & 31);
     for (int i = 0; i < 8; ++i) u.edge[i].x = J.edge[i];
     u.clear_id = cc >> 24 & 63;
     u.clear_depth = depth;
@@ -854,6 +898,20 @@ int render_draw(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T) {
 
 DkImage& image_of(Target& T, int id) { return id == T.id_out ? T.out : T.color; }
 
+// What a frame's picture needs of the game's state, asked for by the game's thread: it goes on, and changes it.
+struct Ask {
+    int keep = -1;                                  // the slot for its captured picture (gpu2d_keep), and engine A's words of it
+    const uint32_t* own = nullptr;
+    bool atop = false;                              // engine A on the upper screen
+    bool capturing = false;                         // it is held back (held)
+    bool look = false;                              // whether it is a new one is to be found out, with this of the 3D:
+    uint64_t serial = 0;
+    bool kept = false;                              // the answer: the slot holds it
+};
+Ask asked;
+struct GpuDead {};                                  // thrown there when the GPU was stopped: the game's thread tells it (settle)
+u64 aside_wait;                                     // the game's waits for it, in the time since fps_since (ticks)
+
 // The kept pictures given back: another scale (the queue is idle), and none is asked for again before a capture.
 void kept_drop() {
     gpu2d_keeps_lost();
@@ -861,39 +919,49 @@ void kept_drop() {
     kept3d = Kept{};
 }
 
-// The frame just drawn was captured: its 3D (in `pic`) and engine A's words, copied on the GPU after the screens were
-// drawn (they may show what was kept before). At the DS's own size VRAM has it all.
-void keep_captured(Slot& S, int pic, bool atop) {
-    const int k = gpu2d_keep();
+// The frame just drawn was captured: its 3D (in `pic`) and engine A's words are kept, after the screens were drawn (they may
+// show what was kept before). The 3D is not copied: the image it was drawn into becomes the slot's, and the next picture is
+// drawn into what the slot had. At the DS's own size VRAM has it all.
+void keep_captured(Slot& S, int pic, Ask& A) {
+    const int k = A.keep;
     if (k < 0 || t_win->scale < 2) return;
     const uint32_t w = 256 * (uint32_t)t_win->scale, h = 192 * (uint32_t)t_win->scale;
     if (!kept3d.mem.mem) {
         kept3d.mem.create(dev, (w * h * 4 + 256 * 192 * 8) * kKeeps + (2u << 20), DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image);
         for (int i = 0; i < kKeeps; ++i) {
-            image(kept3d.pic[i], DkImageFormat_RGBA8_Unorm, w, h, DkImageFlags_Usage2DEngine, kept3d.mem);
-            describe(IMG_KEPT + i, kept3d.pic[i]);
+            image(kept3d.pic[i], DkImageFormat_RGBA8_Unorm, w, h, DkImageFlags_UsageRender | DkImageFlags_Usage2DEngine | squeezed(t_win->scale), kept3d.mem);
+            describe(kept3d.id[i], kept3d.pic[i]);
         }
         image(kept3d.words, DkImageFormat_RG32_Uint, 256, 192 * kKeeps, 0, kept3d.mem);
         describe(IMG_KEPT_WORDS, kept3d.words);
         desc_dirty = true;                            // (read from the next picture on)
     }
     dkCmdBufBarrier(S.cmd, DkBarrier_Full, 0);
-    DkImageView from = view(image_of(*t_win, pic)), to = view(kept3d.pic[k]), words = view(kept3d.words);
-    const DkImageRect all{0, 0, 0, w, h, 1}, half{0, (uint32_t)k * 192, 0, 256, 192, 1};
-    dkCmdBufCopyImage(S.cmd, &from, &all, &to, &all, 0);
-    if (const uint32_t* own = gpu2d_keep_words()) {   // (engine A showed something else than it captured)
+    DkImageView words = view(kept3d.words);
+    const DkImageRect half{0, (uint32_t)k * 192, 0, 256, 192, 1};
+    Target& T = *t_win;
+    if (pic == T.id_out || pic == T.id_col) {
+        std::swap(pic == T.id_out ? T.out : T.color, kept3d.pic[k]);
+        std::swap(pic == T.id_out ? T.id_out : T.id_col, kept3d.id[k]);
+    } else if (pic != kept3d.id[k]) {                 // (the 3D of a frame before, still the same, is a slot's already: a copy)
+        static_assert(kKeeps == 2);
+        DkImageView from = view(kept3d.pic[1 - k]), to = view(kept3d.pic[k]);
+        const DkImageRect all{0, 0, 0, w, h, 1};
+        dkCmdBufCopyImage(S.cmd, &from, &all, &to, &all, 0);
+    }
+    if (const uint32_t* own = A.own) {               // (engine A showed something else than it captured)
         std::memcpy(b_data.cpu(S.keep), own, kKeepBytes);
         const DkCopyBuf src{b_data.gpu(S.keep), 0, 0};
         dkCmdBufCopyBufferToImage(S.cmd, &src, &words, &half, 0);
     } else {
         DkImageView shown = view(words_img);
-        const DkImageRect a{0, atop ? 0u : 192u, 0, 256, 192, 1};
+        const DkImageRect a{0, A.atop ? 0u : 192u, 0, 256, 192, 1};
         dkCmdBufCopyImage(S.cmd, &shown, &a, &words, &half, 0);
     }
     dkCmdBufBarrier(S.cmd, DkBarrier_Full, DkInvalidateFlags_Image);
     pass_end(S, PASS_KEEP);
     kept3d.have |= 1 << k;
-    gpu2d_kept(k);
+    A.kept = true;                                  // (gpu2d_kept: settle)
 }
 
 // ---- the frame's command buffer -----------------------------------------------------------
@@ -909,6 +977,7 @@ void queue_check(const Slot* waited = nullptr) {
         if (waited) gpu_done = std::max(gpu_done, waited->list.sent);
         return;
     }
+    if (aside.mine()) throw GpuDead{};
     in = true;
     std::vector<GpuLeft> left;
     for (Slot& S : slots) {
@@ -1219,6 +1288,7 @@ void clocks_stop() {
     clocks_ok = false;
 }
 
+void aside_start();
 void apply_settings() {
     static int chosen, cpu = -1, gpu = -1;
     // with the load shown, the time by part too, in log.txt every 10 s (load_tell); it costs up to some 6% of a
@@ -1230,11 +1300,12 @@ void apply_settings() {
             nds_perf_report();
         }
     }
+    if (g_set.draw_aside && !aside.on()) aside_start();
     static bool measured;
     static int tested;
-    if (gx_is_deferred() != g_set.gx_threads) {
-        gx_deferred(g_set.gx_threads);
-        if (gx_is_deferred() != g_set.gx_threads) g_set.gx_threads = false;       // (no memory for it)
+    if (gx_is_deferred() != g_set.gx_cores) {
+        gx_deferred(g_set.gx_cores);
+        if (gx_is_deferred() != g_set.gx_cores) g_set.gx_cores = false;       // (no memory for it)
         nds_note("display: the 3D's geometry %s", gx_is_deferred() ? "on the 2D's cores" : "on the game's core");
     }
     if (measured != g_set.gpu_time) {
@@ -1314,7 +1385,7 @@ void load_tell() {
     double game = ms(emu_time), draw = ms(draw_time > gpu_wait + shown_wait ? draw_time - gpu_wait - shown_wait : 0);
     double two = (double)g_2d_wait_ns / 1e6 / n, wait = ms(gpu_wait);
     char t[128];
-    std::snprintf(t, sizeof t, "CPU %d%%  GPU +%.1fms  %u/%u/%u MHz", (int)((game + draw) / 16.715 * 100 + 0.5), wait,
+    std::snprintf(t, sizeof t, "CPU %d%%  GPU +%.1fms  %u/%u/%u MHz", (int)((game + (aside.on() ? 0 : draw)) / 16.715 * 100 + 0.5), wait,
                   clk_cpu.rate() / 1000000, clk_gpu.rate() / 1000000, clk_mem.rate() / 1000000);
     load_text = t;
     static int second, slow;
@@ -1323,15 +1394,16 @@ void load_tell() {
     scene_window.look({clk_cpu.rate() / 1000000, clk_gpu.rate() / 1000000, clk_mem.rate() / 1000000, t_win->scale, docked(), g_set.gpu_test});
     ten.add(n, fps_exact, game, wait);
     if (++second % 10 == 0) {
-        char fresh[32] = "";
+        char fresh[32] = "", other[64] = "";
+        if (aside.on()) std::snprintf(other, sizeof other, " on another core (waited for %.1f)", ms(aside_wait));
         char whole[96];
         ten.tell(whole, sizeof whole);
         if (new_shown >= 0) std::snprintf(fresh, sizeof fresh, "%d new pictures, ", new_shown);
         nds_note("speed: %.1f FPS, %sthe longest frame %.1f ms (%d of the last 10 s below 58); a frame: game %.1f ms "
-                 "(2D waited for %.1f; captures: the GPU waited for %.1f, its 3D converted %.1f, composed %.1f), drawing %.1f, "
+                 "(2D waited for %.1f; captures: the GPU waited for %.1f, its 3D converted %.1f, composed %.1f), drawing %.1f%s, "
                  "GPU waited for %.1f; 3D %dx; CPU/GPU/memory %u/%u/%u MHz; %s, the 3D's scale %s%s",
                  fps_exact, fresh, (double)armTicksToNs(worst_shown) / 1e6, slow, game, two, ms(read_wait), ms(read_conv),
-                 (double)g_capture_ns / 1e6 / n, draw, wait, t_win->scale,
+                 (double)g_capture_ns / 1e6 / n, draw, other, wait, t_win->scale,
                  clk_cpu.rate() / 1000000, clk_gpu.rate() / 1000000, clk_mem.rate() / 1000000,
                  docked() ? "docked" : "handheld", g_set.auto_res ? "lowered when slow" : "fixed", whole);
         std::string perf = nds_perf_report();
@@ -1365,8 +1437,17 @@ void ovl_upload(DkCmdBuf cmd, Slot& S) {
     canvas.x0 = Canvas::W; canvas.y0 = Canvas::H; canvas.x1 = canvas.y1 = 0;
 }
 
-// One picture on the screen: the 3D, the 2D, the overlay when there is one.
-void draw_frame() {
+Ask ask_frame() {
+    Ask A;
+    A.keep = menu_on ? -1 : gpu2d_keep();
+    A.own = gpu2d_keep_words();
+    A.atop = gpu2d_top_is_a();
+    A.capturing = capturing;
+    return A;
+}
+
+// One picture on the screen: the 3D, the 2D, the overlay when there is one. On the game's thread or on the other (aside).
+void draw_frame(Ask& A) {
     Slot& S = begin();
     g_decoded.frame();
     dkCmdBufClear(S.cmd);
@@ -1380,13 +1461,21 @@ void draw_frame() {
 
     // 1. the 3D
     int pic = render_draw(S.cmd, S, gx_job(), *t_win);
+    if (aside.mine()) aside.reached(Aside::JOB);
 
     // 2. the 2D words, upper screen first; the overlay's changes
-    bool atop = gpu2d_top_is_a();
+    const bool atop = A.atop;
     for (int s = 0; s < 2; ++s) {
         int e = (s == 0) == atop ? 0 : 1;
         std::memcpy((uint8_t*)b_data.cpu(S.words) + (size_t)s * 192 * 256 * 8, &g_2d.px[e][0][0][0], 192 * 256 * 8);
     }
+    if (A.look) {                                     // (the two screens' pixels, as words of 32 bits: their own type)
+        const uint64_t h = words_hash(&g_2d.px[0][0][0][0], sizeof g_2d.px / 4) ^ atop;
+        if (h != new_2d_hash || A.serial != new_3d_serial) ++new_count;
+        new_2d_hash = h;
+        new_3d_serial = A.serial;
+    }
+    if (aside.mine()) aside.reached(Aside::PIXELS);
     dkCmdBufBarrier(S.cmd, DkBarrier_Fragments, 0);
     DkImageView wv = view(words_img);
     DkImageRect wr{0, 0, 0, 256, 384, 1};
@@ -1400,6 +1489,9 @@ void draw_frame() {
     u64 t = armGetSystemTick();
     queue_check();
     int slot = dkQueueAcquireImage(queue, swapchain);
+#ifdef NDS_REPLAY
+    last_image = slot;
+#endif
     shown_wait += armGetSystemTick() - t;
     DkImageView fv = view(fb[out_h == 1080][slot]);
     const DkImageView* ft[] = {&fv};
@@ -1417,7 +1509,7 @@ void draw_frame() {
     u.cursor[0] = cursor_x + 0.5f; u.cursor[1] = cursor_y + 0.5f; u.cursor[2] = show_cursor ? 1.0f : 0.0f;
     ubo(S.cmd, S, 0x1000, &u, sizeof u, DkStage_Fragment);
     // (a slot with nothing in it is not read: any image stands there)
-    auto kept = [&](int i) { return tex(kept3d.have >> i & 1 ? IMG_KEPT + i : pic); };
+    auto kept = [&](int i) { return tex(kept3d.have >> i & 1 ? kept3d.id[i] : pic); };
     DkResHandle hs[] = {tex(IMG_WORDS), tex(pic), tex(kept3d.have ? IMG_KEPT_WORDS : IMG_WORDS), kept(0), kept(1)};
     static_assert(kKeeps == 2, "the shader's slots");
     dkCmdBufBindTextures(S.cmd, DkStage_Fragment, 0, hs, 5);
@@ -1447,10 +1539,45 @@ void draw_frame() {
         dkCmdBufBindColorState(S.cmd, &cs);
     }
     pass_end(S, PASS_SCREEN);
-    if (!menu_on) keep_captured(S, pic, atop);
-    if (capturing && !menu_on && !described) held = {&S, slot};
+    if (!menu_on) keep_captured(S, pic, A);
+    if (A.capturing && !menu_on && !described) held = {&S, slot};
     else send(S, slot);
     cur = (cur + 1) % kSlots;
+}
+void draw_frame() {
+    Ask A = ask_frame();
+    draw_frame(A);
+    if (A.kept) gpu2d_kept(A.keep);
+}
+
+// The game's thread waits for the picture being made, up to a stage of it.
+void wait_aside(Aside::Stage s) {
+    if (aside.is(s)) return;
+    const u64 t = armGetSystemTick();
+    aside.wait(s);
+    aside_wait += armGetSystemTick() - t;
+}
+// All of it is made: the display is the game's thread's again. (At the end of a frame: until the screen takes the last one.)
+void settle() {
+    aside.wait(Aside::DONE);
+    if (asked.kept) { asked.kept = false; gpu2d_kept(asked.keep); }
+    for (const std::string& s : std::exchange(told, {})) nds_note("%s", s.c_str());
+    if (dev && aside.on()) queue_check();             // (what it found there is told here)
+}
+void aside_start() {
+    const bool on = aside.start([] {
+        const u64 t = armGetSystemTick();
+        try { draw_frame(asked); } catch (const GpuDead&) {}
+        draw_time += armGetSystemTick() - t;
+    }, [] {
+        // (the third core, before the 2D's thread there: that has no line to draw as this begins, after the last of a frame)
+        svcSetThreadCoreMask(CUR_THREAD_HANDLE, 2, 1u << 2);
+        svcSetThreadPriority(CUR_THREAD_HANDLE, 0x2D);
+    });
+    if (!on) { g_set.draw_aside = false; nds_note("display: no thread for the pictures: made on the game's"); return; }
+    g_job_hook = [] { wait_aside(Aside::JOB); };
+    // (a captured picture is shown from the next line 0 on: whether it is kept has to be known)
+    g_lines_hook = [] { if (asked.keep >= 0) { wait_aside(Aside::DONE); settle(); } else wait_aside(Aside::PIXELS); };
 }
 
 std::string mhz(const char* name, Clock& c) {
@@ -1629,14 +1756,58 @@ bool display_open(bool vis) {
     return true;
 }
 
-void display_session_report() { session_report(); }
+void display_session_report() { aside.wait(Aside::DONE, 2000); session_report(); }
 
 // The start screen. False: back to the Homebrew Menu.
 bool display_start_screen() { return run_menu(false); }
 
 void display_game_time(uint64_t ticks) { emu_time += ticks; }
 
+#ifdef NDS_REPLAY
+// The screen as it was last given to the console, into the log: its CRC-32, and it at half the size, 5, 6 and 5 bits a colour,
+// in base64 (tools/shots.py makes pictures of them).
+void log_shot() {
+    static Block b;
+    const uint32_t size = out_w * out_h * 4;
+    if (!b.mem) b.create(dev, 1920 * 1080 * 4, DkMemBlockFlags_CpuCached | DkMemBlockFlags_GpuCached);
+    wait_all();
+    Slot& S = slots[cur];
+    dkCmdBufClear(S.cmd);
+    dkCmdBufAddMemory(S.cmd, b_data.mem, S.ubo + kUboBytes, kCmdBytes);
+    dkCmdBufBarrier(S.cmd, DkBarrier_Full, DkInvalidateFlags_Image);
+    DkImageView v = view(fb[out_h == 1080][last_image]);
+    const DkImageRect all{0, 0, 0, out_w, out_h, 1};
+    const DkCopyBuf to{b.gpu(0), 0, 0};
+    dkCmdBufCopyImageToBuffer(S.cmd, &v, &all, &to, 0);
+    submit(S, true, true);
+    const uint8_t* p = (const uint8_t*)b.cpu(0);
+    armDCacheFlush((void*)p, size);
+    nds_note("shot: VBlank %llu, %ux%u, CRC %08X", (unsigned long long)nds_vblanks(), out_w, out_h, nds_crc32(p, size));
+    static const char k64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string line;
+    uint32_t bits = 0;
+    int n = 0;
+    auto byte = [&](uint32_t c) { bits = bits << 8 | c; for (n += 8; n >= 6; n -= 6) line += k64[bits >> (n - 6) & 63]; };
+    for (uint32_t y = 0; y < out_h; y += 2) {
+        line = "shot ";
+        n = 0;
+        // (the image's first row is the lowest)
+        for (const uint8_t *q = p + (size_t)(out_h - 1 - y) * out_w * 4, *e = q + out_w * 4; q < e; q += 8) {
+            const uint32_t c = (q[0] >> 3) << 11 | (q[1] >> 2) << 5 | q[2] >> 3;
+            byte(c >> 8); byte(c & 255);
+        }
+        if (n) line += k64[bits << (6 - n) & 63];
+        std::fprintf(stderr, "%s\n", line.c_str());
+    }
+}
+#endif
+
 bool display_frame() {
+    settle();
+#ifdef NDS_REPLAY
+    // (the screen as it is before this frame is made: the last one's)
+    if (g_set.shots && nds_vblanks() / g_set.shots != shot_at) { shot_at = nds_vblanks() / g_set.shots; log_shot(); }
+#endif
     if (!appletMainLoop()) return false;
     if (g_cfg.input.empty() && read_input() == In::Menu && !run_menu(true)) return false;
     apply_settings();
@@ -1649,15 +1820,11 @@ bool display_frame() {
         frame_times.add(armTicksToNs(gap));
         scene_window.frame(armTicksToNs(gap));
     }
+    Ask A = ask_frame();
     if (g_set.show_fps || g_set.show_load) {          // (a look at the whole picture: only while it is shown)
-        // the two screens' pixels (as words of 32 bits: their own type), which engine is on top, and the 3D when
-        // engine A shows it
-        uint64_t h = words_hash(&g_2d.px[0][0][0][0], sizeof g_2d.px / 4);
-        h ^= gpu2d_top_is_a();
-        uint64_t serial = (io_reg16(9, 0x04000000u) & 0x108) == 0x108 ? gx_job().serial : 0;   // DISPCNT: BG0 on, and the 3D
-        if (h != new_2d_hash || serial != new_3d_serial) ++new_count;
-        new_2d_hash = h;
-        new_3d_serial = serial;
+        // the two screens' pixels, which engine is on top, and the 3D when engine A shows it (draw_frame)
+        A.look = true;
+        A.serial = (io_reg16(9, 0x04000000u) & 0x108) == 0x108 ? gx_job().serial : 0;   // DISPCNT: BG0 on, and the 3D
     }
     if (!fps_since) fps_since = now;
     if (armTicksToNs(now - fps_since) >= 1000000000ull) {
@@ -1672,18 +1839,25 @@ bool display_frame() {
         fps_since = now;
         watch_speed();
         load_tell();
-        gpu_wait = 0;
+        gpu_wait = aside_wait = 0;
         clocks_apply();
         if (g_set.show_fps || g_set.show_load) fps_draw();
     }
+    if (aside.on()) {
+        asked = A;
+        aside.give();
+        return true;
+    }
     u64 t = armGetSystemTick();
-    draw_frame();
+    draw_frame(A);
+    if (A.kept) gpu2d_kept(A.keep);
     draw_time += armGetSystemTick() - t;
     return true;
 }
 
 void display_read3d_soon(bool soon) {
-    if (!dev) return;
+    if (!dev || !(capturing || soon)) return;        // (nothing is held back, nor asked for: the last picture may still be made)
+    settle();
     capturing = soon;
     if (soon) read3d_start();
     send_held();                                     // the last frame's picture, behind it (draw_frame)
@@ -1691,6 +1865,7 @@ void display_read3d_soon(bool soon) {
 
 bool display_read3d(uint32_t* out) {
     if (!dev) return false;
+    settle();
     // nothing drawn and a clear plane that lets all through (alpha 0, no clear image): a picture of nothing, with
     // no wait for the GPU (it would wait for all the GPU has before it)
     read3d(out);                        // (a picture of the clear plane alone: known with no wait, plain_clear)
@@ -1699,6 +1874,7 @@ bool display_read3d(uint32_t* out) {
 
 void display_shot(const std::string& path) {
     std::vector<uint32_t> p3(256 * 192);
+    settle();
     read3d(p3.data());
     std::vector<uint8_t> rgb(256 * 384 * 3);
     bool a_top = gpu2d_top_is_a();
@@ -1718,6 +1894,10 @@ void display_shot(const std::string& path) {
 // leaves with its swapchain and device still open takes the console down.
 void display_close() {
     gpu2d_threads(0);                                // no thread may outlive the program
+    g_job_hook = g_lines_hook = nullptr;
+    const bool ended = aside.stop(5000);
+    if (ended) for (const std::string& s : std::exchange(told, {})) nds_note("%s", s.c_str());
+    if (!ended) return;                               // (it stands in a call to the GPU, and would come back to memory given away)
     if (!dev) return;
     if (queue) wait_all();                           // (none yet: a crash while the display was being opened)
     if (b_time.mem) for (Slot& S : slots) list_done(S);     // (the ten seconds that ended last may still wait for theirs)

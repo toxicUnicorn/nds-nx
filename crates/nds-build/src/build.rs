@@ -14,17 +14,22 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-const SHADERS: [(&str, &str); 20] = [("full_vsh", "vert"), ("render_vsh", "vert"), ("render_fsh", "frag"), ("render_w_fsh", "frag"), ("render_s_fsh", "frag"),
+const SHADERS: [(&str, &str); 29] = [("full_vsh", "vert"), ("render_vsh", "vert"), ("render_fsh", "frag"), ("render_w_fsh", "frag"), ("render_s_fsh", "frag"),
                                     ("clear_fsh", "frag"), ("fog_only_fsh", "frag"), ("edge_fsh", "frag"), ("edge_fog_fsh", "frag"), ("comp_fsh", "frag"), ("ovl_fsh", "frag"),
                                     ("render_sn_fsh", "frag"), ("render_st_fsh", "frag"), ("render_stt_fsh", "frag"), ("render_t_fsh", "frag"), ("render_tt_fsh", "frag"),
-                                    ("render_a_fsh", "frag"), ("render_at_fsh", "frag"), ("render_wa_fsh", "frag"), ("render_wat_fsh", "frag")];
+                                    ("render_a_fsh", "frag"), ("render_at_fsh", "frag"), ("render_wa_fsh", "frag"), ("render_wat_fsh", "frag"),
+                                    ("render_osn_fsh", "frag"), ("render_ost_fsh", "frag"), ("render_ostt_fsh", "frag"), ("render_ot_fsh", "frag"), ("render_ott_fsh", "frag"),
+                                    ("render_oa_fsh", "frag"), ("render_oat_fsh", "frag"), ("render_owa_fsh", "frag"), ("render_owat_fsh", "frag")];
 /// A shader made of another's source with these defined (as 1, or as what is said); the last ones are the 3D's for most
 /// polygons (display_dk.cpp, kind_of).
-const MADE: [(&str, &str, &str); 15] = [("render_w_fsh", "render_fsh", "WBUFFER"), ("render_s_fsh", "render_fsh", "SOLID"), ("clear_fsh", "fog_fsh", "CLEAR"),
+const MADE: [(&str, &str, &str); 24] = [("render_w_fsh", "render_fsh", "WBUFFER"), ("render_s_fsh", "render_fsh", "SOLID"), ("clear_fsh", "fog_fsh", "CLEAR"),
                                        ("fog_only_fsh", "fog_fsh", "FOG"), ("edge_fsh", "fog_fsh", "EDGES"), ("edge_fog_fsh", "fog_fsh", "EDGES FOG"),
                                        ("render_sn_fsh", "render_fsh", "KIND=0 SOLID"), ("render_st_fsh", "render_fsh", "KIND=1 SOLID"), ("render_stt_fsh", "render_fsh", "KIND=1 SOLID TURNED"),
                                        ("render_t_fsh", "render_fsh", "KIND=1"), ("render_tt_fsh", "render_fsh", "KIND=1 TURNED"), ("render_a_fsh", "render_fsh", "KIND=2"),
-                                       ("render_at_fsh", "render_fsh", "KIND=2 TURNED"), ("render_wa_fsh", "render_fsh", "KIND=2 WBUFFER"), ("render_wat_fsh", "render_fsh", "KIND=2 WBUFFER TURNED")];
+                                       ("render_at_fsh", "render_fsh", "KIND=2 TURNED"), ("render_wa_fsh", "render_fsh", "KIND=2 WBUFFER"), ("render_wat_fsh", "render_fsh", "KIND=2 WBUFFER TURNED"),
+                                       ("render_osn_fsh", "render_fsh", "KIND=0 SOLID TOON"), ("render_ost_fsh", "render_fsh", "KIND=1 SOLID TOON"), ("render_ostt_fsh", "render_fsh", "KIND=1 SOLID TURNED TOON"),
+                                       ("render_ot_fsh", "render_fsh", "KIND=1 TOON"), ("render_ott_fsh", "render_fsh", "KIND=1 TURNED TOON"), ("render_oa_fsh", "render_fsh", "KIND=2 TOON"),
+                                       ("render_oat_fsh", "render_fsh", "KIND=2 TURNED TOON"), ("render_owa_fsh", "render_fsh", "KIND=2 WBUFFER TOON"), ("render_owat_fsh", "render_fsh", "KIND=2 WBUFFER TURNED TOON")];
 const RUNTIME: &str = "core interp machine bios mmio system video gpu2d gx png cart spi sound input";
 const PLATFORM: &str = "main_switch display_dk menu audio_switch coro_a64";
 const EXE: &str = if cfg!(windows) { ".exe" } else { "" };
@@ -677,12 +682,13 @@ pub fn build(a: &Request, say: &(dyn Fn(&str) + Sync)) -> Result<PathBuf, String
     let mut game = base.clone();
     // what is hardly ever run is put apart from the rest (arm.h: ARM_COLD, ARM_UNLIKELY): an eighth less to go through the
     // console's instruction cache
-    game.extend(["-fPIC", &a.opt, "-freorder-blocks", "-freorder-blocks-and-partition", "-g0", "-Wno-unused-label", "-Wno-unused-variable",
+    // (hidden, all in one program: its data is found from where the code is, not by a table of addresses read first each time)
+    game.extend(["-fPIE", "-fvisibility=hidden", &a.opt, "-freorder-blocks", "-freorder-blocks-and-partition", "-g0", "-Wno-unused-label", "-Wno-unused-variable",
                  "-Wno-unused-but-set-variable"].map(String::from));
     let mut hot: Vec<String> = game.iter().filter(|x| !["-O0", "-O1", "-Os"].contains(&x.as_str())).cloned().collect();
     hot.push("-O2".into());
     let mut own = base.clone();
-    own.extend(["-fPIE".into(), "-O2".into()]);
+    own.extend(["-fPIE".into(), "-fvisibility=hidden".into(), "-O2".into()]);
     let mut fast = own.clone();
     fast.push("-O3".into());
     let (nx, gm) = (build.join("nx"), build.join("game"));

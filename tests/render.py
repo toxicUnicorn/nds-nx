@@ -542,6 +542,8 @@ FAULTS = {
     "a decoded colour mixed one too high": ("render_fsh.glsl", "* 0.015625 + 0.015625) - 0.015625)", "* 0.015625 + 0.015625))"),
     "a decoded texture's clear texels drawn": ("render_fsh.glsl", "if (!seen) discard;", ""),
     "a decoded texture not turned over": ("render_fsh.glsl", "v ^= mix(uvec2(0u), v_wrap.xy, notEqual(v & v_wrap.zw, uvec2(0u)));\n#endif", "#endif"),
+    "a highlight's colour not added": ("render_fsh.glsl", "min(rgb + shade, 63.0)", "rgb"),
+    "a toon's colour as the vertices give it": ("render_fsh.glsl", "high ? col.rrr : shade", "col.rrr"),
     "a decoded texture's own alpha not mixed": ("render_fsh.glsl", "(float(own) + 1.0) * v_flat.w - 0.03125", "float(own)")}
 
 
@@ -581,6 +583,22 @@ def closed(n, exe):
 
 
 # ---- the GPU stopped by the console: steps, and what is told as not done --
+def kept_whole(n, exe):
+    """The pictures kept of captures: the image a frame was drawn into goes to the slot, not a copy of it, so the frames after it
+    must be drawn elsewhere, whatever is kept when, the same 3D twice included, with a pass over the picture or none."""
+    for steps in ("lkhlvhlkhlvhlkhlkh", "lkkhlvhkhlvh", "lkvkhlkhvhkhlvlvh", "LrkhLrkhLrvhLrkh", "glkhlkhlvhkkhlvh", "lkh3lvhlkhlkhlvh"):
+        p = subprocess.run([exe, SHADERS, "order", steps], capture_output=True, text=True, timeout=60)
+        n.check("the kept pictures stay as they were (%s)" % steps, (p.returncode, [x for x in p.stdout.splitlines() if x in ("held", "lost")]), (0, ["held"] * steps.count("h")))
+
+
+def screens(n, exe):
+    """The shader that puts the screens together, on words, 3D and kept pictures made up, against whole numbers."""
+    for steps in ("lvCCCC", "lkvlkvlvCCCCCCCC", "3lkvlkvlvCCCC"):
+        p = subprocess.run([exe, SHADERS, "order", steps], capture_output=True, text=True, timeout=100)
+        said = [x for x in p.stdout.splitlines() if x in ("alike", "differs") or x.startswith("screens")]
+        n.check("the screens put together (%s)" % steps, (p.returncode, said), (0, ["alike"] * steps.count("C")))
+
+
 def measured(n, exe):
     """"Measure the GPU" off: not one command more; on: the times asked for and one barrier after a capture's copy, no other list or order."""
     def said(steps):
@@ -596,7 +614,8 @@ def measured(n, exe):
         n.check("the GPU's time, %s: done to its end" % steps, (p.returncode, len(parts), seen), (0, steps.count("#"), []))
         return parts
     # (a list: its beginning, each of its passes, and four counts round the 3D's draws)
-    for name, steps, asked, copies, barriers, once in ("no captures", "lvlvlv", 3 * 8, 0, 3 * 3, 0), ("a capture in every frame", "LrvLrvLrv", 3 * 8 + 3 * 7, 3, 3 * 3 + 3 * 2, 0), ("fog, and pictures kept", "glklkLrklv", 4 * 9 + 3 + 8, 1, 4 * 4 + 3 * 2 + 3, 1):
+    # (a captured picture is kept by a change of images, not by a copy: no pass and no barrier for it)
+    for name, steps, asked, copies, barriers, once in ("no captures", "lvlvlv", 3 * 8, 0, 3 * 3, 0), ("a capture in every frame", "LrvLrvLrv", 3 * 8 + 3 * 7, 3, 3 * 3 + 3 * 2, 0), ("fog, and pictures kept", "glklkLrklv", 4 * 9 + 3 + 3, 1, 4 * 4 + 2 * 2, 1):
         off, again = said("x#" + steps + "x#" + steps + "x#")[1:]       # (the first time and once more: what stays bound or is made once)
         on, put_off = said("xm#" + steps + "xM#" + steps + "x#")[1:]
         n.check("the GPU's time, %s: off, the GPU is asked for nothing, and has the barriers the pictures want" % name, (off[:2], again[:2]), ((0, barriers + once), (0, barriers)))
@@ -772,6 +791,8 @@ def main():
             orders(n, exe)
             closed(n, exe)
             stopped(n, exe)
+            kept_whole(n, exe)
+            screens(n, exe)
             measured(n, exe)
             looks = kinds(n, exe, out)
             decoded(n, out)
