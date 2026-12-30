@@ -32,19 +32,20 @@ struct ScaleWatch {
 };
 
 // ndskit's words of the 3D (6-bit colour, 5-bit alpha) from the GPU's RGBA8 picture of 256x192, rows bottom first.
-// px is memory the CPU does not cache: read a byte at a time each pixel costs four trips to it, so a row is copied
-// whole first. Four pixels at a time: (v * 63 + 127) / 255 and (v * 31 + 127) / 255, and n / 255 is (n + (n >> 8) + 1) >> 8
-// for every n below 65535.
+// Four pixels at a time, two of their colours in each of two vectors of 16-bit numbers: (v * 63 + 127) / 255 and
+// (v * 31 + 127) / 255, and n / 255 is (n + (n >> 8) + 1) >> 8 for every n below 65535.
 inline void capture_words(const uint8_t* px, uint32_t* out) {
     typedef uint32_t Four __attribute__((vector_size(16)));
-    auto of255 = [](Four v, uint32_t most) { const Four n = v * most + 127u; return (n + (n >> 8) + 1u) >> 8; };
-    alignas(64) uint8_t row[256 * 4];
+    typedef uint16_t Eight __attribute__((vector_size(16)));
+    const Eight red_blue = {63, 63, 63, 63, 63, 63, 63, 63}, green_alpha = {63, 31, 63, 31, 63, 31, 63, 31};
+    auto of255 = [](Four v, Eight most) { const Eight n = (Eight)v * most + 127; return (Four)((n + (n >> 8) + 1) >> 8); };
     for (int y = 0; y < 192; ++y) {
-        std::memcpy(row, px + (size_t)(191 - y) * sizeof row, sizeof row);
+        const uint8_t* const row = px + (size_t)(191 - y) * 256 * 4;
         for (int x = 0; x < 256; x += 4) {
             Four p;
             std::memcpy(&p, row + x * 4, sizeof p);
-            p = of255(p & 255u, 63) | of255(p >> 8 & 255u, 63) << 6 | of255(p >> 16 & 255u, 63) << 12 | of255(p >> 24, 31) << 18;
+            const Four rb = of255(p & 0xFF00FFu, red_blue), ga = of255(p >> 8 & 0xFF00FFu, green_alpha);
+            p = (rb & 63u) | (ga & 63u) << 6 | (rb >> 16) << 12 | (ga >> 16) << 18;
             std::memcpy(out + y * 256 + x, &p, sizeof p);
         }
     }

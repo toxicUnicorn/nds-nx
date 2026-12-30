@@ -830,9 +830,71 @@ static inline void unpack() {
     }
 }
 
+#ifndef NDS_GX_TRACE
+// What a command is to the way below: the number of its words, 0 for one that does nothing here (NOP, END_VTXS), kVertex beside
+// a vertex's; kOther: not the drawing half's alone, or no command.
+enum : uint8_t { kVertex = 0x40, kOther = 0x80 };
+static const struct Straight {
+    uint8_t of[256] = {};
+    constexpr Straight() {
+        for (int c = 0; c < 256; ++c) of[c] = kWhose.of[c] == TO_PICTURE ? kParams[c] : kWhose.of[c] == TO_VERTEX ? kParams[c] | kVertex : kOther;
+        of[0x00] = of[0x41] = 0;
+    }
+} kStraight;
+
+// The words that are the drawing half's alone, straight into its journal: nearly all that a game gives. With a journal, no swap
+// pending, and at a command's first parameter or at a word of commands. Up to the first command of another kind (a matrix, a
+// swap), which is run as any other, or one whose words are not all here; what comes after what it returns.
+static const uint32_t* straight(const uint32_t* w, const uint32_t* const end) {
+    uint32_t *const first = g_first, mask = g_words - 1;
+    uint32_t given = g_given, vertices = 0, cmds = g_cmds;
+    int ncmds = g_ncmds, cur = g_cur;
+    bool other = false;
+    while (!other) {
+        if (cur < 0) {
+            if (w == end) break;
+            cmds = *w++;
+            ncmds = 4;
+        } else {
+            const uint32_t kind = kStraight.of[cur], n = kind & 63;
+            if (kind & kOther || end - w < (ptrdiff_t)n) break;
+            if (__builtin_expect(given + kLongest - g_seen > g_words, 0)) { g_given = given; make_room(); }
+            uint32_t* const to = first + (given & mask);
+            to[0] = (uint32_t)cur | n << 8;
+            put_words(to + 1, w, n);
+            w += n;
+            given += 1 + n;
+            vertices += kind >> 6;
+            if (__builtin_expect(given - g_told >= g_at_once, 0)) { g_given = given; show_some(); }
+        }
+        for (cur = -1; cmds; ) {
+            const uint32_t c = cmds & 0xFF, kind = kStraight.of[c];
+            if ((other = kind & kOther)) break;
+            cmds >>= 8;
+            --ncmds;
+            if (kind) { cur = (int)c; break; }
+        }
+    }
+    g_given = given;
+    g_since += vertices;
+    g_cmds = cmds;
+    g_ncmds = cmds ? ncmds : 0;
+    g_cur = cur;
+    if (cur >= 0) { g_need = kParams[cur]; g_got = 0; }
+    if (other) unpack();
+    return w;
+}
+#endif
+
 static void fifo_words(const uint32_t* w, uint32_t n) {
     g_gx_count[GX_WORDS] += n;
     for (const uint32_t* const end = w + n; w != end;) {
+#ifndef NDS_GX_TRACE
+        if (g_deferred && !g_swap_pending && (g_cur < 0 || !g_got)) {
+            const uint32_t* const from = w;
+            if ((w = straight(w, end)) != from) continue;
+        }
+#endif
         GXT(gxt_word(-1);)
         if (g_cur >= 0) {                           // a parameter of the command being gathered
             const uint32_t c = (uint32_t)g_cur;

@@ -204,11 +204,16 @@ static int rows() {
         uint32_t w[256][2], px[256];
         uint16_t got[2][256];
         const uint32_t kinds = r() & r();           // (rows with few kinds of pixel too)
+        uint32_t four = 0;
         for (int x = 0; x < 256; ++x) {
             w[x][0] = (r() & 0x3FFFF) | (r() & kinds & 3) << 24 | (r() & 1) << 26;
             w[x][1] = r() % 17 | (r() % 17) << 8 | (r() % 17) << 16 | (r() & kinds >> 2 & 3) << 21 | (r() & 3) << 24 | (r() % 17) << 26;
             px[x] = (r() & 0x3FFFF) | (r() % 3 ? r() & 31 : 0) << 18;
             if (r() % 16 == 0) { w[x][0] |= 0x3FFFF; px[x] |= 0x3FFFF; }
+            // four in a row that take captured's short ways, and four that all but do
+            if (x % 4 == 0) four = r() % 4;
+            if (four == 1 && r() % 16) { w[x][0] = (w[x][0] & ~(3u << 24)) | 1u << 24; w[x][1] &= ~(2u << 21); px[x] |= 31u << 18; }
+            if (four == 2 && r() % 16) px[x] &= 0x3FFFF;
         }
         captured(&w[0][0], px, false, 256, got[0]);
         captured(&w[0][0], px, true, 256, got[1]);

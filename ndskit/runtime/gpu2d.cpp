@@ -35,6 +35,9 @@
 #include <cstring>
 #include <mutex>
 #include <thread>
+#ifdef __aarch64__
+#include <arm_neon.h>
+#endif
 
 Gpu2dFrame g_2d;
 
@@ -1095,9 +1098,32 @@ void gpu2d_line(int y) {
 // The 3D comes from the renderer at the DS's resolution. Source B is VRAM or the main memory
 // display's FIFO (its pixels' bit 15 taken for alpha, as VRAM's).
 // A row of a capture's source A: engine A's words with the 3D's (gpu2d_compose without the master brightness, in 15 bits),
-// or the 3D alone. Four pixels at a time, each colour as red and blue (a twelve-bit field each) and green apart.
+// or the 3D alone. Four pixels at a time, each colour as red and blue (a twelve-bit field each) and green apart; four that are
+// all the 3D's own colour, or all the graphics', are most of a picture and take a shorter way.
+typedef uint32_t Four __attribute__((vector_size(16)));
+static inline bool any_of(Four v) {
+#ifdef __aarch64__
+    return vmaxvq_u32((uint32x4_t)v) != 0;
+#else
+    return v[0] | v[1] | v[2] | v[3];
+#endif
+}
+static inline void words_of(const uint32_t* w, Four& w0, Four& w1) {     // four pixels' first words, and their second
+#ifdef __aarch64__
+    const uint32x4x2_t both = vld2q_u32(w);
+    w0 = (Four)both.val[0]; w1 = (Four)both.val[1];
+#else
+    for (int k = 0; k < 4; ++k) { w0[k] = w[2 * k]; w1[k] = w[2 * k + 1]; }
+#endif
+}
+static inline void put_15(Four c, uint16_t* out) {
+#ifdef __aarch64__
+    vst1_u16(out, vmovn_u32((uint32x4_t)c));
+#else
+    for (int k = 0; k < 4; ++k) out[k] = (uint16_t)c[k];
+#endif
+}
 static void captured(const uint32_t* w, const uint32_t* px3d, bool only3d, int n, uint16_t* out) {
-    typedef uint32_t Four __attribute__((vector_size(16)));
     const uint32_t RB = 0x3F03F, G = 0x3F;
     auto pick = [](Four which, Four a, Four b) { return (a & which) | (b & ~which); };
     auto is = [](Four a, uint32_t b) { return (Four)(a == b); };
@@ -1105,20 +1131,27 @@ static void captured(const uint32_t* w, const uint32_t* px3d, bool only3d, int n
     for (int x = 0; x < n; x += 4) {
         Four p, w0 = {}, w1 = {};
         std::memcpy(&p, px3d + x, sizeof p);
+        auto six = [](Four v) { return (v >> 1 & 0x1Fu) | (v >> 2 & 0x3E0u) | (v >> 3 & 0x7C00u); };    // (6 bits a colour to 5)
+        if (!only3d) {
+            words_of(w + 2 * x, w0, w1);
+            const Four whose = w0 & 3u << 24, clear = is(p & 31u << 18, 0);
+            if (!any_of(~clear & (is(whose, 1u << 24) | is(whose, 2u << 24)))) { put_15(six(w0) | 0x8000u, out + x); continue; }
+            // (on top, let through nowhere, and no brighter or darker)
+            if (!any_of(~is(whose, 1u << 24) | ~is(p & 31u << 18, 31u << 18) | (w1 & 2u << 21))) { put_15(six(p) | 0x8000u, out + x); continue; }
+        }
         const Four rb3 = p & RB, g3 = p >> 6 & G, a3 = p >> 18 & 31u, there = ~is(a3, 0);
         Four rb = rb3, g = g3, alpha = there;
         if (!only3d) {
-            for (int k = 0; k < 4; ++k) { w0[k] = w[2 * (x + k)]; w1[k] = w[2 * (x + k) + 1]; }
             rb = w0 & RB;
             g = w0 >> 6 & G;
             alpha = ~Four{};
             const Four mode = w0 >> 24 & 3u, over = is(mode, 1) & there, under = is(mode, 2) & there;
-            if (const Four any = over | under; any[0] | any[1] | any[2] | any[3]) {
+            if (any_of(over | under)) {
                 // the 3D on top: blended by its own alpha, or alone; then brighter or darker
                 const Four a = a3 + 1u, b = 31u - a3, mixed = ~is(w0 & 1u << 26, 0);
                 Four rbo = pick(mixed, (rb3 * a + rb * b) >> 5 & RB, rb3), go = pick(mixed, (g3 * a + g * b) >> 5, g3);
                 const Four bm = w1 >> 21 & 3u, evy = w1 >> 16 & 31u, up = is(bm, 2), down = is(bm, 3);
-                if (const Four e = (up | down) & over; e[0] | e[1] | e[2] | e[3]) {
+                if (any_of((up | down) & over)) {
                     const Four rbu = rbo + ((RB - rbo) * evy >> 4 & RB), gu = go + ((G - go) * evy >> 4);
                     const Four rbd = rbo - ((rbo * evy + 0x7007u) >> 4 & RB), gd = go - ((go * evy + 7u) >> 4);
                     rbo = pick(up, rbu, pick(down, rbd, rbo));
@@ -1132,8 +1165,7 @@ static void captured(const uint32_t* w, const uint32_t* px3d, bool only3d, int n
                 g = pick(over, go, pick(under, least(gs, 63), g));
             }
         }
-        const Four c = (rb >> 1 & 31u) | (g >> 1 & 31u) << 5 | (rb >> 13 & 31u) << 10 | (alpha & 0x8000u);
-        for (int k = 0; k < 4; ++k) out[x + k] = (uint16_t)c[k];
+        put_15((rb >> 1 & 31u) | (g >> 1 & 31u) << 5 | (rb >> 13 & 31u) << 10 | (alpha & 0x8000u), out + x);
     }
 }
 

@@ -1144,6 +1144,7 @@ void read3d(uint32_t* out) {
     read_serial = ~0ull;
     u64 t0 = armGetSystemTick();
     const uint8_t* px = (const uint8_t*)b_read.cpu(read_off);
+    dkMemBlockFlushCpuCache(b_read.mem, read_off, 256 * 192 * 4);    // (the GPU wrote behind the CPU's cache)
     capture_words(px, out);                         // (rows bottom first, as in OpenGL)
     kept.assign(out, out + 256 * 192);
     kept_serial = gx_job().serial;
@@ -1700,7 +1701,7 @@ bool display_open(bool vis) {
                   DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached);
     b_tex.create(dev, kDecodedBytes, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached);
     g_decoded.open((uint32_t*)b_tex.cpu(0), kDecodedBytes / 4);
-    b_read.create(dev, 256 * 192 * 4, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached);
+    b_read.create(dev, 256 * 192 * 4, DkMemBlockFlags_CpuCached | DkMemBlockFlags_GpuCached);
     read_off = b_read.take(256 * 192 * 4, 0x100);
     b_time.create(dev, 4096, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuUncached);
 

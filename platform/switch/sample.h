@@ -15,7 +15,10 @@
 extern "C" __attribute__((visibility("hidden"))) char __start__;                         // (libnx's switch.ld: where the program is loaded)
 
 struct Sampler {
-    static const uint32_t kMost = 1200000;         // twenty minutes
+#ifndef NDS_SAMPLE_LAST
+#define NDS_SAMPLE_LAST 1200000                    // some twenty minutes
+#endif
+    static const uint32_t kMost = NDS_SAMPLE_LAST;     // the last so many only: a run may end where it is slow
     // From the thread to be looked at
     void begin() {
         at_ = new uint64_t[kMost];
@@ -30,6 +33,7 @@ struct Sampler {
         stop_ = true;
         threadWaitForExit(&t_);
         threadClose(&t_);
+        n_ = std::min(n_, kMost);
         std::sort(at_, at_ + n_);
         nds_note("sample: %u of them, %u elsewhere (%llx, the program at %llx), %u not taken", n_, elsewhere_, (unsigned long long)odd_, (unsigned long long)&__start__, failed_);
         int on_line = 0;
@@ -44,7 +48,7 @@ struct Sampler {
 private:
     void run() {
         static ThreadContext c;
-        while (!stop_ && n_ < kMost) {
+        while (!stop_) {
             svcSleepThread(1000000);
             if (R_FAILED(svcSetThreadActivity(game_, ThreadActivity_Paused))) { ++failed_; continue; }
             const bool ok = R_SUCCEEDED(svcGetThreadContext3(&c, game_));
@@ -52,7 +56,7 @@ private:
             const uint64_t a = c.pc.x - (uint64_t)&__start__;
             if (!ok) ++failed_;
             else if (a >= 1u << 30) { if (!elsewhere_++) odd_ = c.pc.x; }
-            else at_[n_++] = a << 32 | (uint32_t)std::min<uint64_t>(c.lr - (uint64_t)&__start__, 0xFFFFFFFFu);
+            else at_[n_++ % kMost] = a << 32 | (uint32_t)std::min<uint64_t>(c.lr - (uint64_t)&__start__, 0xFFFFFFFFu);
         }
     }
     Thread t_{};

@@ -168,20 +168,34 @@ static void dma_run(int cpu, int ch) {
     } else {
     uint32_t i = 0;
 #ifndef NDS_GX_TRACE
-    // out of main RAM, or one value of it again and again, to the palettes, VRAM or OAM: many at once
-    if (cpu == 9 && ds == (int32_t)unit && (ss == ds || ss == 0) && t - 0x05000000u < 0x03000000u && !watched)
+    // out of main RAM or VRAM, or one value of it again and again, to main RAM, the palettes, VRAM or OAM: many at once
+    if (cpu == 9 && ds == (int32_t)unit && (ss == ds || ss == 0) && (t - 0x05000000u < 0x03000000u || t >> 24 == 0x02) && !watched)
         for (alignas(4) uint8_t same[1024]; i < d.count;) {
             const uint32_t a = s & ~(unit - 1), to = t & ~(unit - 1);
-            const uint8_t* p = bus9_main(a);
-            if (!p) break;
             uint32_t n = std::min((d.count - i) * unit, 0x4000 - (to & 0x3FFF));
-            if (ss) n = std::min(n, 0x400000u - (a & 0x3FFFFFu));
-            else {
+            const uint8_t* p = bus9_main(a);
+            if (p) n = ss ? std::min(n, 0x400000u - (a & 0x3FFFFFu)) : n;
+            else if (a >> 24 == 0x06 && !g_count_io && vram_page9(a).n == 1) {
+                p = vram_page9(a).p[0] + (a & 0x3FFF);
+                n = ss ? std::min(n, 0x4000 - (a & 0x3FFF)) : n;
+            } else break;
+            uint8_t* const main = bus9_main(to);
+            if (main) n = std::min(n, 0x100 - (to & 0xFF));     // (code is looked for in 256 bytes at a time)
+            if (ss) {
+                // what it writes ahead of itself is read again: no further at once than the two are apart
+                const uint8_t* const q = main ? main : to >> 24 == 0x06 && vram_page9(to).n == 1 ? vram_page9(to).p[0] + (to & 0x3FFF) : nullptr;
+                if (q == p) break;
+                if (q) n = std::min(n, (uint32_t)std::min<uintptr_t>(0x4000, (uintptr_t)q > (uintptr_t)p ? (uintptr_t)q - (uintptr_t)p : (uintptr_t)p - (uintptr_t)q));
+            } else {
                 n = std::min(n, (uint32_t)sizeof same);
                 for (uint32_t k = 0; k < n; k += unit) std::memcpy(same + k, p, unit);
                 p = same;
             }
-            if (!nds_mmio_bytes(to, p, n)) break;
+            if (main) {
+                for (uint32_t k = 0; k < n; k += unit) NDS_JOURNAL(main + k, unit);
+                std::memcpy(main, p, n);
+                nds_stored(main, n);
+            } else if (!nds_mmio_bytes(to, p, n)) break;
             i += n / unit;
             t += n;
             if (ss) s += n;

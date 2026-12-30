@@ -173,6 +173,7 @@ void dkMemBlockDestroy(DkMemBlock m) {
     std::free(m);
 }
 void* dkMemBlockGetCpuAddr(DkMemBlock m) { if (!m) std::printf("none\n"); return m; }
+DkResult dkMemBlockFlushCpuCache(DkMemBlock, uint32_t, uint32_t) { return DkResult_Success; }
 DkGpuAddr dkMemBlockGetGpuAddr(DkMemBlock m) { return (DkGpuAddr)m; }
 void dkImageLayoutInitialize(DkImageLayout* l, DkImageLayoutMaker const* m) { *(Lay*)l = {m->format, m->dimensions[0], m->dimensions[1]}; }
 uint64_t dkImageLayoutGetSize(DkImageLayout const*) { return 0x1000; }

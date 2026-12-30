@@ -24,7 +24,8 @@ Needs Python 3.10+, Ninja (pip install ninja) and the Switch's compiler: devkitP
   --replay       a developer's build: when the card has a recorded run (sdmc:/switch/nds-nx/<code>/test/input.txt) it plays
                  that, in a folder of its own, and says whether the run was the same (platform/switch/replay.h)
   --sample       a developer's build: the log ends with where the game's thread was, a thousand times a second
-                 (platform/switch/sample.h, tools/samples.py)
+                 (platform/switch/sample.h, tools/samples.py); --sample-last N: its last N thousand
+                 looks alone, some N seconds, for a run that ends where it is slow
   --out DIR      where the games go (games/ here): DIR/NAME/NAME.nro
   --work DIR     where the C++ and the objects are kept: a second build does only what changed
 """
@@ -257,6 +258,7 @@ def main():
     ap.add_argument("--conservative", action="store_true")
     ap.add_argument("--replay", action="store_true")
     ap.add_argument("--sample", action="store_true")
+    ap.add_argument("--sample-last", type=int, default=1200, metavar="N")
     ap.add_argument("--plain")
     ap.add_argument("--profile")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
@@ -318,7 +320,7 @@ def main():
             f.write(icon.jpeg(icon.SIZE, icon.SIZE, icon.picture(info["icon"])))
     print("== building the .nro", flush=True)
     files = shaders(cc, work)
-    extra = ["-DNDS_REPLAY"] * a.replay + ["-DNDS_SAMPLE"] * a.sample
+    extra = ["-DNDS_REPLAY"] * a.replay + ["-DNDS_SAMPLE", "-DNDS_SAMPLE_LAST=%d" % (1000 * a.sample_last)] * a.sample
     manifest = buildid.make(ROOT, h.hexdigest(), a.rom, recomp, a.opt, cc["gxx"], [cc["compile"] + extra, cc["link"], cc["before"], cc["libs"]])
     tools = hashlib.sha256("\n".join(buildid.tools_id(cc["gxx"], cc["link"] + cc["before"] + cc["libs"])).encode()).hexdigest()[:12]
     write_ninja(os.path.join(build, "build.ninja"), cc, recomp, a.opt, buildid.source(manifest), tools, extra)
