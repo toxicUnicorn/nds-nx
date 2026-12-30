@@ -28,9 +28,9 @@ public:
     }
     bool on() const { return t_.joinable(); }
     bool mine() const { return on() && std::this_thread::get_id() == id_; }        // is this that thread?
-    // The next picture. (The one before is DONE.)
-    void give() {
-        { std::lock_guard<std::mutex> l(m_); stage_.store(GIVEN, std::memory_order_relaxed); asked_ = true; }
+    // The next picture, or the rest of one that needs less: so much of it is done already. (The one before is DONE.)
+    void give(Stage from = GIVEN) {
+        { std::lock_guard<std::mutex> l(m_); stage_.store(from, std::memory_order_relaxed); asked_ = true; }
         cv_.notify_all();
     }
     // On the thread: this much is done.

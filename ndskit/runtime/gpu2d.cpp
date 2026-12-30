@@ -10,7 +10,7 @@
 // entries, 256-colour and direct-colour bitmaps) and large-bitmap forms,
 // with 16 or 256 colours and the extended palettes; sprites (OBJ) in tiles,
 // 1D and 2D mapping, 16 and 256 colours, affine and double-size, bitmaps,
-// semi-transparent and window sprites; windows 0, 1 and the OBJ window;
+// semi-transparent and window sprites; mosaic; windows 0, 1 and the OBJ window;
 // blending (alpha, brighter, darker); the master brightness; the display
 // modes "off" (white), graphics and VRAM display. On engine A, BG0 can be
 // the 3D layer: its pixels are left to the compositor (nds.h's two words),

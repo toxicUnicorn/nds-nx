@@ -161,6 +161,7 @@ struct Slot {
     GpuList list;                                  // ... and what they are of ("Measure the GPU")
     uint64_t number = 0;                           // of the list it holds, in the order they are written (0: none yet)
     bool given = false;                            // ... given to the GPU: list.sent says when
+    DkFence shown{};                               // when the screen gives its image back (deko3d keeps the address alone: it is read as the list is given)
 };
 Slot slots[kSlots + 1];                             // the frames' (taken in turn: cur), then the 3D read-back's own
 int cur;
@@ -909,6 +910,7 @@ struct Ask {
     bool kept = false;                              // the answer: the slot holds it
 };
 Ask asked;
+bool rest;                                          // asked for is the end of the picture held back, no new one
 struct GpuDead {};                                  // thrown there when the GPU was stopped: the game's thread tells it (settle)
 u64 aside_wait;                                     // the game's waits for it, in the time since fps_since (ticks)
 
@@ -922,9 +924,9 @@ void kept_drop() {
 // The frame just drawn was captured: its 3D (in `pic`) and engine A's words are kept, after the screens were drawn (they may
 // show what was kept before). The 3D is not copied: the image it was drawn into becomes the slot's, and the next picture is
 // drawn into what the slot had. At the DS's own size VRAM has it all.
-void keep_captured(Slot& S, int pic, Ask& A) {
+void keep_captured(Slot& S, int pic, const Ask& A) {
     const int k = A.keep;
-    if (k < 0 || t_win->scale < 2) return;
+    if (!A.kept) return;
     const uint32_t w = 256 * (uint32_t)t_win->scale, h = 192 * (uint32_t)t_win->scale;
     if (!kept3d.mem.mem) {
         kept3d.mem.create(dev, (w * h * 4 + 256 * 192 * 8) * kKeeps + (2u << 20), DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image);
@@ -949,8 +951,7 @@ void keep_captured(Slot& S, int pic, Ask& A) {
         const DkImageRect all{0, 0, 0, w, h, 1};
         dkCmdBufCopyImage(S.cmd, &from, &all, &to, &all, 0);
     }
-    if (const uint32_t* own = A.own) {               // (engine A showed something else than it captured)
-        std::memcpy(b_data.cpu(S.keep), own, kKeepBytes);
+    if (A.own) {                                    // (engine A showed something else than it captured: in the slot since draw_frame)
         const DkCopyBuf src{b_data.gpu(S.keep), 0, 0};
         dkCmdBufCopyBufferToImage(S.cmd, &src, &words, &half, 0);
     } else {
@@ -961,7 +962,6 @@ void keep_captured(Slot& S, int pic, Ask& A) {
     dkCmdBufBarrier(S.cmd, DkBarrier_Full, DkInvalidateFlags_Image);
     pass_end(S, PASS_KEEP);
     kept3d.have |= 1 << k;
-    A.kept = true;                                  // (gpu2d_kept: settle)
 }
 
 // ---- the frame's command buffer -----------------------------------------------------------
@@ -1021,16 +1021,18 @@ void submit(Slot& S, bool wait, bool flush = false) {
 // A frame's picture written and not sent yet. While a game captures its 3D, each frame's picture is sent only once the
 // next frame's 3D is known, at line 215, 23 lines later: behind that 3D's own small picture for the capture, which is
 // read at the next line 192. Sent at once, the large picture would be done first and the capture would wait for it: the
-// GPU has one queue, and leaves nothing half done. The whole of the next frame is left for the large one.
-struct { Slot* slot = nullptr; int image = 0; } held;
+// GPU has one queue, and leaves nothing half done. The whole of the next frame is left for the large one. Its last pass is
+// written then too: that one takes an image of the screen, for which it may have to wait up to a refresh.
+struct { Slot* slot = nullptr; int pic = 0; Ask ask; } held;
 bool capturing;                                     // the coming frame's 3D was asked for early, at the last line 215
 void send(Slot& S, int image) {
     submit(S, false);
     queue_check();
     dkQueuePresentImage(queue, swapchain, image);
 }
+void screens(Slot& S, int pic, const Ask& A);
 void send_held() {
-    if (Slot* S = held.slot) { held.slot = nullptr; send(*S, held.image); }
+    if (Slot* S = held.slot) { held.slot = nullptr; screens(*S, held.pic, held.ask); }
 }
 // All the GPU has been given, and what was still to be given, is done.
 void wait_all() {
@@ -1484,17 +1486,24 @@ void draw_frame(Ask& A) {
     ovl_upload(S.cmd, S);
     dkCmdBufBarrier(S.cmd, DkBarrier_Fragments, DkInvalidateFlags_Image);
     pass_end(S, PASS_2D);
+    if (A.own) std::memcpy(b_data.cpu(S.keep), A.own, kKeepBytes);     // (the next capture writes them anew)
+    A.kept = A.keep >= 0 && !menu_on && t_win->scale > 1;     // (gpu2d_kept: settle. Known before it is: the lines that show it are drawn behind it)
+    cur = (cur + 1) % kSlots;
+    if (A.capturing && !menu_on && !described) held = {&S, pic, A};
+    else screens(S, pic, A);
+}
 
-    // 3. both screens into the swapchain's image
+// 3. both screens into the swapchain's image, the overlay over them; what the frame captured is kept; and all of it goes to the GPU.
+void screens(Slot& S, int pic, const Ask& A) {
+    const bool atop = A.atop;
     u64 t = armGetSystemTick();
     queue_check();
     // The screen may still show the image, up to its next refresh, and the GPU has to wait for that. Only what is drawn into
     // the image waits, in this list: dkQueueAcquireImage would hold back all that is sent from here on, this frame's 3D and
     // the small 3D of the next one's capture, which the game's thread waits for.
     int slot;
-    DkFence free;
-    dkSwapchainAcquireImage(swapchain, &slot, &free);
-    dkCmdBufWaitFence(S.cmd, &free);
+    dkSwapchainAcquireImage(swapchain, &slot, &S.shown);
+    dkCmdBufWaitFence(S.cmd, &S.shown);
     pass_end(S, PASS_WAIT);
 #ifdef NDS_REPLAY
     last_image = slot;
@@ -1546,10 +1555,8 @@ void draw_frame(Ask& A) {
         dkCmdBufBindColorState(S.cmd, &cs);
     }
     pass_end(S, PASS_SCREEN);
-    if (!menu_on) keep_captured(S, pic, A);
-    if (A.capturing && !menu_on && !described) held = {&S, slot};
-    else send(S, slot);
-    cur = (cur + 1) % kSlots;
+    keep_captured(S, pic, A);
+    send(S, slot);
 }
 void draw_frame() {
     Ask A = ask_frame();
@@ -1567,14 +1574,19 @@ void wait_aside(Aside::Stage s) {
 // All of it is made: the display is the game's thread's again. (At the end of a frame: until the screen takes the last one.)
 void settle() {
     aside.wait(Aside::DONE);
-    if (asked.kept) { asked.kept = false; gpu2d_kept(asked.keep); }
+    if (asked.kept) gpu2d_kept(asked.keep);
+    asked.kept = false;
+    asked.keep = -1;                                  // (told: the lines need not wait for the rest of the picture)
     for (const std::string& s : std::exchange(told, {})) nds_note("%s", s.c_str());
     if (dev && aside.on()) queue_check();             // (what it found there is told here)
 }
 void aside_start() {
     const bool on = aside.start([] {
         const u64 t = armGetSystemTick();
-        try { draw_frame(asked); } catch (const GpuDead&) {}
+        try {
+            if (std::exchange(rest, false)) send_held();
+            else draw_frame(asked);
+        } catch (const GpuDead&) {}
         draw_time += armGetSystemTick() - t;
     }, [] {
         // (the third core, before the 2D's thread there: that has no line to draw as this begins, after the last of a frame)
@@ -1867,7 +1879,9 @@ void display_read3d_soon(bool soon) {
     settle();
     capturing = soon;
     if (soon) read3d_start();
-    send_held();                                     // the last frame's picture, behind it (draw_frame)
+    // the last frame's picture, behind it (draw_frame); the game does not wait for the screen's image
+    if (held.slot && aside.on()) { rest = true; aside.give(Aside::PIXELS); }
+    else send_held();
 }
 
 bool display_read3d(uint32_t* out) {

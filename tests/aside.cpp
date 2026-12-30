@@ -44,7 +44,8 @@ int main() {
     check(begun, "what a thread begins with");
     check(made == frames && !wrong, "each picture of one frame alone");
     slow = 200000;
-    aside.give();
+    aside.give(Aside::PIXELS);
+    check(aside.wait(Aside::PIXELS, 1) && !aside.is(Aside::DONE), "the rest of a picture: what it does not read is not waited for");
     check(!aside.wait(Aside::DONE, 20), "a wait with an end ends");
     check(aside.stop(5000) && !aside.on() && made == frames + 1, "stopped once the picture is made");
     check(aside.stop(10), "none to stop");

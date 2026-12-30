@@ -163,17 +163,23 @@ every frame. So the 2D engine remembers what a capture of the 3D wrote and where
 keeps that frame's 3D at its own scale, whichever it is, in one of two slots. A direct-colour background, a bitmap sprite or
 the VRAM display that reads those pixels, unchanged, tells the compositor which pixel of which slot it is. The decision is
 made by the capture's registers and VRAM's contents alone. VRAM and what the game reads of it stay at the DS's size, and
-anything in doubt is shown from VRAM: written over, blended, turned, stretched, or both slots in use. "Measure the GPU" shows
-the copies as `captured kept`.
+anything in doubt is shown from VRAM: written over, blended, turned, stretched, or both slots in use. The picture is kept by a change of images,
+not copied.
 
 A capture needs its frame's 3D at the DS's size, known from line 215 and read at the next line 192. The GPU has one queue, so
 while a game captures, the last frame's large picture is sent at line 215 behind that small one, not at its own VBlank before
 it (`held` in `display_dk.cpp`): the capture no longer waits for the large picture, which is shown 23 lines later instead.
 
+The image a picture goes to may still be on the screen, up to its next refresh. Only the last pass, the one that draws into it,
+waits for that (`dkCmdBufWaitFence`). deko3d's own `dkQueueAcquireImage` makes all of the queue wait: the frame's 3D, and the small
+3D of the next capture, which the game's thread waits for.
+
 ## Cores
 
-The game (both CPUs, 3D geometry, sound, deko3d graphics) runs on core 0, and the DS's two 2D engines on cores 1
-and 2. A line is handed over together with the registers as they were at its start. The palettes'
+The game (both CPUs, 3D geometry, sound) runs on core 0, and the DS's two 2D engines on cores 1
+and 2. The commands of a frame's picture are written by a thread of its own on core 2 while the game goes on (`aside.h`): it says
+as it goes when the 3D's job is read, when the 2D's pixels are, and when all is given to the GPU, and the game's thread waits
+only where it would write over one of these. A line is handed over together with the registers as they were at its start. The palettes'
 colours go with it, and so does a copy of each 16 KB page of 2D video memory that the game writes while lines are drawn
 (`Version` in `gpu2d.cpp`; a copy is brought up to date by pieces of 256 bytes): from the first such write on, the game does
 not wait for it, but for the first write to a page, a page of two banks at once or of a kept capture, and where the 8 pages
@@ -182,7 +188,7 @@ handed over (`gpu2d_sync`). So the picture is exactly as on one core (`tests/lin
 
 The 3D geometry has two halves (`gx.cpp`). The game's half decodes the commands, counts them for GXSTAT and the FIFO, and
 keeps the matrices and their stacks, since a game reads those. The drawing half (vertices, light, clipping, polygons) is needed
-by the picture alone. With "3D geometry on more cores" (menu, Diagnostics; off unless chosen, an experiment) the drawing half's
+by the picture alone. With "3D geometry on more cores" (menu, Diagnostics; on unless turned off) the drawing half's
 commands go into a ring that the 2D engines' cores empty when they have no line to draw, one of them at a time and in the
 order given. The game's thread waits for them at line 215, where the new picture is taken; when it reads the count of
 polygons and vertices (RAM_COUNT), or the overflow bit of DISP3DCNT while an overflow is possible; and when the ring is full: it
@@ -199,7 +205,7 @@ Every 10 seconds the log also has a `window:` line: every frame of them counted 
 the clocks, the 3D's scale, the dock or the menu changed meanwhile. A window in which something changed is not to be compared
 with another. "GPU waited for" is the CPU's time at a fence, with all the GPU had to do before in it. The GPU's own time is
 measured with "Measure the GPU" (menu, Diagnostics; off otherwise, and then no command more is sent): the GPU writes the time
-as each pass ends (the 3D, fog and edges, the 2D going up, the two screens; the small 3D of a capture and its copy), and the
+as each pass ends (the 3D, fog and edges, the 2D going up, the two screens; the small 3D of a capture and its copy, and the wait for the screen's image, which is no part of a picture's time), and the
 `gpu` lines give each pass, the fragments shaded and passed in layers of the whole picture, and what a capture's wait was made
 of: the pictures before it in the queue, what else was before it (the GPU idle, or waiting for the display to give an image back),
 its own 3D, its copy. "Leave out of the 3D" draws a wrong picture on purpose, to see what a part costs ("The depth drawn first" and "The short shaders" alone: the same picture, by more work). The clean part of this is
@@ -209,7 +215,7 @@ Most polygons are drawn by short shaders (`render_fsh.glsl`, KIND) from textures
 looked up (`platform/switch/decoded.h`). The CPU decodes a texture once and holds it to its bytes when the texture memory
 changes (a shadow of that memory by pages; no copies by texture). A texture's place is used again only when the GPU is done with
 every list that reads it, by the fences waited for anyway (`oldest_list`). A texture with no room, or past what one frame may decode, is drawn from the DS's own format by the older shaders,
-which also do toon, highlight, decals and wireframes. Both give the same pixels.
+which also do decals and wireframes. Both give the same pixels.
 
 `tools/gxwork.py` counts the same work on the PC from a saved 3D job, and says which of the game's functions asked for it.
 `tests/gpu_loads.py` makes one cartridge of 20 known loads, reads the console's logs of it and holds two builds to each other. With

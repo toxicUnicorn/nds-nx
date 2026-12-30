@@ -515,8 +515,12 @@ void dkQueuePresentImage(DkQueue, DkSwapchain, int image) {
     std::printf(l.image == image && !l.shown ? "show\n" : "another\n");
     l.shown = true;
 }
-void dkSwapchainAcquireImage(DkSwapchain, int* slot, DkFence*) { used(); static int next; next = (next + 1) % kImages; *slot = g_lists.at(g_writing).image = next; }
-void dkCmdBufWaitFence(DkCmdBuf, DkFence*) {}
+static int g_taken;
+void dkSwapchainAcquireImage(DkSwapchain, int* slot, DkFence*) { used(); g_taken = (g_taken + 1) % kImages; *slot = g_taken; }
+void dkCmdBufWaitFence(DkCmdBuf c, DkFence* f) {    // (deko3d keeps the address, and reads it as the list is given: it has to live as long as the slot)
+    if (f != &((Slot*)c)->shown) std::printf("a fence that does not stay\n");
+    g_lists.at(&((Slot*)c)->fence).image = g_taken;
+}
 DkResult dkFenceWait(DkFence* f, int64_t) {
     if (!g_lists[f].given) std::printf("wait\n");
     done_to(f);
@@ -689,12 +693,13 @@ static int order(const char* steps) {
         } else if (*s == 'k') {
             g_keep = (g_keep + 1) % kKeeps;
             draw_frame();
-            if (kept3d.have >> g_keep & 1) kept_is[g_keep] = g_now.serial;
+            if (t_win->scale > 1) kept_is[g_keep] = g_now.serial;
             g_keep = -1;
         } else if (*s == 'C') {
             draw_frame();                           // (the 3D's picture is there: its serial stays)
             std::printf(screens((uint32_t)(s - steps)) ? "alike\n" : "differs\n");
         } else if (*s == 'h') {
+            send_held();                            // (a picture held back is kept with its last pass)
             // each slot still holds the picture it was given, and the screen's is that of the job there is now
             // (its clear colour is made of its number)
             auto shows = [&](GLuint t, uint64_t serial) {
