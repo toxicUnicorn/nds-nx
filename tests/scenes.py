@@ -358,6 +358,57 @@ def blends():
         "a window", on, 8, 8, layers=0x2300, more=window(64, 192, 48, 144))
     add([(239, 96, b), (240, 96, r), (255, 96, r), (0, 96, r), (15, 96, r), (16, 96, b)],
         "a window over the side", on, 8, 8, layers=0x2300, more=window(240, 16))
+    # mosaic: each block is its first line's leftmost pixel, from the screen's corner on, wherever the layer or the sprite is
+    def patterned(size, then=lambda s: None, at=0x06000020):
+        """Tile 1, a colour of its own for each pixel of a row and another start for each row; MOSAIC."""
+        def more(s):
+            for k in range(1, 8):
+                s.w16(0x05000000 + 2 * k, shade(k))
+                s.w16(0x05000200 + 2 * k, shade(k))
+            s.w16(0x0500001E, BLUE)                     # (BG1, all blue still: by a colour of its own)
+            s.fill(0x06000040, 0xFFFFFFFF, 8)
+            for row in range(8):
+                s.w32(at + 4 * row, sum(colour(x, row) << 4 * x for x in range(8)))
+            s.w16(0x0400004C, size)
+            then(s)
+        return more
+
+    def shade(k):
+        return k * 4 | (31 - k * 4) << 5 | 0x0400
+
+    def colour(x, row):                                 # (0, a hole, in each row)
+        return (x + 3 * row) % 8
+
+    def seen(x, y):
+        c = colour(x & 7, y & 7)
+        return 0x8000 | (shade(c) if c else BLUE)
+    spots = [(0, 0), (1, 0), (3, 0), (4, 0), (7, 2), (5, 3), (130, 97), (131, 98), (133, 100), (254, 190), (255, 191)]
+    add([(x, y, seen(x - x % 4, y - y % 3)) for x, y in spots], "a background's mosaic, 4 by 3", layers=0x300, order=(0, 1),
+        more=patterned(0x0023, lambda s: s.w16(0x04000008, 0x0840)))
+    add([(x, y, seen(x - x % 4 + 3, y - y % 3 + 5)) for x, y in spots], "... scrolled by 3 and 5", more=patterned(
+        0x0023, lambda s: (s.w16(0x04000008, 0x0840), s.w32(0x04000010, 5 << 16 | 3))))
+    add([(x, y, seen(x, y)) for x, y in spots], "... of a background not asked for it", more=patterned(0x0023))
+    add([(x, y, seen(x, y)) for x, y in spots], "... of one pixel", more=patterned(0xFF00, lambda s: s.w16(0x04000008, 0x0840)))
+
+    def small(x0, y0, extra=0, flag=0x1000):
+        """A sprite of 8x8 with that tile, over BG1."""
+        def then(s):
+            s.w32(0x07000000, y0 | flag | extra | x0 << 16)
+            s.w16(0x07000004, 1)
+        return then
+
+    def of_sprite(x, y, x0, y0, w, h):
+        # (a pixel beside the sprite is no part of a block; the block's first pixel in it, its first line or the sprite's)
+        if not (x0 <= x < x0 + 8 and y0 <= y < y0 + 8):
+            return 0x8000 | BLUE
+        return seen(max(x - x % w, x0) - x0, max(y - y % h, y0) - y0)
+    near = [(x, y) for x in (112, 113, 115, 116, 117, 119, 120, 121) for y in (80, 81, 82, 83, 85, 88)]
+    add([(x, y, of_sprite(x, y, 112, 80, 4, 3)) for x, y in near], "a sprite's mosaic, 4 by 3", layers=0x1210,
+        more=patterned(0x2300, small(112, 80), at=0x06400020))
+    add([(x, y, of_sprite(x, y, 113, 81, 4, 3)) for x, y in near], "... of one that begins within a block", layers=0x1210,
+        more=patterned(0x2300, small(113, 81), at=0x06400020))
+    add([(x, y, of_sprite(x, y, 113, 81, 1, 1)) for x, y in near], "... of a sprite not asked for it", layers=0x1210,
+        more=patterned(0x2300, small(113, 81, flag=0), at=0x06400020))
     # the cartridge's own verdict must be able to say FAIL: one pixel wanted a step too red
     add([(0, 0, 0xBC0F), (128, 96, 0xBC10)], WRONG, on, 8, 8)
     return out

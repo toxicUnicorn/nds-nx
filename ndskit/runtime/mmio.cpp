@@ -238,6 +238,9 @@ static inline void vram_put(uint8_t* p, uint32_t a, const void* v, uint32_t n, b
     if (g_keep_any) gpu2d_keep_written(p, n);
 }
 
+// A write where no bank is: nothing takes it. (Said once for each 128 KB: a line in the log is a write to the card.)
+static void vram_away(int cpu, uint32_t a) { nds_once("vram", a >> 17, "ARM%d: write to unmapped VRAM %08X", cpu, a); }
+
 static void vram_write(int cpu, uint32_t a, uint32_t v, int size) {
     // the 2D engines read the BG and OBJ areas (A's and B's by turns, 2 MB each), and a bank in the LCDC area only when it is
     // shown as it is (by the lines handed over: DISPCNT may say another thing by now)
@@ -252,10 +255,37 @@ static void vram_write(int cpu, uint32_t a, uint32_t v, int size) {
         vram_put(p, a, &v, (uint32_t)size, engines);
         any = true;
     }
-    if (!any) nds_once("vram", a >> 14, "ARM%d: write to unmapped VRAM %08X", cpu, a);
+    if (!any) vram_away(cpu, a);
+}
+
+// IME, IE and IF, not by way of all the others. The SDK turns the interrupts off and on around next to everything, and a
+// game that waits in a loop does nothing else: up to a hundred thousand of these in a frame.
+static inline bool irq_reg(uint32_t a, int size) { return a - 0x04000208u <= 0xCu && !(a & 3) && size > 1; }
+static inline uint32_t irq_read(int cpu, uint32_t a, int size) {
+    if (g_count_io) ++g_io_count[cpu == 7][0][a - 0x04000000u];
+    const NdsCpu& p = nds_cpu(cpu);
+    const uint32_t v = a == 0x04000208u ? p.ime | (uint32_t)io_reg16(cpu, a + 2) << 16 : a == 0x04000210u ? p.ie : a == 0x04000214u ? p.iflags : io_reg(cpu, a);
+    return size == 2 ? v & 0xFFFF : v;
+}
+static inline bool irq_write(int cpu, uint32_t a, uint32_t v, int size) {
+    NdsCpu& p = nds_cpu(cpu);
+    if (a == 0x04000208u) {
+        p.ime = v & 1;
+        io_set16(cpu, a, (uint16_t)v);
+        if (size == 4) io_set16(cpu, a + 2, (uint16_t)(v >> 16));
+    } else if (a == 0x04000210u) {
+        p.ie = size == 4 ? v : (p.ie & 0xFFFF0000u) | (v & 0xFFFF);
+    } else {
+        return false;                                  // (IF: an acknowledgement, which the GXFIFO has a say in)
+    }
+    if (g_count_io) ++g_io_count[cpu == 7][1][a - 0x04000000u];
+    p.c.irq = (p.ime & 1) && (p.ie & p.iflags);
+    if (p.c.irq) nds_irq_update(cpu);
+    return true;
 }
 
 uint32_t nds_mmio_read(int cpu, uint32_t a, int size) {
+    if (irq_reg(a, size)) return irq_read(cpu, a, size);
     switch (a >> 24) {
     case 0x04: return io_read(cpu, a, size);
     case 0x05: if (cpu == 9) return rd(&g_palette[a & 0x7FF], size); break;
@@ -288,14 +318,16 @@ bool nds_mmio_bytes(uint32_t a, const uint8_t* p, uint32_t n) {
     if (g_count_io || !n) return false;
     const uint32_t kind = a >> 24;
     if (kind == 0x06) {
-        // (whole or not at all: each page it meets is one bank's)
+        // (whole or not at all: each page it meets is one bank's, or none's)
         for (uint32_t at = a & ~0x3FFFu; at < a + n; at += 0x4000)
-            if (at >> 24 != 0x06 || vram_page9(at).n != 1) return false;
+            if (at >> 24 != 0x06 || vram_page9(at).n > 1) return false;
+        if ((a ^ (a + n - 1)) & 0x00800000u) return false;     // (from the engines' areas into the LCDC's: each has its own wait)
         const bool engines = (a & 0x00800000u) == 0;
         if (!engines && g_2d_lcdc) gpu2d_sync();
         while (n) {
             const uint32_t m = std::min(n, 0x4000 - (a & 0x3FFF));
-            vram_put(vram_page9(a).p[0] + (a & 0x3FFF), a, p, m, engines);
+            if (const VramPage& P = vram_page9(a); P.n) vram_put(P.p[0] + (a & 0x3FFF), a, p, m, engines);
+            else vram_away(9, a);
             a += m; p += m; n -= m;
         }
         return true;
@@ -317,6 +349,7 @@ bool nds_mmio_block(int cpu, uint32_t a, const uint32_t* w, uint32_t n) {
 void nds_mmio_write(int cpu, uint32_t a, uint32_t v, int size) {
     // (a 3D game's most frequent store by far: GXFIFO and the command ports, not by way of all the others)
     if (a - 0x04000400u < 0x200u && cpu == 9 && !g_count_io) { gx_write(a, v, size); return; }
+    if (irq_reg(a, size) && irq_write(cpu, a, v, size)) return;
     switch (a >> 24) {
     case 0x04: io_write(cpu, a, v, size); return;
     // (the lines being drawn keep the colours they were handed with: no wait for them)

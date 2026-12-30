@@ -14,7 +14,7 @@
 // blending (alpha, brighter, darker); the master brightness; the display
 // modes "off" (white), graphics and VRAM display. On engine A, BG0 can be
 // the 3D layer: its pixels are left to the compositor (nds.h's two words),
-// which has the 3D picture at the window's resolution. Mosaic is not drawn.
+// which has the 3D picture at the window's resolution.
 //
 // Threads: the two engines share nothing but what they read, so each may have
 // a thread of its own (gpu2d_threads). A line is handed over with the registers
@@ -358,12 +358,13 @@ static void bg_text(const Line& L, int bg, int y, uint32_t* out) {
 
 // An affine background's line (the reference point already in place); kind:
 // 0 affine (8-bit entries), 1 extended with 16-bit entries, 2 256-colour
-// bitmap, 3 direct-colour bitmap, 4 the large bitmap.
-static void bg_affine(Line& L, int bg, int kind, uint32_t* out) {
+// bitmap, 3 direct-colour bitmap, 4 the large bitmap. back: so many lines above this one is the line shown (mosaic; -1: none).
+static void bg_affine(Line& L, int bg, int kind, uint32_t* out, int back) {
     uint16_t cnt = L.r16(0x08 + 2 * bg);
     uint32_t pr = 0x20 + 0x10 * ((uint32_t)bg - 2);
     int32_t pa = (int16_t)L.r16(pr), pc = (int16_t)L.r16(pr + 4);
     int32_t rx = L.job->ref[bg - 2][0], ry = L.job->ref[bg - 2][1];
+    if (back > 0) { rx -= back * (int16_t)L.r16(pr + 2); ry -= back * (int16_t)L.r16(pr + 6); }
     int size = cnt >> 14;
     bool wrap = cnt & 0x2000;
     uint32_t w, h;
@@ -412,7 +413,7 @@ static void bg_affine(Line& L, int bg, int kind, uint32_t* out) {
         return;
     }
     // (a captured picture neither turned nor stretched: pixel by pixel in a row, line by line under each other)
-    const bool straight = kind == 3 && g_keep_any && pa == 0x100 && !pc && !L.r16(pr + 2) && L.r16(pr + 6) == 0x100;
+    const bool straight = kind == 3 && g_keep_any && back < 0 && pa == 0x100 && !pc && !L.r16(pr + 2) && L.r16(pr + 6) == 0x100;
     for (int x = 0; x < 256; ++x, rx += pa, ry += pc) {
         int32_t tx = rx >> 8, ty = ry >> 8;
         if (wrap) { tx &= (int32_t)w - 1; ty &= (int32_t)h - 1; }
@@ -461,6 +462,11 @@ static void sprites(Line& L, int y) {
     static const uint8_t kH[3][4] = {{8, 16, 32, 64}, {8, 8, 16, 32}, {16, 32, 32, 64}};
     uint32_t d = L.dispcnt;
     bool ext = d & 0x80000000u;
+    // The sprites' mosaic: blocks of so many lines and pixels, each as its first line and leftmost pixel, one that is not
+    // there too. blocks: what each pixel is of, its sprite's priority and 8 for a mosaic one (kept only when `some`)
+    const int mw = (L.r16(0x4C) >> 8 & 15) + 1, mh = (L.r16(0x4C) >> 12) + 1;
+    uint8_t blocks[256];
+    bool some = false;
     for (int i = 0; i < 128; ++i) {
         uint16_t a0, a1, a2;
         std::memcpy(&a0, L.oam + i * 8, 2);
@@ -478,8 +484,14 @@ static void sprites(Line& L, int y) {
         int x0 = a1 & 0x1FF;
         if (x0 >= 256) x0 -= 512;
         int mode = (a0 >> 10) & 3;
-        if (a0 & 0x1000) nds_once("2d", 1, "2D: a mosaic sprite (mosaic is not drawn)");
+        const bool mosaic = (a0 & 0x1000) && mode != 2 && (mw > 1 || mh > 1);
+        if (mosaic) {
+            dy = std::max(0, dy - y % mh);
+            if (!some && mw > 1) { std::memset(blocks, 0, sizeof blocks); some = true; }
+        }
         uint32_t prio = (a2 >> 10) & 3;
+        const uint8_t block = (uint8_t)(prio | (mosaic ? 8 : 0));
+        auto nothing = [&](int X) { if (some && mode != 2 && X >= 0 && X < 256 && !L.obj[X]) blocks[X] = block; };    // (a pixel it leaves open)
         bool c256 = a0 & 0x2000;
         uint32_t tile = a2 & 0x3FF;
         int32_t pa = 0x100, pb = 0, pc = 0, pd = 0x100;
@@ -507,12 +519,12 @@ static void sprites(Line& L, int y) {
                 uint64_t row = 0;
                 if (c256) for (int k = 0; k < 4; ++k) row |= (uint64_t)vram_r16(L.mobj, L.aobj, o + 2 * k) << (16 * k);
                 else row = vram_r16(L.mobj, L.aobj, o) | (uint32_t)vram_r16(L.mobj, L.aobj, o + 2) << 16;
-                if (!row) continue;
+                if (!row && !some) continue;
                 for (int k = 0; k < 8; ++k) {       // pixel ct * 8 + k of the picture
                     int X = x0 + (hf ? w - 1 - (ct * 8 + k) : ct * 8 + k);
                     if (X < 0 || X > 255) continue;
                     uint32_t idx = c256 ? (uint32_t)(row >> (8 * k)) & 255 : (uint32_t)(row >> (4 * k)) & 15;
-                    if (!idx) continue;
+                    if (!idx) { nothing(X); continue; }
                     if (mode == 2) { L.objwin[X] = 1; continue; }
                     if (prio >= L.objprio[X]) continue;
                     uint32_t c;
@@ -522,6 +534,7 @@ static void sprites(Line& L, int y) {
                     L.objprio[X] = (uint8_t)prio;
                     L.objs = true;
                     L.objprios |= (uint8_t)(1u << prio);
+                    if (some) blocks[X] = block;
                 }
             }
             continue;
@@ -549,9 +562,9 @@ static void sprites(Line& L, int y) {
                     addr = (tile & mask) * 0x10 + (tile & ~mask) * 0x80 + (uint32_t)ty * (wide ? 512 : 256) + tx * 2;
                 }
                 uint16_t c = vram_r16(L.mobj, L.aobj, addr);
-                if (!(c & 0x8000)) continue;
+                if (!(c & 0x8000)) { nothing(X); continue; }
                 px = c666(c) | PX_OPAQUE | PX_BMPA | alpha << 24;
-                if (g_keep_any && !affine && !(a1 & 0x3000) && (from = kept_at(L.aobj, addr, c))) px |= PX_KEPT;
+                if (g_keep_any && !affine && !mosaic && !(a1 & 0x3000) && (from = kept_at(L.aobj, addr, c))) px |= PX_KEPT;
             } else {
                 uint32_t addr;
                 uint32_t tbytes = c256 ? 64 : 32;
@@ -563,16 +576,21 @@ static void sprites(Line& L, int y) {
                     uint8_t b = vram_r8(L.mobj, L.aobj, addr + (ty & 7) * 4 + (tx & 7) / 2);
                     idx = (tx & 1) ? b >> 4 : b & 15;
                 }
-                if (!idx) continue;
+                if (!idx) { nothing(X); continue; }
                 uint32_t c;
                 if (c256) c = ext ? c666(vram_r16(g_vram_map[L.aobjext], L.aobjext, (a2 >> 12) * 512u + idx * 2)) : L.pal6[0x100 + idx];
                 else c = L.pal6[0x100 + (a2 >> 12) * 16 + idx];
                 px = c | PX_OPAQUE | (mode == 1 ? PX_SEMI : 0);
             }
             if (mode == 2) { L.objwin[X] = 1; continue; }
-            if (prio < L.objprio[X]) { L.obj[X] = px; L.from[2][X] = from; L.objprio[X] = (uint8_t)prio; L.objs = true; L.objprios |= (uint8_t)(1u << prio); }
+            if (prio < L.objprio[X]) { L.obj[X] = px; L.from[2][X] = from; L.objprio[X] = (uint8_t)prio; L.objs = true; L.objprios |= (uint8_t)(1u << prio); if (some) blocks[X] = block; }
         }
     }
+    if (some)
+        for (int x = 1; x < 256; ++x)               // (a sprite before the last one's begins anew; none of these pixels is a kept picture's)
+            if (x % mw && blocks[x] & 8 && blocks[x - 1] & 8 && blocks[x] >= blocks[x - 1]) {
+                L.obj[x] = L.obj[x - 1]; L.objprio[x] = L.objprio[x - 1]; blocks[x] = blocks[x - 1];
+            }
 }
 
 // A layer's line over what is there, where a pixel of it is opaque and its window lets it
@@ -709,19 +727,23 @@ static void layers(Line& L, int y, uint32_t* outw, uint32_t w1base) {
             if ((int)(cnt & 3) != prio) continue;
             int kind = kKind[bgmode][bg];
             if (kind < 0) continue;
-            if (cnt & 0x40) nds_once("2d", 2, "2D: a mosaic background (mosaic is not drawn)");
             if (bg == 0 && is3d) {
                 for (int x = 0; x < 256; ++x) buf[x] = PX_OPAQUE | PX_3D;
                 push(L, buf, 0);
                 continue;
             }
-            if (kind == 0) bg_text(L, bg, y, buf);
-            else if (kind == 1) bg_affine(L, bg, 0, buf);
-            else if (kind == 3) bg_affine(L, bg, 4, buf);
+            // (mosaic: each block of the screen as its first line and leftmost pixel)
+            const int mw = (cnt & 0x40) ? (L.r16(0x4C) & 15) + 1 : 1, mh = (cnt & 0x40) ? (L.r16(0x4C) >> 4 & 15) + 1 : 1;
+            const int back = mw > 1 || mh > 1 ? y % mh : -1;
+            if (kind == 0) bg_text(L, bg, y - std::max(back, 0), buf);
+            else if (kind == 1) bg_affine(L, bg, 0, buf, back);
+            else if (kind == 3) bg_affine(L, bg, 4, buf, back);
             else {
                 int k = !(cnt & 0x80) ? 1 : (cnt & 4) ? 3 : 2;
-                bg_affine(L, bg, k, buf);
+                bg_affine(L, bg, k, buf, back);
             }
+            if (mw > 1)
+                for (int x = 0; x < 256; ++x) buf[x] = buf[x - x % mw];
             push(L, buf, (uint32_t)bg);
         }
         if (!(L.objprios >> prio & 1)) continue;   // no sprite pixel of this priority

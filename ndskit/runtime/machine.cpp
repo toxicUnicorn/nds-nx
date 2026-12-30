@@ -34,6 +34,7 @@
 #include "coro.h"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
@@ -94,6 +95,13 @@ void nds_trace(const char* fmt, ...) {
 }
 
 void nds_once(const char* what, uint32_t key, const char* fmt, ...) {
+    // (a game that clears all of the VRAM with half of its banks away comes here a hundred thousand times in a frame: the
+    // last ones said are known without the set. `what` is a literal, its address its name: the low half, as the literals of one program are within 4 GB)
+    static std::atomic<uint64_t> lately[64];
+    const uint64_t mine = (uint64_t)key << 32 | (uint32_t)(uintptr_t)what;
+    std::atomic<uint64_t>& said = lately[(key ^ key >> 6 ^ mine >> 3) & 63];
+    if (said.load(std::memory_order_relaxed) == mine) return;
+    said.store(mine, std::memory_order_relaxed);
     static std::set<std::pair<std::string, uint32_t>> seen;
     static std::mutex m;                        // the 2D engines' threads ask too
     std::lock_guard<std::mutex> l(m);

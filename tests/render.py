@@ -615,7 +615,7 @@ def measured(n, exe):
         return parts
     # (a list: its beginning, each of its passes, and four counts round the 3D's draws)
     # (a captured picture is kept by a change of images, not by a copy: no pass and no barrier for it)
-    for name, steps, asked, copies, barriers, once in ("no captures", "lvlvlv", 3 * 8, 0, 3 * 3, 0), ("a capture in every frame", "LrvLrvLrv", 3 * 8 + 3 * 7, 3, 3 * 3 + 3 * 2, 0), ("fog, and pictures kept", "glklkLrklv", 4 * 9 + 3 + 3, 1, 4 * 4 + 2 * 2, 1):
+    for name, steps, asked, copies, barriers, once in ("no captures", "lvlvlv", 3 * 9, 0, 3 * 3, 0), ("a capture in every frame", "LrvLrvLrv", 3 * 9 + 3 * 7, 3, 3 * 3 + 3 * 2, 0), ("fog, and pictures kept", "glklkLrklv", 4 * 10 + 3 + 3, 1, 4 * 4 + 2 * 2, 1):
         off, again = said("x#" + steps + "x#" + steps + "x#")[1:]       # (the first time and once more: what stays bound or is made once)
         on, put_off = said("xm#" + steps + "xM#" + steps + "x#")[1:]
         n.check("the GPU's time, %s: off, the GPU is asked for nothing, and has the barriers the pictures want" % name, (off[:2], again[:2]), ((0, barriers + once), (0, barriers)))

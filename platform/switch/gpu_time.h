@@ -4,7 +4,8 @@
 //
 // Not the wait for a fence: that is the CPU's time, and has in it all the GPU had to do before. A pass's time is from
 // the end of the one before it, in the same list of commands, to its own end, so the passes of a list always add up to
-// the list's time. What a pass leaves to be written after its end counts for the next one.
+// the list's time. One of them is no work but a wait, for the screen to give its image back (PASS_WAIT): a picture's time is
+// told without it. What a pass leaves to be written after its end counts for the next one.
 #pragma once
 #include <algorithm>
 #include <cstdarg>
@@ -17,15 +18,15 @@
 struct GpuMark { uint64_t value, at; };
 inline uint64_t gpu_ns(uint64_t ticks) { return ticks * 625 / 384; }    // (dkTimestampToNs)
 
-enum GpuPass { PASS_3D, PASS_FOG, PASS_2D, PASS_SCREEN, PASS_1X, PASS_1X_FOG, PASS_COPY, PASS_KEEP, PASS_N };
+enum GpuPass { PASS_3D, PASS_FOG, PASS_2D, PASS_SCREEN, PASS_1X, PASS_1X_FOG, PASS_COPY, PASS_KEEP, PASS_WAIT, PASS_N };
 inline const char* pass_name(int p) {
-    static const char* const n[PASS_N] = {"3D", "fog and edges", "2D up", "screens", "1x 3D", "1x fog and edges", "1x copied", "captured kept"};
+    static const char* const n[PASS_N] = {"3D", "fog and edges", "2D up", "screens", "1x 3D", "1x fog and edges", "1x copied", "captured kept", "waited for the screen"};
     return n[p];
 }
 
 // One list of commands: mark 0 is its start (all before it done), mark i + 1 the end of pass[i]; then the fragments'.
 struct GpuList {
-    static constexpr int kPasses = 5, kShaded = 6, kPassed = 8, kMarks = 10;   // (a pair each: before the 3D, after it)
+    static constexpr int kPasses = 6, kShaded = 7, kPassed = 9, kMarks = 11;   // (a pair each: before the 3D, after it)
     bool on = false;                                    // it has marks
     bool capture = false;                               // the 3D at 1x, for a display capture
     bool drew = false;                                  // polygons: some fragments are wanted
@@ -72,7 +73,7 @@ inline CaptureWait split_wait(Span wait, uint64_t start, uint64_t drawn, uint64_
 
 // Ten seconds of lists: those made in them, whenever they are looked at.
 struct GpuWindow {
-    Samples pass[PASS_N], picture;                      // ns; picture: a frame's whole list
+    Samples pass[PASS_N], picture;                      // ns; picture: a frame's whole list, its wait for the screen left out
     uint64_t captures_ns = 0, lost = 0;                 // lost: lists with a mark missing or out of order
     uint64_t shaded[2] = {}, passed[2] = {}, pixels[2] = {}, uncounted[2] = {};    // [1]: the captures'
     uint64_t slow_ns = 0, slow_frame = 0;               // the slowest picture, and its passes (~0: none)
@@ -86,13 +87,14 @@ struct GpuWindow {
         bool whole = L.n > 0 && m[0].at;
         for (int i = 0; i < L.n; ++i) whole = whole && m[i + 1].at >= m[i].at;
         if (!whole) { ++lost; return false; }
-        const uint64_t all = gpu_ns(m[L.n].at) - gpu_ns(m[0].at);
+        uint64_t all = gpu_ns(m[L.n].at) - gpu_ns(m[0].at);
         uint64_t each[PASS_N];
         std::fill(each, each + PASS_N, ~0ull);
         bool drawn = false;
         for (int i = 0; i < L.n; ++i) {
             each[L.pass[i]] = gpu_ns(m[i + 1].at) - gpu_ns(m[i].at);
             pass[L.pass[i]].add(each[L.pass[i]]);
+            if (L.pass[i] == PASS_WAIT) all -= each[PASS_WAIT];
             drawn = drawn || L.pass[i] == PASS_3D || L.pass[i] == PASS_1X;
         }
         if (L.capture) captures_ns += all;

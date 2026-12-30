@@ -515,7 +515,8 @@ void dkQueuePresentImage(DkQueue, DkSwapchain, int image) {
     std::printf(l.image == image && !l.shown ? "show\n" : "another\n");
     l.shown = true;
 }
-int dkQueueAcquireImage(DkQueue, DkSwapchain) { used(); static int next; next = (next + 1) % kImages; return g_lists.at(g_writing).image = next; }
+void dkSwapchainAcquireImage(DkSwapchain, int* slot, DkFence*) { used(); static int next; next = (next + 1) % kImages; *slot = g_lists.at(g_writing).image = next; }
+void dkCmdBufWaitFence(DkCmdBuf, DkFence*) {}
 DkResult dkFenceWait(DkFence* f, int64_t) {
     if (!g_lists[f].given) std::printf("wait\n");
     done_to(f);

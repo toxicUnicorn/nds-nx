@@ -1488,7 +1488,14 @@ void draw_frame(Ask& A) {
     // 3. both screens into the swapchain's image
     u64 t = armGetSystemTick();
     queue_check();
-    int slot = dkQueueAcquireImage(queue, swapchain);
+    // The screen may still show the image, up to its next refresh, and the GPU has to wait for that. Only what is drawn into
+    // the image waits, in this list: dkQueueAcquireImage would hold back all that is sent from here on, this frame's 3D and
+    // the small 3D of the next one's capture, which the game's thread waits for.
+    int slot;
+    DkFence free;
+    dkSwapchainAcquireImage(swapchain, &slot, &free);
+    dkCmdBufWaitFence(S.cmd, &free);
+    pass_end(S, PASS_WAIT);
 #ifdef NDS_REPLAY
     last_image = slot;
 #endif

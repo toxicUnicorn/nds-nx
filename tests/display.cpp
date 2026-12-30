@@ -319,12 +319,12 @@ static void gpu_times() {
     };
     GpuWindow w;
     told(lines(w.tell(0)), "", "nothing measured, nothing told");
-    // two pictures at 2x (196608 pixels), the second with fog; a capture
+    // two pictures at 2x (196608 pixels), the first with 3 ms for the screen's image, the second with fog; a capture
     const uint64_t px = 256 * 192 * 4;
-    GpuMark a[GpuList::kMarks] = {{0, us(1000)}, {0, us(9000)}, {0, us(9200)}, {0, us(10000)}, {}, {}, {5, 1}, {5 + px, 1}, {9, 1}, {9 + px / 2, 1}};
-    GpuMark b[GpuList::kMarks] = {{0, us(20000)}, {0, us(30000)}, {0, us(31000)}, {0, us(31200)}, {0, us(32000)}, {}, {0, 1}, {3 * px, 1}, {0, 1}, {px, 1}};
-    GpuMark c[GpuList::kMarks] = {{0, us(32000)}, {0, us(33000)}, {0, us(33100)}, {}, {}, {}, {0, 1}, {0, 1}, {0, 1}, {0, 1}};
-    const GpuList A = list_of({PASS_3D, PASS_2D, PASS_SCREEN}, false, 2, 100), B = list_of({PASS_3D, PASS_FOG, PASS_2D, PASS_SCREEN}, false, 2, 101),
+    GpuMark a[GpuList::kMarks] = {{0, us(1000)}, {0, us(9000)}, {0, us(9200)}, {0, us(12200)}, {0, us(13000)}, {}, {}, {5, 1}, {5 + px, 1}, {9, 1}, {9 + px / 2, 1}};
+    GpuMark b[GpuList::kMarks] = {{0, us(20000)}, {0, us(30000)}, {0, us(31000)}, {0, us(31200)}, {0, us(32000)}, {}, {}, {0, 1}, {3 * px, 1}, {0, 1}, {px, 1}};
+    GpuMark c[GpuList::kMarks] = {{0, us(32000)}, {0, us(33000)}, {0, us(33100)}, {}, {}, {}, {}, {0, 1}, {0, 1}, {0, 1}, {0, 1}};
+    const GpuList A = list_of({PASS_3D, PASS_2D, PASS_WAIT, PASS_SCREEN}, false, 2, 100), B = list_of({PASS_3D, PASS_FOG, PASS_2D, PASS_SCREEN}, false, 2, 101),
                   C = list_of({PASS_1X, PASS_COPY}, true, 1, 102);
     check(w.list(A, a) && w.list(B, b) && w.list(C, c), "three whole lists");
     // lists that are not whole: a pass with no time, an earlier time after a later one, no start, never sent
@@ -337,14 +337,14 @@ static void gpu_times() {
     off.on = false;
     check(!w.list(A, gap) && !w.list(A, back) && !w.list(A, none) && !w.list(off, a), "a missing mark, one out of order, none, and a list with none asked for");
     const Span wait{gpu_ns(us(25000)), gpu_ns(us(33600))};
-    const CaptureWait s = split_wait(wait, gpu_ns(c[0].at), gpu_ns(c[1].at), gpu_ns(c[2].at), {{gpu_ns(a[0].at), gpu_ns(a[3].at)}, {gpu_ns(b[0].at), gpu_ns(b[4].at)}});
+    const CaptureWait s = split_wait(wait, gpu_ns(c[0].at), gpu_ns(c[1].at), gpu_ns(c[2].at), {{gpu_ns(a[0].at), gpu_ns(a[4].at)}, {gpu_ns(b[0].at), gpu_ns(b[4].at)}});
     w.wait(wait, &s);
     w.wait({0, 9000000}, nullptr);                  // (one that cannot be split: counted, in no mean)
     ++w.same;
     told(lines(w.tell(2)),
          "gpu, 2 pictures: 11.050 ms a frame with the captures; a picture 10.500 ms on average, P95 12.000, P99 12.000; the slowest 12.000 (at VBlank 101: 3D 10.000, fog and edges 1.000, 2D up 0.200, screens 0.800)\n"
          "gpu passes, ms: 3D 9.000 (P95 10.000, 2 times); fog and edges 1.000 (P95 1.000, 1 times); 2D up 0.200 (P95 0.200, 2 times); screens 0.800 (P95 0.800, 2 times); "
-         "1x 3D 1.000 (P95 1.000, 1 times); 1x fog and edges none; 1x copied 0.100 (P95 0.100, 1 times); captured kept none; 3 lists not whole, left out\n"
+         "1x 3D 1.000 (P95 1.000, 1 times); 1x fog and edges none; 1x copied 0.100 (P95 0.100, 1 times); captured kept none; waited for the screen 3.000 (P95 3.000, 1 times); 3 lists not whole, left out\n"
          "gpu fragments, pictures: 2.000 layers shaded, 0.750 passed (786432 and 294912 of 393216 pixels)\n"
          "gpu fragments, captures: no data for 1\n"
          "gpu captures: 2 waited for, 0 of a clear plane alone, 1 the same picture again; a wait 8.600 ms: the pictures before it 7.000, else before it 0.000, its 1x 3D 1.000, its copy 0.100, after 0.500; 1 not split\n",
