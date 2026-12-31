@@ -60,6 +60,21 @@ def runtime_abi(recomp):
         return None
 
 
+def contract(root, recomp):
+    """None, or why code recompiled here is not for the runtime in root/ndskit: said before the compiler and the linker
+    are asked, which know it only as a symbol that is not there (core.cpp)."""
+    try:
+        with open(os.path.join(root, "ndskit", "runtime", "core.cpp"), encoding="utf-8", errors="replace") as f:
+            m = re.search(r"\bnds_runtime_abi_(\d+) =", f.read())
+    except OSError:
+        m = None
+    code, runtime = runtime_abi(recomp), int(m.group(1)) if m else None
+    if code == runtime and code is not None:
+        return None
+    return "The recompiler and the runtime are of different versions: the code is made for contract %s, ndskit/runtime has %s. " \
+           "Build the recompiler again (bash core/build.sh)." % (code or "none", runtime or "none")
+
+
 def compiler_version(gxx):
     try:
         r = subprocess.run([gxx, "--version"], capture_output=True, text=True, timeout=30)

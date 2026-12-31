@@ -81,28 +81,31 @@ struct Side { float d[kEdgeSides]; };                 // a vertex's distances to
 // A block's pages are uncached for the CPU until it is destroyed, and the console keeps them so when the program ends:
 // one left behind, and the loader that reads the next .nro into the whole heap is refused it (2001-0106).
 // (An array: when memory has run out a block is still noted.)
-DkMemBlock blocks[16];
+struct Held { DkMemBlock mem = nullptr; void* room = nullptr; } blocks[16];
+void let_go(Held& h) { dkMemBlockDestroy(h.mem); std::free(h.room); h = {}; }
 struct Block {
     DkMemBlock mem = nullptr;
     uint32_t size = 0, used = 0;
     void create(DkDevice dev, uint32_t bytes, uint32_t flags) {
-        DkMemBlock* at = std::find(std::begin(blocks), std::end(blocks), nullptr);
+        Held* at = std::find_if(std::begin(blocks), std::end(blocks), [](const Held& h) { return !h.mem; });
         if (at == std::end(blocks)) nds_fatal("display: more memory blocks than are kept count of");
         size = (bytes + DK_MEMBLOCK_ALIGNMENT - 1) & ~(DK_MEMBLOCK_ALIGNMENT - 1);
-        // (deko3d ends the program itself where there is no memory for a block, with nothing told: asked for beforehand,
-        // with 1 MiB more, for what it keeps of its own)
-        if (void* room = std::aligned_alloc(DK_MEMBLOCK_ALIGNMENT, size + (1u << 20))) std::free(room);
-        else {
+        // (its memory is taken here and lent to deko3d, which ends the program itself where it finds none. For what little
+        // it keeps of its own: deko_alloc)
+        void* room = std::aligned_alloc(DK_MEMBLOCK_ALIGNMENT, size);
+        if (!room) {
             nds_note("display: no memory for a block of %u KiB of the GPU's", size >> 10);
             throw std::bad_alloc();                 // (on the picture's thread too: settle tells it; else ndskit's own end)
         }
         DkMemBlockMaker mk;
         dkMemBlockMakerDefaults(&mk, dev, size);
         mk.flags = flags;
-        *at = mem = dkMemBlockCreate(&mk);
+        mk.storage = room;
+        mem = dkMemBlockCreate(&mk);
+        *at = {mem, room};
     }
     void give_back() {                              // (the queue is idle)
-        if (mem) { *std::find(std::begin(blocks), std::end(blocks), mem) = nullptr; dkMemBlockDestroy(mem); }
+        if (mem) let_go(*std::find_if(std::begin(blocks), std::end(blocks), [&](const Held& h) { return h.mem == mem; }));
         *this = Block{};
     }
     uint32_t take(uint32_t bytes, uint32_t align) {
@@ -1609,19 +1612,17 @@ void draw_frame() {
 
 // The game's thread waits for the picture being made, up to a stage of it.
 void wait_aside(Aside::Stage s) {
-    if (aside.is(s)) return;
-    const u64 t = armGetSystemTick();
-    aside.wait(s);
-    aside_wait += armGetSystemTick() - t;
+    if (!aside.is(s)) {
+        const u64 t = armGetSystemTick();
+        aside.wait(s);
+        aside_wait += armGetSystemTick() - t;
+    }
+    nds_worker_check();                             // (it broke down: its picture will not come)
 }
-std::atomic<bool> aside_full;                       // no memory for something as a picture was made aside
 // All of it is made: the display is the game's thread's again. (At the end of a frame: until the screen takes the last one.)
 void settle() {
     aside.wait(Aside::DONE);
-    if (aside_full.exchange(false)) {
-        nds_out_of_memory();
-        nds_fatal("display: no memory was left for the picture");
-    }
+    nds_worker_check();
     if (asked.kept) gpu2d_kept(asked.keep);
     asked.kept = false;
     asked.keep = -1;                                  // (told: the lines need not wait for the rest of the picture)
@@ -1631,17 +1632,19 @@ void settle() {
 void aside_start() {
     const bool on = aside.start([] {
         const u64 t = armGetSystemTick();
-        try {
-            if (std::exchange(rest, false)) send_held();
-            else draw_frame(asked);
-        } catch (const GpuDead&) {
-        } catch (const std::bad_alloc&) { aside_full = true; }      // (told by the game's thread: the save is its own)
+        nds_guarded([] {                            // (told by the game's thread, which ends the run: settle, wait_aside)
+            try {
+                if (std::exchange(rest, false)) send_held();
+                else draw_frame(asked);
+            } catch (const GpuDead&) {}
+        });
         draw_time += armGetSystemTick() - t;
     }, [] {
         // (the third core, before the 2D's thread there: that has no line to draw as this begins, after the last of a frame)
         svcSetThreadCoreMask(CUR_THREAD_HANDLE, 2, 1u << 2);
         svcSetThreadPriority(CUR_THREAD_HANDLE, 0x2D);
     });
+    aside.between = nds_worker_check;
     if (!on) { g_set.draw_aside = false; nds_note("display: no thread for the pictures: made on the game's"); return; }
     g_job_hook = [] { wait_aside(Aside::JOB); };
     // (a captured picture is shown from the next line 0 on: whether it is kept has to be known)
@@ -1710,6 +1713,20 @@ bool run_menu(bool in_game) {
     return keep;
 }
 
+// What deko3d keeps of its own (its objects, its queue's memory). Where there is none it ends the program; so some is held back
+// for it, enough to go on with till the next block or picture finds that there is none, and that is told as it should be.
+void* deko_spare = std::malloc(2u << 20);
+DkResult deko_alloc(void*, size_t alignment, size_t size, void** out) {
+    alignment = std::max(alignment, sizeof(void*));
+    size = (size + alignment - 1) & ~(alignment - 1);
+    *out = std::aligned_alloc(alignment, size);
+    if (!*out && deko_spare) {
+        std::free(std::exchange(deko_spare, nullptr));
+        *out = std::aligned_alloc(alignment, size);
+    }
+    return *out ? DkResult_Success : DkResult_OutOfMemory;
+}
+
 }  // namespace
 
 // deko3d's questions to the console about a fault pass through here (tools/build.py, --wrap): it drops the answers.
@@ -1730,6 +1747,19 @@ Result __wrap_nvGpuChannelGetErrorInfo(NvGpuChannel* c, NvError* e) {
     }
     return r;
 }
+// deko3d finds something wrong that it cannot go on with, and ends the program with nothing told but a number on the
+// screen: told as any other fault. On another thread than the game's there is no way back through its own calls.
+void NX_NORETURN __real_diagAbortWithResult(Result r);
+void NX_NORETURN __wrap_diagAbortWithResult(Result r) {
+    static std::atomic<int> times;
+    if (R_MODULE(r) != 359 || times++ > 1) __real_diagAbortWithResult(r);      // (not deko3d's; or again as the display closes)
+    const bool full = R_DESCRIPTION(r) == DkResult_OutOfMemory;
+    char t[128];
+    std::snprintf(t, sizeof t, "display: deko3d cannot go on: result %u%s", (unsigned)R_DESCRIPTION(r), full ? ", no memory" : "");
+    if (!nds_at_home()) nds_worker_dead(full ? "OUT_OF_MEMORY" : "GPU_FAULT", t);
+    if (full) nds_out_of_memory(); else nds_exit_kind("GPU_FAULT");
+    nds_fatal("%s", t);
+}
 }
 
 bool display_open(bool vis) {
@@ -1737,6 +1767,8 @@ bool display_open(bool vis) {
     DkDeviceMaker dm;
     dkDeviceMakerDefaults(&dm);
     dm.flags = DkDeviceFlags_DepthMinusOneToOne | DkDeviceFlags_OriginLowerLeft;   // OpenGL's conventions
+    dm.cbAlloc = deko_alloc;
+    dm.cbFree = [](void*, void* p) { std::free(p); };
     dev = dkDeviceCreate(&dm);
     DkQueueMaker qm;
     dkQueueMakerDefaults(&qm, dev);
@@ -1865,7 +1897,7 @@ void log_shot() {
             byte(c >> 8); byte(c & 255);
         }
         if (n) line += k64[bits << (6 - n) & 63];
-        std::fprintf(stderr, "%s\n", line.c_str());
+        nds_line(line);
     }
 }
 #endif
@@ -1960,14 +1992,45 @@ void display_shot(const std::string& path) {
     write_png(path, 256, 384, rgb.data());
 }
 
+// On a thread about to be gone in the middle of its work (nds_worker_dead).
+void display_thread_gone() { if (aside.mine()) aside.gone(); }
+
 // Everything the GPU holds, given back before the game leaves: a homebrew that
 // leaves with its swapchain and device still open takes the console down.
 void display_close() {
+    // The game's thread alone closes it: for another, which ends the run in its place, it may be in the middle of a call to the GPU,
+    // or of this. Then all is left as it is, and so is the process (g_left_behind). So it is where a thread of ours stayed in such a
+    // call. A fault in here (the GPU's, seen at the last wait) comes to this again out of itself: once more from the top then, with
+    // what is given back already left out.
+    static std::atomic<int> closing{0};              // 1: in here, 2: it is done
+    static int times;
+    static std::thread watch;
+    if (!nds_at_home() || times == 2) { g_left_behind = true; return; }
+    if (closing == 2) return;
+    closing = 1;
+    // A thread that broke down in a call of deko3d's keeps what it held, and what follows may wait for that. For no longer than
+    // this: the save is written before (nds_closing, end_program).
+    if (!times++) try {
+        watch = std::thread([] {
+            for (int ms = 0; ms < 20000; ms += 5) {
+                if (closing != 1) return;
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+            nds_note("display: the GPU could not be given back: the program is closed");
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));     // (the line on its way to the card)
+            svcExitProcess();
+        });
+    } catch (const std::system_error&) {
+    }                                                // (nobody to watch over it: see below)
+    struct Watched { ~Watched() { closing = 2; if (watch.joinable()) watch.join(); } } watched;
     gpu2d_threads(0);                                // no thread may outlive the program
     g_job_hook = g_lines_hook = nullptr;
     const bool ended = aside.stop(5000);
     if (ended) for (const std::string& s : std::exchange(told, {})) nds_note("%s", s.c_str());
-    if (!ended) return;                               // (it stands in a call to the GPU, and would come back to memory given away)
+    // One that stands in a call to the GPU would come back to memory given away. One that broke down is gone, and the GPU is given
+    // back as ever.
+    if ((!ended && !aside.is_gone()) || (g_worker_faulty && !watch.joinable())) { g_left_behind = true; clocks_stop(); return; }
+    if (!ended) held.slot = nullptr;
     if (!dev) return;
     if (queue) wait_all();                           // (none yet: a crash while the display was being opened)
     if (b_time.mem) for (Slot& S : slots) list_done(S);     // (the ten seconds that ended last may still wait for theirs)
@@ -1976,7 +2039,7 @@ void display_close() {
     for (Slot& S : slots) if (S.cmd) dkCmdBufDestroy(S.cmd);
     if (queue) dkQueueDestroy(queue);
     queue = nullptr;
-    for (DkMemBlock& m : blocks) if (m) dkMemBlockDestroy(m), m = nullptr;
+    for (Held& h : blocks) if (h.mem) let_go(h);
     dkDeviceDestroy(dev);
     dev = nullptr;
     clocks_stop();

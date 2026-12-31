@@ -52,6 +52,13 @@ void nds_once(const char*, uint32_t, const char* f, ...) { va_list a; va_start(a
 static void (*g_fatal)();                           // what is done of the game's end (ndskit's g_exit_hook)
 void nds_exit_kind(const char* kind) { std::printf("%s\n", kind); }
 void nds_out_of_memory() {}
+void nds_line(const std::string&) {}
+bool nds_at_home() { return true; }
+void nds_worker_dead(const char*, const char*) { std::abort(); }
+bool g_left_behind;
+int g_worker_faulty;                                // (one thread in here: tests/workers.py)
+void nds_worker_check_now() {}
+void nds_guarded_fault() { throw; }
 void nds_fatal(const char* f, ...) { va_list a; va_start(a, f); std::vfprintf(stderr, f, a); va_end(a); std::fputc('\n', stderr); if (g_fatal) g_fatal(); std::exit(1); }
 
 #define GL_ALL(X)                                                                                                             \
@@ -161,7 +168,8 @@ static std::map<DkMemBlock, int> g_blocks;           // those there are, each wi
 static int g_blocks_made, g_block_kept;
 static bool g_working;                              // the GPU was given something since it was last waited for
 DkMemBlock dkMemBlockCreate(DkMemBlockMaker const* m) {
-    DkMemBlock b = (DkMemBlock)std::aligned_alloc(0x1000, m->size);
+    DkMemBlock b = (DkMemBlock)m->storage;          // (the display's own memory: tests/render.py holds it to asking deko3d for none)
+    if (!b || (uintptr_t)b % 0x1000 || m->size % 0x1000) { std::printf("none\n"); std::exit(1); }
     g_blocks[b] = ++g_blocks_made;
     return b;
 }
@@ -171,7 +179,6 @@ void dkMemBlockDestroy(DkMemBlock m) {
     if (g_working) std::printf("in use\n");
     if (b->second == g_block_kept) return;
     g_blocks.erase(b);
-    std::free(m);
 }
 void* dkMemBlockGetCpuAddr(DkMemBlock m) { if (!m) std::printf("none\n"); return m; }
 DkResult dkMemBlockFlushCpuCache(DkMemBlock, uint32_t, uint32_t) { return DkResult_Success; }
@@ -421,6 +428,10 @@ static const DkFence* g_writing;
 static const DkFence* g_last;                       // ... and the last one given
 static char g_stops;                                // the GPU stopped: f at the next wait, F at the next list given; ! it is
 extern "C" Result __real_nvGpuChannelGetErrorNotification(NvGpuChannel*, NvNotification* n) { *n = {0, 31, 0, 0xFFFF}; return 0; }
+extern "C" {                                        // (only for a picture's thread that does not end: there is none in here)
+void svcExitProcess(void) { std::exit(1); }
+}
+extern "C" void __real_diagAbortWithResult(Result) { std::printf("deko3d's own end\n"); std::exit(1); }
 extern "C" Result __real_nvGpuChannelGetErrorInfo(NvGpuChannel*, NvError* e) { *e = {1, {0x11, 0x01, 0x23456789, 2}}; return 0; }
 static void stops(char at) {                        // (deko3d asks the console then: Queue::checkError)
     if (g_stops != at) return;

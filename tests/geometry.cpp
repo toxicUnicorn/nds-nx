@@ -29,6 +29,8 @@ bool vram_sync(int, uint8_t*, uint32_t, bool) { return false; }
 void display_read3d_soon(bool) {}
 bool gpu2d_capture_soon() { return false; }
 bool gpu2d_abandoned() { return false; }
+int g_worker_faulty;                                // (no thread breaks down in here: tests/workers.py)
+void nds_worker_check_now() {}
 
 // ---- the other threads: they take work when there is some, late on purpose ---------------------------
 static std::atomic<bool> quit{false};

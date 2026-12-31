@@ -1,6 +1,7 @@
 // nds-nx — ndskit's coroutines for x86-64 Linux in a few lines of assembly: ucontext
 // asks the kernel at every switch, which would hide what the game's own work costs.
 #include "coro.h"
+#include "coro_depth.h"
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -8,7 +9,7 @@
 #include <cstring>
 #include <new>
 
-struct Coro { void* sp; CoroFunc f; void* arg; void* base; };
+struct Coro { void* sp; CoroFunc f; void* arg; void* base; size_t size; };
 extern "C" void nds_coro_swap(void** save, void* to);
 extern "C" void nds_coro_start();
 extern "C" [[noreturn]] void nds_coro_load(void* sp);
@@ -56,16 +57,21 @@ Coro* coro_new(CoroFunc f, void* arg, size_t stack) {
     stack = (stack + 15) & ~(size_t)15;
     uint8_t* base = (uint8_t*)std::aligned_alloc(16, stack);
     if (!base) return nullptr;                  // (the caller says so: nds_fatal, OUT_OF_MEMORY)
+    coro_depth_lay(base, stack, false);         // (the top MiB: the rest is not touched until it is used)
     uint64_t* top = (uint64_t*)(base + stack) - 9;  // (16-aligned at the call in nds_coro_start)
     for (int i = 0; i < 8; ++i) top[i] = 0;
-    Coro* c = new (std::nothrow) Coro{top, f, arg, base};
+    Coro* c = new (std::nothrow) Coro{top, f, arg, base, stack};
     if (!c) { std::free(base); return nullptr; }
     canary_set(base);
     top[4] = (uint64_t)c;                       // rbx
     top[6] = (uint64_t)&nds_coro_start;         // the return address
     return c;
 }
-void coro_switch(Coro* to) { Coro* from = g_self; g_self = to; nds_coro_swap(&from->sp, to->sp); }
+char* g_coro_floor;
+static void enter(Coro* to) { g_self = to; g_coro_floor = to->base ? coro_floor(to->base, to->size) : nullptr; }
+void coro_switch(Coro* to) { Coro* from = g_self; enter(to); nds_coro_swap(&from->sp, to->sp); }
 Coro* coro_self() { return g_self; }
+size_t coro_depth(const Coro* c) { return c->base ? coro_depth_seen(c->base, c->size, false) : 0; }
+bool coro_past_half(const Coro* c) { return c->base && c->size / 2 <= (1u << 20) && coro_depth_past(c->base, c->size, c->size / 2); }
 bool coro_stack_ok(const Coro* c) { return !c->base || canary_ok(c->base); }
-void coro_jump(Coro* to) { g_self = to; nds_coro_load(to->sp); }
+void coro_jump(Coro* to) { enter(to); nds_coro_load(to->sp); }

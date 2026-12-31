@@ -27,13 +27,21 @@ WORDS = """#include "end_words.h"
 int main(int argc, char** argv) {
     static char t[1024];
     for (int i = 1; i < argc; ++i) for (int saved = 0; saved < 3; ++saved)
-        std::printf("%s\\x01", end_words(t, sizeof t, argv[i], (EndSave)saved, "switch/nds-nx/ABCD", saved ? "0123456789ab; commit 1" : nullptr));
+    {
+        std::printf("%s\\x04", end_words(t, sizeof t, argv[i], (EndSave)saved, "switch/nds-nx/ABCD", saved ? "0123456789ab; commit 1" : nullptr));
+        // (as an argument of the program that shows them, and back)
+        static char arg[1500], small[100];
+        if (!words_packed(arg, sizeof arg, t) || words_packed(small, sizeof small, t) || std::strpbrk(arg, " \\n\\t\\r\\\"")) return 1;
+        words_unpacked(arg);
+        if (std::strcmp(arg, t)) return 1;
+    }
 }
 """
 
 
-def program(ends, wait=0):
-    """The ARM9: ten bytes into the backup memory, `wait` VBlanks, then (ends) a jump to where no code is, or on for ever."""
+def program(ends, wait=0, each=None):
+    """The ARM9: ten bytes into the backup memory, `wait` VBlanks (each: what is done in one), then (ends) a jump to where no
+    code is, or on for ever."""
     a = Prog(BASE9)
 
     def send(*data):
@@ -44,11 +52,15 @@ def program(ends, wait=0):
     send(2, 0, 0, *range(1, 11))
     a.li(4, wait + 1)
     a.label("frame")
+    if each:
+        each(a)
     a.wait(0x04000004, 0x01FF0000, 191 << 16)
     a.wait(0x04000004, 0x01FF0000, 192 << 16)
     a.dp("sub", 4, 4, imm=1, s=True)
     a.b("frame", cond=NE)
     if ends:
+        if each:                                        # (in the middle of a picture)
+            a.wait(0x04000004, 0x01FF0000, 100 << 16)
         a.li(0, 0x0E000000)
         a.word(0xE12FFF10)                              # bx r0
     a.label("on")
@@ -104,7 +116,7 @@ def main():
         with open(src, "w", encoding="utf-8") as f:
             f.write(WORDS)
         subprocess.run(["g++", "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror", "-I" + os.path.join(ROOT, "platform", "switch"), src, "-o", exe], check=True)
-        said = subprocess.run([exe, *KINDS, "ANOTHER"], capture_output=True, text=True, check=True).stdout.split("\x01")[:-1]
+        said = subprocess.run([exe, *KINDS, "ANOTHER"], capture_output=True, text=True, check=True).stdout.split("\x04")[:-1]
     check("the words: one for each kind and way of the save", (len(said), len(set(said))), (18, 18))
     check("... and another reason for each", len({t.split("\n")[2] for t in said}), 6)
     for k, t in enumerate(said):

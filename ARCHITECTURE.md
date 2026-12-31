@@ -114,6 +114,8 @@ rest as fast as before.
 | `tests/scenes.py` | Small 2D pictures and 3D jobs with the colours worked out by hand; the raster part against melonDS where it is built, else skipped; the VBlanks that bring a new 3D picture |
 | `tests/fuzz.py --minimise`, `--regressions` | A failing function reduced to the smallest one that still fails in the same way and kept in `tests/regressions/` with the optimisations that were off; all kept cases again, as they were kept |
 | `tests/lines.py` | The 2D engines' lines on other threads while a made-up game writes on: video memory, palettes, sprites, banks, captures, against each line drawn at once; with the threads held, so that a fault shows for certain; under the thread, address and undefined behaviour checkers; and faults put in on purpose |
+| `tests/workers.py` | A fault put into each of the program's other threads (the 2D's, the geometry's, the picture's) in each way there is, two at once, as the game saves, as it ends and while it does not answer: the run ends by itself, once, with the right kind, the save whole and the player told; `--inject DIR` puts the same into a copy for the console |
+| `tests/stacks.py`, `tests/log_writer.py`, `tests/abi.py` | How deep a stack went and a call that never ends; the log's thread, a card that stands still with it; code made for another runtime does not link, and both builders link with the same words |
 | `tests/props.py`, `tests/repeat.py` | Properties tried on made inputs (BLZ, a cartridge's tables, memory, RomFS, the order of changes to a build), a failure made small and its seed told; the same C++ on any number of threads |
 | `tests/installer.py` | The package and the Windows installer's whole life: only on a machine to throw away (GitHub's release check); `--self`: what needs none |
 | `tests/harness.py` | The checks themselves: what they count, what an empty or a hanging one is, what may leave GitHub as an artifact |
@@ -250,7 +252,8 @@ contexts) stops at the stack's edge.
 A stack is 16 MiB while there is plenty of memory, and all of it is taken at once: the Switch gives homebrew no memory by
 the page. The games tried have 9 to 117 threads. A program started from the Album has some
 440 MB in all, the cartridge's dump in it, so there a stack is 1 MiB (`coro_stack`). The deepest stack measured in 38 games is
-188 KiB, that of most of them under 8.
+188 KiB, that of most of them under 8. The log tells how deep they went (`stacks:`, `coro_depth.h`: words of a known pattern are
+laid through a new stack, and the deepest of them that is gone tells), and a call that never comes back ends the run as `STACK_OVERFLOW` before it is through the stack's floor.
 
 The SDK's context save is known by its shape (`saves_itself` in `discover.rs`), its load by the exception return. A
 The C library's `setjmp` is known by its shape as well (`is_setjmp`): a `longjmp` goes back to the call that waits for it, and
@@ -263,3 +266,16 @@ The `.nro` takes the dump from its own RomFS (or from beside itself), reads the 
 start screen, starts the machine with the chosen slot's save (`sdmc:/switch/nds-nx/<code>/`) and runs the loop: a frame
 of the machine, sound, autosave, the screen. On a fatal error the GPU is released too (`g_exit_hook`); otherwise the
 whole console would hang.
+
+**A fault on another thread.** The 2D, the geometry and the picture have threads of their own, and none of them ends the program: the
+fault is kept, and the game's thread, wherever it waits for them, tells it and ends the run (`nds_worker_check`). Whoever
+begins the end has it alone. The save is written first, then the report, then the GPU is given back. A thread that cannot go
+on is ended by `threadExit`; one that stands in a call to the GPU cannot be ended, and then the whole process goes instead of
+the GPU's memory being freed under it. A watch closes the process where giving the GPU back takes over 20 seconds.
+
+**The player's message** is shown by the same `.nro` started anew (`--say`): once deko3d is closed, libnx's console cannot have
+the screen again.
+
+**The log's lines** go to the card by a thread of their own (`log_writer.h`): a line takes the card some 2 ms, and a game that
+starts eighty threads at once lost a tenth of a second to them. All of it is out before the run's last lines. Where the card
+does not answer for three seconds, the rest is in `log-end.txt`.

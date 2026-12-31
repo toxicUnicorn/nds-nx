@@ -667,6 +667,7 @@ static void wait_until(uint32_t at) {
     PerfIn perf(PERF_3D_WAIT);
     ++g_gx_work.waits;
     for (int n = 0; !there();) {
+        nds_worker_check();
         if (gpu2d_abandoned()) return;
         { PerfIn mine(PERF_3D); if (gx_work(true)) continue; }
         gpu2d_relax(n++);

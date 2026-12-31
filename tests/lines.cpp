@@ -28,6 +28,9 @@ void nds_trace(const char*, ...) {}
 void nds_event_set(int, void (*)(uint64_t)) {}
 void nds_schedule(int, uint64_t) {}
 void nds_count_vblank() {}
+int g_worker_faulty;                                // (no thread breaks down in here: tests/workers.py)
+void nds_worker_check_now() {}
+void nds_guarded_fault() { throw; }
 void dma_event(int, int) {}
 void dma_line(int) {}
 void gx_reset() {}

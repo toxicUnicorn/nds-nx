@@ -19,6 +19,18 @@ inline const char* end_what(const char* kind) {
 
 enum EndSave { SAVE_LOST, SAVE_WRITTEN, SAVE_NONE };    // NONE: the game had not begun, nothing is said of a save
 
+// The words as one argument of a program, and back: what an argument cannot hold (a space, a line's end, a quote) as other
+// letters. Whether they fit in `room`.
+inline bool words_packed(char* to, size_t room, const char* words) {
+    size_t n = 0;
+    for (; words[n] && n + 1 < room; ++n) to[n] = words[n] == ' ' ? 1 : words[n] == '\n' ? 2 : words[n] == '"' ? 3 : words[n];
+    to[n] = 0;
+    return !words[n];
+}
+inline void words_unpacked(char* words) {
+    for (; *words; ++words) *words = *words == 1 ? ' ' : *words == 2 ? '\n' : *words == 3 ? '"' : *words;
+}
+
 // folder: the game's own on the SD card. build: nds_build_info (it begins with the ID), or nullptr. At most 78 letters in a
 // line.
 inline const char* end_words(char* to, size_t room, const char* kind, EndSave save, const char* folder, const char* build) {

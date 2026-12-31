@@ -54,6 +54,10 @@ pub fn root() -> Option<PathBuf> {
     from.into_iter().flatten().find_map(|d| d.ancestors().find(|a| has(a)).map(Path::to_path_buf))
 }
 
+/// Calls that pass through display_dk.cpp first (__wrap_...): what the console says of a GPU fault, and deko3d's own end of
+/// the program. The same in tools/build.py (tests/abi.py).
+const WRAPS: [&str; 3] = ["nvGpuChannelGetErrorNotification", "nvGpuChannelGetErrorInfo", "diagAbortWithResult"];
+
 /// How to call the Switch's compiler.
 pub struct Compiler {
     pub devkitpro: bool,
@@ -661,6 +665,7 @@ pub fn build(a: &Request, say: &(dyn Fn(&str) + Sync)) -> Result<PathBuf, String
         recompile::cartridge(&rom, &recomp, &opt, &mut log).map_err(|e| e.to_string())?;
         std::fs::write(&done, format!("{sum}\n{}", written(&recomp).map_err(io)?)).map_err(io)?;
     }
+    buildid::contract(&root, &recomp)?;
 
     let mut pic = a.icon.clone();
     if pic.is_none() {
@@ -748,6 +753,7 @@ pub fn build(a: &Request, say: &(dyn Fn(&str) + Sync)) -> Result<PathBuf, String
     let objs: String = list.iter().map(|j| quoted(&s(&j.obj)) + "\n").collect();
     let mut words: Vec<String> = cc.link.clone();
     words.push(format!("-Wl,-Map={}", s(&build.join("game.map"))));     // (kept with the ELF: diagnostics/builds/<id>/)
+    words.extend(WRAPS.map(|w| format!("-Wl,--wrap={w}")));
     words.extend(["-o".into(), s(&elf)]);
     words.extend(cc.before.iter().cloned());
     words.push(format!("@{}", s(&rsp)));

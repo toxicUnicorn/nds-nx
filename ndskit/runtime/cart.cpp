@@ -16,8 +16,10 @@
 #include "nds.h"
 #include <sys/stat.h>
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <thread>
 #include <vector>
 
 static std::vector<uint8_t> g_rom;
@@ -121,8 +123,34 @@ bool cart_open(const std::string& path) {
 }
 
 // Beside the old one first: a console that goes off meanwhile leaves one of them whole.
+// (whose the writing is: another thread comes here only as it ends the run for the game's, which does not answer, and may wake up)
+static std::atomic<std::thread::id> g_saver;
+// The game's thread is at g_save now. Another that ends the run for it looks at this after it has said so, and the game's looks for
+// that after it has set this: one of the two sees the other.
+static std::atomic<bool> g_writing{false};
+static bool g_torn;                                 // ... and stayed there: what there is, is half written
+struct Writing {
+    Writing() {
+        g_writing = true;
+        if (!nds_ended_elsewhere()) return;
+        g_writing = false;
+        for (;;) std::this_thread::sleep_for(std::chrono::seconds(1));
+    }
+    ~Writing() { g_writing = false; }
+};
+bool cart_saving() { return g_saver.load() != std::thread::id(); }
 void cart_save() {
+    if (!nds_at_home()) {
+        for (int ms = 0; g_writing && ms < 2000; ++ms) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        if (g_writing) {
+            g_torn = true;
+            nds_note("backup memory: not written, the game was in the middle of a write to it");
+            return;
+        }
+    }
     if (!g_save_dirty) return;
+    std::thread::id was;
+    if (!g_saver.compare_exchange_strong(was, std::this_thread::get_id()) && was != std::this_thread::get_id()) return;
     std::string part = g_save_path + ".part", fresh = g_save_path + ".new";
     FILE* s = std::fopen(part.c_str(), "wb");
     bool ok = s && std::fwrite(g_save.data(), 1, g_save.size(), s) == g_save.size();
@@ -136,10 +164,11 @@ void cart_save() {
         ok = !std::rename(fresh.c_str(), g_save_path.c_str());
     }
     if (ok) g_save_dirty = false;
+    g_saver = std::thread::id();
     nds_note(ok ? "backup memory written to %s" : "backup memory: %s cannot be written", g_save_path.c_str());
 }
 
-bool cart_saved() { return !g_save_dirty; }
+bool cart_saved() { return !g_save_dirty && !g_torn; }
 
 // Each frame: the save written once the game has left the backup memory alone for a second.
 void cart_autosave() {
@@ -250,6 +279,8 @@ static void guess_type(uint8_t cmd) {
 }
 
 static void backup_write(uint8_t cmd) {
+    nds_worker_check();
+    const Writing writing;
     if (g_guess) {
         guess_type(cmd);
         if (g_save.size() < 0x40000 && g_bk_past.size() < 4096) g_bk_past.push_back({cmd, g_bk_buf});

@@ -44,6 +44,7 @@
 #include <new>
 #include <set>
 #include <string>
+#include <thread>
 #include <unordered_set>
 #include <utility>
 
@@ -72,11 +73,45 @@ uint64_t nds_vblanks() { return g_vblanks; }
 void nds_count_vblank() { input_vblank(++g_vblanks); }
 
 // ---- logging -----------------------------------------------------------------------------
+bool (*g_log_hook)(const char*, size_t);
+void (*g_log_end)();
+void nds_log_end() {
+    static std::atomic<bool> in;
+    if (g_log_end && !in.exchange(true)) g_log_end();
+}
+void nds_line(const std::string& line) {
+    const std::string s = line + "\n";
+    if (!g_log_hook || !g_log_hook(s.data(), s.size())) std::fwrite(s.data(), 1, s.size(), stderr);
+}
 static void vlog(const char* tag, const char* fmt, va_list ap) {
     uint64_t t = nds_now();
+    if (g_log_hook) {
+        char line[1024];
+        int n = std::snprintf(line, sizeof line, "[%5llu:%03llu %s] ", (unsigned long long)(t / kFrameTicks), (unsigned long long)(t % kFrameTicks / kLineTicks), tag);
+        va_list again; va_copy(again, ap);
+        const int more = std::vsnprintf(line + n, sizeof line - n - 1, fmt, again);
+        va_end(again);
+        // (a longer one goes the same way: to stderr it would meet the host's thread in the file, and they write over one another)
+        const size_t all = (size_t)n + (size_t)std::max(more, 0) + 1;
+        char* const room = all < sizeof line ? line : (char*)std::malloc(all + 1);
+        if (room && room != line) {
+            std::memcpy(room, line, (size_t)n);
+            va_copy(again, ap);
+            std::vsnprintf(room + n, all + 1 - (size_t)n, fmt, again);
+            va_end(again);
+        }
+        char* const whole = room ? room : line;     // (no memory: its beginning)
+        const size_t size = room ? all : sizeof line - 1;
+        whole[size - 1] = '\n';
+        const bool taken = more >= 0 && g_log_hook(whole, size);
+        if (whole != line) std::free(whole);
+        if (taken) return;
+    }
     // (a line whole, whichever thread it is of)
     static std::mutex m;
-    std::lock_guard<std::mutex> l(m);
+    // (a thread that broke down in the middle of a line never gives it back: a second is waited, no more)
+    std::unique_lock<std::mutex> l(m, std::try_to_lock);
+    for (int n = 0; !l && n < 1000 && !l.try_lock(); ++n) std::this_thread::sleep_for(std::chrono::milliseconds(1));
     std::fprintf(stderr, "[%5llu:%03llu %s] ", (unsigned long long)(t / kFrameTicks),
                  (unsigned long long)(t % kFrameTicks / kLineTicks), tag);
     std::vfprintf(stderr, fmt, ap);
@@ -136,11 +171,15 @@ void (*g_session_hook)();
 
 // How the run ended, in the log's last line (`exit: KIND`): a log with none was cut short (INCOMPLETE_LOG).
 static const char* g_exit_kind = "GUEST_FATAL";
-void nds_exit_kind(const char* kind) { g_exit_kind = kind; }
+static std::atomic<const char*> g_worker_kind{"HOST_EXCEPTION"};        // ... for the fault of another thread
+static const std::thread::id g_home = std::this_thread::get_id();       // the game's thread (where the program starts)
+bool nds_at_home() { return std::this_thread::get_id() == g_home; }
+void nds_exit_kind(const char* kind) { if (nds_at_home()) g_exit_kind = kind; else g_worker_kind = kind; }
 
 // Kept from the start for a run out of memory: given back then, the report and the save can still be written.
 static void* g_reserve = std::malloc(4u << 20);
 void nds_out_of_memory() {
+    if (!nds_at_home()) { g_worker_kind = "OUT_OF_MEMORY"; return; }    // (the reserve is given back where it is needed)
     g_exit_kind = "OUT_OF_MEMORY";
     std::free(g_reserve);
     g_reserve = nullptr;
@@ -149,6 +188,12 @@ void nds_out_of_memory() {
 // An exception that nobody takes: no memory for one more vector, or for the cartridge itself. The program would be gone with
 // not a word in the log nor on the screen.
 [[noreturn]] static void ended_by_exception() {
+    if (!nds_at_home()) {
+        try {
+            if (auto e = std::current_exception()) std::rethrow_exception(e);
+        } catch (...) { nds_guarded_fault(); }
+        nds_worker_dead("HOST_EXCEPTION", "host: an exception nobody took");
+    }
     static std::atomic<bool> in;
     if (in.exchange(true)) std::_Exit(1);
     try {
@@ -162,19 +207,108 @@ void nds_out_of_memory() {
 }
 [[maybe_unused]] static const auto g_terminate = std::set_terminate(ended_by_exception);
 
+// Who ends the program: the first to come here, and another thread then stands still, till the program is gone.
+static std::atomic<std::thread::id> g_ender;
+static bool ending() { return g_ender.load() != std::thread::id(); }
+[[noreturn]] static void stand_still() { for (;;) std::this_thread::sleep_for(std::chrono::seconds(1)); }
+static bool g_closing, g_in_end;                     // (the game's thread's: nds_closing, and end_program)
+bool nds_ended_elsewhere() { return ending() && g_ender.load() != std::this_thread::get_id(); }
+static void end_is_mine() {
+    std::thread::id was;
+    if (!g_ender.compare_exchange_strong(was, std::this_thread::get_id()) && was != std::this_thread::get_id()) stand_still();
+}
+
+// Step by step, each once: a fault in one of them comes here again, and goes on with the next.
+[[noreturn]] static void end_program() {
+    end_is_mine();
+    g_in_end = true;
+    static int step;
+    static void (*told)(const char*, bool);
+    for (;;)
+        switch (step++) {
+        case 0: nds_log_end(); break;
+        case 1: cart_save(); break;                 // the player's save is not the fault's: keep it, before all that may go wrong
+        case 2:                                     // (the report's tables need memory; and the game's own state, with its thread out of it)
+            if (nds_at_home() && std::strcmp(g_exit_kind, "OUT_OF_MEMORY") != 0) report();
+            else input_record_flush();              // (its buffer is its own: no memory asked for)
+            break;
+        case 3: if (g_session_hook && nds_at_home()) g_session_hook(); break;
+        case 4:
+            nds_note("exit: %s", g_exit_kind);      // (the log's last line)
+            std::fflush(stderr);
+            told = g_told_hook;
+            break;
+        case 5:                                     // (twice: what it could not finish for a fault of its own; else there is nothing left)
+        case 6: if (g_exit_hook) g_exit_hook(); break;
+        case 7: if (told) told(g_exit_kind, cart_saved()); break;
+        default: std::_Exit(1);
+        }
+}
+
+// ---- a fault on another thread (nds.h) ---------------------------------------------------
+static struct { std::atomic<bool> claimed; const char* kind; char text[512]; } g_worker;
+int g_worker_faulty;
+void (*g_worker_gone)();
+
+void nds_worker_fault(const char* kind, const char* text) {
+    if (g_worker.claimed.exchange(true)) return;    // (the first is told: what comes after may well come of it)
+    g_worker.kind = kind;
+    std::snprintf(g_worker.text, sizeof g_worker.text, "%s", text);
+    __atomic_store_n(&g_worker_faulty, 1, __ATOMIC_RELEASE);
+}
+
+void nds_guarded_fault() {
+    try { throw; }
+    catch (const NdsWorkerFault&) {}                // (kept already)
+    catch (const std::bad_alloc&) { nds_worker_fault("OUT_OF_MEMORY", "no memory was left for something a thread of the program's own asked for"); }
+    catch (const std::exception& e) { nds_worker_fault("HOST_EXCEPTION", e.what()); }
+    catch (...) { nds_worker_fault("HOST_EXCEPTION", "host: an exception on a thread of the program's own"); }
+}
+
+void nds_worker_check_now() {
+    if (!nds_at_home()) return;
+    if (nds_ended_elsewhere()) stand_still();
+    if (g_closing || g_in_end) { gpu2d_abandon(); return; }     // (it waits for them as it ends, too: for this one's work no more)
+    end_is_mine();
+    gpu2d_abandon();                                // (what it was at is never done)
+    if (!std::strcmp(g_worker.kind, "OUT_OF_MEMORY")) nds_out_of_memory();
+    g_exit_kind = g_worker.kind;
+    nds_note("on another thread: %s", g_worker.text);
+    end_program();
+}
+
+void nds_worker_dead(const char* kind, const char* text) {
+    nds_worker_fault(kind, text);
+    auto gone = [] {
+        if (!g_worker_gone) stand_still();
+        gpu2d_gone();
+        g_worker_gone();
+        stand_still();
+    };
+    // (a slow card is no reason: three seconds from when the save is written, half a minute at most)
+    for (int all = 0, ms = 0; ms < 3000 && all < 30000; all += 5, ms = cart_saving() ? 0 : ms + 5) {
+        if (ending()) gone();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    end_is_mine();
+    gpu2d_abandon();
+    g_exit_kind = g_worker.kind;
+    nds_note("on another thread, and the game's does not answer: %s", g_worker.text);
+    end_program();
+}
+
 void nds_fatal(const char* fmt, ...) {
-    va_list ap; va_start(ap, fmt); vlog(tag(), fmt, ap); va_end(ap);
-    if (std::strcmp(g_exit_kind, "OUT_OF_MEMORY") != 0) report();   // (the report's tables need memory there is not)
-    else input_record_flush();                  // (its buffer is its own: no memory asked for)
-    cart_save();                                // the player's save is not the fault's: keep it
-    if (g_session_hook) g_session_hook();
-    nds_note("exit: %s", g_exit_kind);          // (the log's last line)
-    std::fflush(stderr);
-    // (each once: a fault in one of them comes here again, and is not to find things half given back)
-    auto told = std::exchange(g_told_hook, nullptr);
-    if (auto close = std::exchange(g_exit_hook, nullptr)) close();
-    if (told) told(g_exit_kind, cart_saved());
-    std::_Exit(1);
+    va_list ap; va_start(ap, fmt);
+    if (!nds_at_home()) {
+        char text[sizeof g_worker.text];
+        std::vsnprintf(text, sizeof text, fmt, ap);
+        va_end(ap);
+        nds_worker_fault(g_worker_kind, text);
+        throw NdsWorkerFault{};
+    }
+    vlog(tag(), fmt, ap);
+    va_end(ap);
+    end_program();
 }
 
 // ---- events ------------------------------------------------------------------------------
@@ -527,7 +661,7 @@ void nds_irq_raise(int cpu, int bit) {
 static int g_overflow;                  // the CPU whose thread's stack ran over (0: none)
 static void stack_check() {
     Coro* self = coro_self();
-    if (self != g_main_co && !coro_stack_ok(self)) {
+    if (self != g_main_co && (coro_low() || !coro_stack_ok(self))) {
         g_overflow = g_running ? g_running : 9;
         coro_jump(g_main_co);           // never back, nothing written on this stack
     }
@@ -642,7 +776,7 @@ void arm_poll(ArmContext& c) {
 #endif
     cpu.time += (uint64_t)(g_budget_start[i] - c.budget) * (c.cpu == 9 ? g_cfg.ticks9 : g_cfg.ticks7);
     c.budget = g_budget_start[i] = kBudget;
-    if (cpu.time >= g_qend) yield();
+    if (cpu.time >= g_qend || __builtin_expect(coro_low(), 0)) yield();     // (low: the run ends there)
     if (c.irq && !c.i) take_irqs(c);
 }
 
@@ -867,6 +1001,25 @@ static const char* mode_name(uint32_t m) {
     }
 }
 
+// The deepest that a guest thread's host stack ever was, of those there are now.
+static void told_depths() {
+    size_t most = 0, of = 0, n = 0;
+    int cpu = 0, num = 0;
+    for (int c : {9, 7})
+        for (const Thread* t : g_threads[ci(c)]) {
+            ++n;
+            if (size_t d = t->co ? coro_depth(t->co) : 0; d > most) { most = d; of = t->stack; cpu = c; num = t->num; }
+        }
+    if (most) nds_note("stacks: %zu threads; the deepest was %zu KiB of %zu, ARM%d's thread %d", n, (most + 1023) >> 10, of >> 10, cpu, num);
+}
+// Once a second or so: a stack more than half used is worth a line while the game still runs.
+static void watch_depths() {
+    for (int c : {9, 7})
+        for (const Thread* t : g_threads[ci(c)])
+            if (t->co && coro_past_half(t->co))
+                nds_once("deep stack", (uint32_t)c << 16 | (uint32_t)t->num, "ARM%d: thread %d has used more than half of its stack of %d KiB", c, t->num, (int)(t->stack >> 10));
+}
+
 static void report() {
     static bool once;
     if (once) return;
@@ -885,6 +1038,7 @@ static void report() {
             std::fprintf(stderr, "\n");
         }
     }
+    told_depths();
     for (int cpu : {9, 7}) {
         NdsCpu& p = nds_cpu(cpu);
         const ArmContext& c = p.c;
@@ -1150,6 +1304,7 @@ bool nds_run_frame() {
         std::memcpy(g_perf_last, g_perf_ticks, sizeof g_perf_last);
     }
     perf_to(PERF_OTHER);
+    nds_worker_check();
     uint64_t vbl = g_vblanks;
     while (!g_stop && g_vblanks == vbl) {
         g_qend = std::min(next_event(g_now + kQuantum), g_now + kQuantum);
@@ -1161,11 +1316,22 @@ bool nds_run_frame() {
         if (g_cfg.stop_vblanks && g_vblanks >= g_cfg.stop_vblanks) nds_stop("VBlank limit");
     }
     perf_frame();
+    if (g_vblanks % 64 == 0) watch_depths();
     return g_vblanks != vbl;
 }
 
+void nds_closing() {
+    end_is_mine();
+    g_closing = true;
+    cart_save();
+}
+
 void nds_finish() {
+    end_is_mine();
+    g_closing = false;
+    nds_worker_check();                         // (the last picture's thread may have broken down since)
     nds_note("stopped: %s", g_stop ? g_stop : "by the host");
+    nds_log_end();
     report();
     if (g_cfg.dump) dump();
     cart_save();

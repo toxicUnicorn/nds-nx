@@ -96,3 +96,9 @@ Local patches (nds-nx), to offer upstream:
    written, the player told.
 44. runtime/arm.h (ArmModule::saves), core.cpp, interp.cpp, recomp/__main__.py: a landing may be a call to setjmp too, found by
    the Rust core; a thread's context is noted as saved only at those that are the SDK's.
+45. runtime/machine.cpp, nds.h, gpu2d.cpp, gx.cpp, cart.cpp: a fault on a thread of the program's own is kept (nds_worker_fault)
+   and told by the game's thread, which alone ends the run (nds_worker_check, nds_closing); the save is written first of all.
+46. runtime/coro_depth.h, coro.h, coro.cpp, machine.cpp: how deep each stack went, in the log; a call that never ends is
+   STACK_OVERFLOW before it is through the stack's floor.
+47. runtime/machine.cpp: the notes' lines go by g_log_hook where the host has one, and to stderr once nds_log_end was called.
+48. runtime/core.cpp, recomp/__main__.py: the tables' form has a number (ABI, nds_runtime_abi_3): code made for another does not link.

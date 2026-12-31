@@ -96,3 +96,6 @@ bool coro_stack_ok(const Coro* c) {
 #endif
 
 Coro* coro_self() { return g_self; }
+size_t coro_depth(const Coro*) { return 0; }
+bool coro_past_half(const Coro*) { return false; }
+char* g_coro_floor;

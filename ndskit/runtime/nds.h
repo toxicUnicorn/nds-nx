@@ -46,10 +46,40 @@ void nds_out_of_memory();                                 // OUT_OF_MEMORY: the 
 // The build's own line (its id, commit, cartridge, flags), from build_info.cpp of a build of the tools; none elsewhere.
 extern "C" const char nds_build_info[] __attribute__((weak));
 [[noreturn]] void nds_fatal(const char* fmt, ...);
+// The host's way for the notes' lines (one whole each, with its end): false, or none, and they go to stderr at once. As a run
+// ends g_log_end is called first, once: what was given must be out, and from then on all goes to stderr.
+extern bool (*g_log_hook)(const char* line, size_t n);
+extern void (*g_log_end)();
+void nds_log_end();
+void nds_line(const std::string& line);                    // a line that is no note, in its place among them
+// A fault on a thread that is not the game's (the 2D's and the geometry's, the picture's). Only the game's thread ends the
+// program: it writes the save, gives the GPU back and joins the others, none of which a thread that is itself waited for may do.
+// So the other keeps what went wrong, the first of them, and is out of its work; the game's thread finds it in
+// nds_worker_check, which it calls wherever it waits for the others and at each frame, and ends the run there.
+struct NdsWorkerFault {};                                 // thrown by nds_fatal there
+bool nds_ended_elsewhere();                               // does another thread end the run?
+bool nds_at_home();                                       // is this the game's thread?
+void nds_worker_fault(const char* kind, const char* text);        // (kind: as nds_exit_kind's)
+extern int g_worker_faulty;                               // (nds_worker_check's alone)
+void nds_worker_check_now();
+inline void nds_worker_check() { if (__builtin_expect(__atomic_load_n(&g_worker_faulty, __ATOMIC_ACQUIRE), 0)) nds_worker_check_now(); }
+void nds_guarded_fault();                                 // (in a handler: keeps the exception being handled)
+template <class F> void nds_guarded(F&& work) {           // all of such a thread's work goes through here
+    try { work(); } catch (...) { nds_guarded_fault(); }
+}
+// ... and one that cannot go on nor go back (the processor's exception, an exception through a library that knows none): it
+// stands here till the game's thread has taken over, and is gone. Where that does not come in three seconds (it may wait for
+// something this one held), the run is ended from here, the GPU not given back.
+[[noreturn]] void nds_worker_dead(const char* kind, const char* text);
+// The host is about to give its things back as the run ends by itself: the game's thread is the one that ends it from here on, the
+// save is written, and what breaks down on another thread meanwhile is told by nds_finish (nds_worker_check does nothing till then).
+void nds_closing();
+extern bool g_left_behind;                                // a thread could not be ended: the host is not to leave as if there were none
+extern void (*g_worker_gone)();                           // the host's: ends the calling thread for good, so that a join returns
 void nds_coverage(const char* path);
 void nds_profile_write(const char* path);                 // NDS_PROFILE builds: what was measured (core.cpp)                      // the I/O registers, DMA modes and interrupts used, counted
 extern void (*g_session_hook)();                          // the host's summary of the run, before the log's exit line
-extern void (*g_exit_hook)();                             // called by nds_fatal before it leaves: the host's own things
+extern void (*g_exit_hook)();                             // called by nds_fatal before it leaves, twice: the host's own things
 // ... and then, once, with all given back and the log at its end: the player is told. saved: the card has all the game saved
 extern void (*g_told_hook)(const char* kind, bool saved);
 void nds_once(const char* what, uint32_t key, const char* fmt, ...);   // the first time only
@@ -262,7 +292,8 @@ void gpu2d_more(bool on);               // its threads do the geometry's work to
 void gpu2d_wake();                      // there is some (gx_pending)
 bool gpu2d_abandoned();
 void gpu2d_relax(int n);                // the nth turn of a wait for them: short at first, then the processor is given away
-void gpu2d_abandon();                   // a crash: the 2D threads are not waited for again              // a capture of the 3D is likely in the coming frame
+void gpu2d_abandon();                   // a crash: the 2D threads' work is not waited for again
+void gpu2d_gone();                      // on a thread about to be gone (nds_worker_dead): nothing if it is none of them              // a capture of the 3D is likely in the coming frame
 
 // ---- the geometry engine (gx.cpp) -----------------------------------------------------
 void gx_reset();
@@ -301,6 +332,7 @@ uint32_t cart_data_word(int cpu);       // 0x04100010
 bool cart_word_ready(int cpu);
 size_t cart_words_left();               // the words of the read not yet taken              // words of the card's read waiting, for this CPU (the one that started it)
 void cart_save();
+bool cart_saving();                     // it is being written now
 bool cart_saved();                      // nothing the game saved is left unwritten
 void cart_autosave();                                     // each frame: ... once the game has finished writing it
 

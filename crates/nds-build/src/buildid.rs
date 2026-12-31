@@ -64,6 +64,24 @@ pub fn runtime_abi(recomp: &Path) -> Option<u32> {
     t[at..].chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().ok()
 }
 
+/// Why code recompiled here is not for the runtime in root/ndskit, if it is not: said before the compiler and the linker
+/// are asked, which know it only as a symbol that is not there (core.cpp).
+pub fn contract(root: &Path, recomp: &Path) -> Result<(), String> {
+    let runtime = std::fs::read_to_string(root.join("ndskit").join("runtime").join("core.cpp")).ok().and_then(|t| {
+        t.split("nds_runtime_abi_").skip(1).find_map(|r| {
+            let n = r.trim_start_matches(|c: char| c.is_ascii_digit());
+            n.starts_with(" =").then(|| r[..r.len() - n.len()].parse::<u32>().ok())?
+        })
+    });
+    let code = runtime_abi(recomp);
+    if code.is_some() && code == runtime {
+        return Ok(());
+    }
+    let said = |n: Option<u32>| n.map_or("none".to_string(), |n| n.to_string());
+    Err(format!("the recompiler and the runtime are of different versions: the code is made for contract {}, ndskit/runtime beside this \
+                 program has {}. Install nds-nx again, whole", said(code), said(runtime)))
+}
+
 pub fn compiler_version(gxx: &Path) -> String {
     Command::new(gxx).arg("--version").output().ok()
         .and_then(|o| String::from_utf8_lossy(&o.stdout).lines().next().map(|l| l.trim().to_string())).unwrap_or_default()
@@ -193,6 +211,30 @@ mod tests {
         assert_eq!(left, ["000000000002", "000000000003", "000000000004", "ffffffffffff", "kept by hand"]);
         assert_eq!(std::fs::read(top.join("000000000004").join("game.elf")).unwrap(), b"elf");
         std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn code_for_another_runtime_is_told_apart() {
+        let d = std::env::temp_dir().join(format!("nds-contract-{}", std::process::id()));
+        let (rt, code) = (d.join("ndskit").join("runtime"), d.join("recomp"));
+        std::fs::create_dir_all(&rt).unwrap();
+        std::fs::create_dir_all(&code).unwrap();
+        std::fs::write(rt.join("core.cpp"), "// nds_runtime_abi_N, was nds_runtime_abi_8\nextern const int nds_runtime_abi_12 = 12;\n").unwrap();
+        for (n, fits) in [(12, true), (1, false), (11, false), (13, false)] {
+            std::fs::write(code.join("modules.cpp"), format!("extern const int nds_runtime_abi_{n};\nextern const int* const g_arm_abi = &nds_runtime_abi_{n};\n")).unwrap();
+            let said = contract(&d, &code);
+            assert_eq!(said.is_ok(), fits, "{n}: {said:?}");
+            assert!(fits || said.unwrap_err().contains(&format!("contract {n}, ndskit/runtime beside this program has 12")));
+        }
+        std::fs::write(code.join("modules.cpp"), "").unwrap();          // (made before there was a number)
+        assert!(contract(&d, &code).unwrap_err().contains("contract none"));
+        std::fs::remove_dir_all(&d).unwrap();
+        // the core this program is made with, and the runtime of the same commit
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
+        std::fs::create_dir_all(&code).unwrap();
+        std::fs::write(code.join("modules.cpp"), format!("nds_runtime_abi_{};", nds_core::recompile::ABI)).unwrap();
+        assert_eq!(contract(&root, &code), Ok(()));
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

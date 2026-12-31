@@ -835,6 +835,8 @@ std::atomic<bool> g_quit{false};
 std::mutex g_m;
 std::condition_variable g_cv;
 std::thread g_thr[2];
+std::atomic<std::thread::id> g_id[2];               // (each writes its own)
+std::atomic<bool> g_left[2];                       // it is at its end: a join returns at once
 int g_nwork;
 std::atomic<bool> g_abandoned{false};               // a crash: never waited for again (gpu2d_abandon)
 
@@ -866,6 +868,7 @@ void wake() {
 void run(int n) {
     if (g_thread_hook) g_thread_hook(1 + n);
     for (;;) {
+        if (g_abandoned) return;
         if (draw_one()) continue;                   // (a line first: the game may wait for it before the geometry)
         if (g_more.load(std::memory_order_relaxed) && gx_work()) continue;
         for (int i = 0; i < 500 && !work_left(); ++i) relax();
@@ -877,14 +880,40 @@ void run(int n) {
         if (g_quit.load() && !work_left()) return;
     }
 }
+void thread_of(int n) {
+    g_id[n] = std::this_thread::get_id();
+    nds_guarded([n] { run(n); });
+    g_left[n] = true;
+}
 }  // namespace
 
 void (*g_thread_hook)(int);
 void (*g_lines_hook)();
 
+// After a crash: each has let go of its work, or is given two seconds to. One that has not (or that is this one itself) is left.
+bool g_left_behind;
+static void let_go() {
+    g_quit = true;
+    {
+        // (one that broke down with it in its hands never gives it back)
+        std::unique_lock<std::mutex> l(g_m, std::try_to_lock);
+        for (int ms = 0; !l && ms < 500 && !l.try_lock(); ++ms) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        g_cv.notify_all();
+    }
+    for (int i = 0; i < g_nwork; ++i) {
+        if (!g_thr[i].joinable()) continue;
+        for (int ms = 0; ms < 2000 && !g_left[i] && g_thr[i].get_id() != std::this_thread::get_id(); ++ms) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        if (g_left[i]) g_thr[i].join(); else { g_thr[i].detach(); g_left_behind = true; }
+    }
+    g_nwork = 0;
+}
+void gpu2d_gone() {
+    for (int i = 0; i < 2; ++i) if (g_id[i].load() == std::this_thread::get_id()) g_left[i] = true;
+}
+
 void gpu2d_threads(int n) {
-    if (g_abandoned) return;
-    gpu2d_sync();
+    gpu2d_sync();                                   // (nothing, after a crash)
+    if (g_abandoned) { let_go(); return; }
     gx_settle();
     if (g_nwork) {
         { std::lock_guard<std::mutex> l(g_m); g_quit = true; g_cv.notify_all(); }
@@ -892,10 +921,10 @@ void gpu2d_threads(int n) {
         g_quit = false;
     }
     g_nwork = n < 0 ? 0 : n > 2 ? 2 : n;
-    for (int i = 0; i < g_nwork; ++i) g_thr[i] = std::thread([i] { run(i); });
+    for (int i = 0; i < g_nwork && i < 2; ++i) { g_left[i] = false; g_thr[i] = std::thread([i] { thread_of(i); }); }
 }
 
-// After a crash: the threads are left as they are (one may be the crashed one, its line never done).
+// After a crash: what they are at is not waited for (one may be the crashed one, its line never done).
 void gpu2d_abandon() { g_abandoned = true; }
 bool gpu2d_abandoned() { return g_abandoned; }
 void gpu2d_more(bool on) { g_more = on; }
@@ -925,6 +954,8 @@ void gpu2d_sync() {
     auto t0 = std::chrono::steady_clock::now();
     for (int n = 0; g_done.load(std::memory_order_acquire) != head;) {
         if (draw_one()) continue;                   // a line not yet taken: drawn here
+        nds_worker_check();                         // (one of them broke down: its line is never done)
+        if (g_abandoned) return;
         gpu2d_relax(++n);
     }
     g_2d_wait_ns += (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();

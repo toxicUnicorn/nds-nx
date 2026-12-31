@@ -15,6 +15,7 @@
 //                                             played again on the PC (tools/repro.py); .prev: the run before
 // What an earlier version kept in sdmc:/nds-nx/saves/<code>/ is copied over at the first start (and left there).
 #include "display.h"
+#include "log_writer.h"
 #include "end_words.h"
 #include "menu.h"
 #include "nds.h"
@@ -31,9 +32,11 @@ static const char kProbe[] = "sdmc:/switch/nds-nx-usb-probe.nro";
 #include "sample.h"
 static Sampler g_sampler;
 #endif
+static bool g_log_lost;                             // the log's thread could not write all it had
 static bool g_unattended;                           // ... and then nobody is there to press a button
 #include <switch.h>
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -42,6 +45,7 @@ static bool g_unattended;                           // ... and then nobody is th
 #include <sys/stat.h>
 
 void display_close();                              // display_dk.cpp
+void display_thread_gone();
 bool display_start_screen();
 void display_session_report();                     // the run's frame times, before the log's exit line
 void display_game_time(uint64_t ticks);
@@ -65,13 +69,28 @@ static void fail(const char* what) {
     consoleExit(nullptr);
 }
 
+// Once the display was open its screen cannot be had again: libnx's console gets two pictures through, then the console's
+// compositor has let go of the window (2349-0008, a new one of vi's too), and libnx ends the program for it, which takes the
+// homebrew menu down. So the words are given to this same program started anew, right after this one has left. No memory is
+// asked for: there may be none left.
+static char g_self[512];
+// ... and nothing is, where a thread still runs in this program or the GPU is not given back: the next one is started into the same
+// process, and falls over them. Then all of the process ends, the homebrew menu with it (called by libnx, the first of its end).
+extern "C" void userAppExit(void) { if (g_left_behind) svcExitProcess(); }
+static void say_after(const char* what) {
+    static char args[2048];
+    const int n = std::snprintf(args, sizeof args, "\"%s\" %s ", g_self, g_unattended ? "--say-alone" : "--say");
+    if (!g_self[0] || !envHasNextLoad() || n < 0 || n >= (int)sizeof args || !words_packed(args + n, sizeof args - n, what) || R_FAILED(envSetNextLoad(g_self, args)))
+        nds_note("the player is not told: no program can be started after this one");
+}
+
 // The game ended by a fault: said to the player, who else sees the homebrew menu come back and no word of why. (Its own
 // room: a stack may be what ran out, or the memory)
 static char g_folder[64], g_words[1024];
 static bool g_began;                                // the cartridge is in and its save read
 static void tell(const char* kind, bool saved) {
     audio_close();
-    fail(end_words(g_words, sizeof g_words, kind, !g_began ? SAVE_NONE : saved ? SAVE_WRITTEN : SAVE_LOST, g_folder, nds_build_info ? nds_build_info : nullptr));
+    say_after(end_words(g_words, sizeof g_words, kind, !g_began ? SAVE_NONE : saved ? SAVE_WRITTEN : SAVE_LOST, g_folder, nds_build_info ? nds_build_info : nullptr));
 }
 
 static bool exists(const std::string& p) {
@@ -111,9 +130,14 @@ alignas(16) u8 __nx_exception_stack[0x10000];
 u64 __nx_exception_stack_size = sizeof(__nx_exception_stack);
 
 void __libnx_exception_handler(ThreadExceptionDump* ctx) {
-    static bool in;
-    if (in) svcExitProcess();                       // a fault in the report itself
-    in = true;
+    nds_log_end();                                  // (what was given to the log before this is in it before this)
+    // (one of the program's other threads: the game's ends the run, and this one is gone. nds.h)
+    const bool home = nds_at_home();
+    static std::atomic<bool> in[2];
+    if (in[home].exchange(true)) {                  // a fault in the report itself; or of a second thread, the first told already
+        if (home) svcExitProcess();
+        nds_worker_dead("HOST_EXCEPTION", "");
+    }
     const uint64_t base = (uint64_t)&__start__, end = (uint64_t)&__rodata_start;
     auto at = [&](uint64_t a) { return a - base < end - base ? a - base : 0; };
     std::fprintf(stderr, "host: crash %u: pc +%lX, lr +%lX, sp %016lX, fault address %016lX (esr %08X)\n  calls:",
@@ -129,7 +153,8 @@ void __libnx_exception_handler(ThreadExceptionDump* ctx) {
     for (uint64_t i = 0, n = 0; i < words && n < 24; ++i)
         if (uint64_t o = at(((const uint64_t*)sp)[i])) { std::fprintf(stderr, " +%lX", (unsigned long)o); ++n; }
     std::fprintf(stderr, "\n");
-    gpu2d_abandon();                                // the crash may be in one of them
+    if (!home) nds_worker_dead("HOST_EXCEPTION", "host: the program itself went wrong (the lines above say where)");
+    gpu2d_abandon();                                // (what they are at is not waited for)
     nds_exit_kind("HOST_EXCEPTION");
     nds_fatal("host: the program itself went wrong (the lines above say where)");
 }
@@ -138,6 +163,17 @@ void __libnx_exception_handler(ThreadExceptionDump* ctx) {
 int main(int argc, char** argv) {
     romfsInit();
     std::string self = argc > 0 && argv[0] ? argv[0] : "sdmc:/switch/game.nro";
+    if (argc == 3 && (!std::strcmp(argv[1], "--say") || !std::strcmp(argv[1], "--say-alone"))) {    // (say_after)
+#ifdef NDS_REPLAY
+        g_unattended = !std::strcmp(argv[1], "--say-alone") && envHasNextLoad() && exists(kProbe) &&
+                       R_SUCCEEDED(envSetNextLoad(kProbe, (std::string("\"") + kProbe + "\"").c_str()));
+#endif
+        words_unpacked(argv[2]);
+        fail(argv[2]);
+        romfsExit();
+        return 0;
+    }
+    std::snprintf(g_self, sizeof g_self, "%s", self.size() < sizeof g_self ? self.c_str() : "");
     size_t dot = self.rfind('.');
     std::string base = dot == std::string::npos ? self : self.substr(0, dot);
     size_t slash = base.find_last_of('/');
@@ -277,6 +313,9 @@ int main(int argc, char** argv) {
     }
 #endif
     menu_read_banner(cfg.rom);
+    // (threadExit: past it, by the system's own call, libnx takes the thread for one that runs and keeps its stack mapped, and the
+    // next program to start finds the memory taken and is closed)
+    g_worker_gone = [] { display_thread_gone(); threadExit(); };
     g_exit_hook = display_close;                   // on a fatal error too the GPU is given back, or the console goes down
     g_session_hook = display_session_report;
     std::snprintf(g_folder, sizeof g_folder, id.size() < 40 ? "switch/nds-nx/%s" : "switch/nds-nx", id.c_str());
@@ -285,6 +324,7 @@ int main(int argc, char** argv) {
     if (ok && g_set.start_screen && !display_start_screen()) {
         nds_note("recording: none (left from the start screen)");
         nds_note("exit: NORMAL_EXIT");             // (left from the start screen: the log's last line)
+        nds_closing();
         display_close();
         romfsExit();
         return 0;
@@ -292,12 +332,29 @@ int main(int argc, char** argv) {
     cfg.save = slot_path(g_set.slot);
     if (!ok || !nds_boot(cfg) || !audio_open(true, "")) {
         nds_note("recording: none (the game did not start)");
+        nds_closing();
         display_close();
-        fail(("The game does not start. See " + log).c_str());
+        say_after(("The game does not start. See " + log).c_str());
         romfsExit();
         return 1;
     }
     g_began = true;
+    // the log's lines by a thread of their own, on whichever core has the time, behind all of the game's
+    static LogWriter& log_writer = *new LogWriter;
+    std::fflush(stderr);
+    if (log_writer.start(fileno(stderr), [] { svcSetThreadCoreMask(CUR_THREAD_HANDLE, 1, 7); svcSetThreadPriority(CUR_THREAD_HANDLE, 0x30); })) {
+        g_log_hook = [](const char* line, size_t n) { return log_writer.put(line, n); };
+        static const std::string late = cfg.out + "/log-end.txt";
+        std::remove(late.c_str());                 // (an earlier session's)
+        log_writer.elsewhere = [] {
+            FILE* f = std::fopen(late.c_str(), "w");
+            if (!f) return -1;
+            std::setvbuf(f, nullptr, _IOLBF, 1024);
+            stderr = f;                             // (this thread's, the one that ends the run: the report goes there too)
+            return fileno(f);
+        };
+        g_log_end = [] { g_log_lost = !log_writer.end(); if (log_writer.left()) g_left_behind = true; };
+    }
     // the game on this core (0), the DS's two 2D engines on the other two a homebrew may use
     g_thread_hook = [](int n) { svcSetThreadCoreMask(CUR_THREAD_HANDLE, n, 1u << n); };
     gpu2d_threads(2);
@@ -334,16 +391,18 @@ int main(int argc, char** argv) {
     if (g_replay.on) {
         const std::string v = g_replay.verdict();
         nds_note("replay: %s", v.c_str());
-        if (std::fflush(stderr) || std::ferror(stderr)) {      // (the log could not take it: said here, or it is lost)
+        nds_log_end();
+        if (std::fflush(stderr) || std::ferror(stderr) || g_log_lost) {      // (the log could not take it: said here, or it is lost)
+            nds_closing();
             audio_close();
             display_close();
-            fail(("The run's log cannot be written. " + v).c_str());
+            say_after(("The run's log cannot be written. " + v).c_str());
             nds_finish();
         }
     }
 #endif
-    // the console's things given back first (the GPU above all), then the save
+    nds_closing();                                 // the save first, then the console's things given back (the GPU above all)
     audio_close();
     display_close();
-    nds_finish();                                  // writes the save, then exits
+    nds_finish();                                  // the log's end, then exits
 }

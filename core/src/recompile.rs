@@ -41,7 +41,8 @@ pub struct Options {
 
 /// The version of the contract between the generated code and the runtime (ndskit/runtime/arm.h): raised with
 /// every change of arm.h that code made before cannot live with, together with core.cpp's nds_runtime_abi_N.
-pub const ABI: u32 = 2;
+/// (3: ArmModule says where a thread's context was saved, apart from the landings: `saves`.)
+pub const ABI: u32 = 3;
 
 /// What a run of the game showed (tools/profile.py): it only adds to what the analysis finds.
 #[derive(Default)]

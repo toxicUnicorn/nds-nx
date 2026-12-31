@@ -3,6 +3,7 @@
 // saves what the AAPCS64 says a callee keeps (x19-x30, d8-d15) on the
 // running stack, stores the stack pointer and loads the other's.
 #include "coro.h"
+#include "coro_depth.h"
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -11,7 +12,7 @@
 #include <unistd.h>
 #include <algorithm>
 
-struct Coro { void* sp; CoroFunc f; void* arg; void* stack; };
+struct Coro { void* sp; CoroFunc f; void* arg; void* stack; size_t size; };
 
 extern "C" void nss_coro_swap(void** save_sp, void* new_sp);
 extern "C" [[noreturn]] void nss_coro_load(void* new_sp);
@@ -107,9 +108,10 @@ size_t coro_stack(size_t most) {
 Coro* coro_new(CoroFunc f, void* arg, size_t stack) {
     stack = (stack + 15) & ~(size_t)15;
     void* mem = std::aligned_alloc(16, stack);
-    Coro* c = mem ? new (std::nothrow) Coro{nullptr, f, arg, mem} : nullptr;
+    Coro* c = mem ? new (std::nothrow) Coro{nullptr, f, arg, mem, stack} : nullptr;
     if (!c) { std::free(mem); return nullptr; }     // (the caller says so: nds_fatal, OUT_OF_MEMORY)
     canary_set(mem);
+    coro_depth_lay(mem, stack, true);
     // the first swap into it "returns" to the trampoline with x19 = the coroutine
     uint64_t* frame = (uint64_t*)((uint8_t*)c->stack + stack - 176);
     for (int i = 0; i < 22; ++i) frame[i] = 0;
@@ -119,12 +121,17 @@ Coro* coro_new(CoroFunc f, void* arg, size_t stack) {
     return c;
 }
 
+char* g_coro_floor;
+static void enter(Coro* to) { g_self = to; g_coro_floor = to->stack ? coro_floor(to->stack, to->size) : nullptr; }
+
 void coro_switch(Coro* to) {
     Coro* from = g_self;
-    g_self = to;
+    enter(to);
     nss_coro_swap(&from->sp, to->sp);
 }
 
 Coro* coro_self() { return g_self; }
-void coro_jump(Coro* to) { g_self = to; nss_coro_load(to->sp); }
+void coro_jump(Coro* to) { enter(to); nss_coro_load(to->sp); }
+size_t coro_depth(const Coro* c) { return c->stack ? coro_depth_seen(c->stack, c->size, true) : 0; }
+bool coro_past_half(const Coro* c) { return c->stack && coro_depth_past(c->stack, c->size, c->size / 2); }
 bool coro_stack_ok(const Coro* c) { return !c->stack || canary_ok(c->stack); }

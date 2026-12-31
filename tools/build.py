@@ -128,6 +128,11 @@ def words(args):
     return " ".join('"%s"' % slashes(a) if " " in a else slashes(a) for a in args).replace("$", "$$")
 
 
+# Calls that pass through display_dk.cpp first (__wrap_...): what the console says of a GPU fault, and deko3d's own end of the
+# program. The same in crates/nds-build/src/build.rs, for the players' program (tests/abi.py).
+WRAPS = ("nvGpuChannelGetErrorNotification", "nvGpuChannelGetErrorInfo", "diagAbortWithResult")
+
+
 def write_ninja(path, cc, recomp, opt, info=None, tools="", extra=()):
     rt, here = os.path.join(ROOT, "ndskit", "runtime"), os.path.join(ROOT, "platform", "switch")
     base = cc["compile"] + ["-ffunction-sections", "-fdata-sections", "-D__SWITCH__", "-DNDEBUG", "-DNDS_NO_DEBUG", "-std=gnu++20",
@@ -143,8 +148,8 @@ def write_ninja(path, cc, recomp, opt, info=None, tools="", extra=()):
            "rule cc", "  command = %s $flags -MD -MF $out.d -c $in -o $out" % words(([os.environ["NDS_CCACHE"]] if os.environ.get("NDS_CCACHE") else []) + [cc["gxx"]]),
            "  depfile = $out.d", "  deps = gcc", "  description = $what", "",
            # the objects in a list: hundreds of names do not fit a command line of Windows
-           # (and its map, kept with it: diagnostics/builds/<id>/; --wrap: display_dk.cpp, what the console says of a GPU fault)
-           "rule link", "  command = %s %s -Wl,-Map=game.map,--wrap=nvGpuChannelGetErrorNotification,--wrap=nvGpuChannelGetErrorInfo -o $out %s @$out.rsp %s" % (words([cc["gxx"]]), words(cc["link"]), words(cc["before"]), words(cc["libs"])),
+           # (and its map, kept with it: diagnostics/builds/<id>/)
+           "rule link", "  command = %s %s -Wl,-Map=game.map%s -o $out %s @$out.rsp %s" % (words([cc["gxx"]]), words(cc["link"]), "".join(",--wrap=" + w for w in WRAPS), words(cc["before"]), words(cc["libs"])),
            "  rspfile = $out.rsp", "  rspfile_content = $in_newline", "  description = linking", "",
            "game = " + words(game), "hot = " + words([x for x in game if x not in ("-O0", "-O1", "-Os")] + ["-O2"]),
            "own = " + words(own), "fast = " + words(own + ["-O3"]), ""]
@@ -312,6 +317,9 @@ def main():
             sys.exit(r.returncode)
         with open(done, "w") as f:
             f.write(h.hexdigest())
+    apart = buildid.contract(ROOT, recomp)
+    if apart:
+        sys.exit(apart)
 
     pic = a.icon
     if not pic and info["icon"]:
