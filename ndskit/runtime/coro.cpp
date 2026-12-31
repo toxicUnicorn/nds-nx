@@ -6,6 +6,8 @@
 #include <cstring>
 #include <new>
 
+size_t coro_stack(size_t most) { return most; }     // (the system gives the pages as they are touched)
+
 #ifdef _WIN32
 #include <windows.h>
 

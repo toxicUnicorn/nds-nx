@@ -3,12 +3,14 @@
     python3 tests/endings.py [--jobs N]         Needs g++, CMake, Ninja and core/bin/nds-core (Linux or WSL)
 
 A cartridge writes its backup memory and at once goes where there is no code; another plays on. The same with a card that
-does not take the save. The words themselves (platform/switch/end_words.h) are held to each kind of end.
+does not take the save; with no memory for the cartridge; with the small stacks of a host that has little memory. The words
+themselves (platform/switch/end_words.h) are held to each kind of end.
 
 Not checked: that the console shows them, and after a fault of its GPU. That is for the Switch."""
 import argparse
 import os
 import re
+import resource
 import subprocess
 import sys
 import tempfile
@@ -84,6 +86,20 @@ def main():
                         with open(save, "rb") as f:
                             got = f.read(10)
                     check(name + ": the save", got, bytes(range(1, 11)) if writable else b"")
+        # (exe, rom: the one that plays on) no memory for the cartridge itself: an exception nobody takes; and small stacks
+        big = os.path.join(out, "big.nds")
+        with open(rom, "rb") as f, open(big, "wb") as t:
+            t.write(f.read())
+            t.truncate(512 << 20)
+        for name, game, limit, env in (("no memory for the cartridge", big, 400 << 20, {}), ("stacks of 64 KiB", rom, 0, {"NDS_STACK_KB": "64"})):
+            d = os.path.join(out, name.replace(" ", "-"))
+            os.makedirs(d)
+            p = subprocess.run([exe, game, "20"], capture_output=True, text=True, timeout=60, env=runenv.clean(NDS_OUT=d, **env),
+                               preexec_fn=(lambda: resource.setrlimit(resource.RLIMIT_AS, (limit, limit))) if limit else None)
+            check(name + ": the player is told", re.findall(r"^told: (\w+)", p.stderr, re.M), ["OUT_OF_MEMORY"] if limit else [])
+            check(name + ": the log's end", re.findall(r"exit: (\w+)", p.stderr), ["OUT_OF_MEMORY"] if limit else [])
+            check(name + ": the exit code", p.returncode, int(limit > 0))
+            check(name + ": the log says so of the stacks", len(re.findall("each new one has a stack of 64 KiB", p.stderr)), int(not limit))
         src, exe = os.path.join(out, "words.cpp"), os.path.join(out, "words")
         with open(src, "w", encoding="utf-8") as f:
             f.write(WORDS)

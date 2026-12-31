@@ -146,6 +146,22 @@ void nds_out_of_memory() {
     g_reserve = nullptr;
 }
 
+// An exception that nobody takes: no memory for one more vector, or for the cartridge itself. The program would be gone with
+// not a word in the log nor on the screen.
+[[noreturn]] static void ended_by_exception() {
+    static std::atomic<bool> in;
+    if (in.exchange(true)) std::_Exit(1);
+    try {
+        if (auto e = std::current_exception()) std::rethrow_exception(e);
+    } catch (const std::bad_alloc&) {
+        nds_out_of_memory();
+        nds_fatal("no memory was left for something the program asked for");
+    } catch (...) {}
+    nds_exit_kind("HOST_EXCEPTION");
+    nds_fatal("host: an exception nobody took");
+}
+[[maybe_unused]] static const auto g_terminate = std::set_terminate(ended_by_exception);
+
 void nds_fatal(const char* fmt, ...) {
     va_list ap; va_start(ap, fmt); vlog(tag(), fmt, ap); va_end(ap);
     if (std::strcmp(g_exit_kind, "OUT_OF_MEMORY") != 0) report();   // (the report's tables need memory there is not)
@@ -202,6 +218,7 @@ struct Thread {
     bool left;                          // switched away from by an exception return (arm_exception_return)
     bool restart;                       // taken again for a new thread: to its base, then to its key
     std::vector<std::pair<const uint32_t*, uint32_t>> landings;   // of the calls in it that wait for one (ArmLanding)
+    size_t stack;                       // the host's, in bytes
     int nested;                         // places the analysis did not know, run one within another (arm_bad_return)
 };
 static const int kNested = 32;
@@ -209,6 +226,7 @@ static std::vector<Thread*> g_threads[2];
 static Thread* g_cur[2];
 static Coro* g_main_co;
 static const size_t kStack = 16u << 20;
+static size_t g_stacks;                 // the bytes of all of them
 static int g_restarts[2];
 
 // The SDK's threads come and go (a loader made for each scene, ended by OS_ExitThread); each of ours holds a host
@@ -312,7 +330,8 @@ static Thread* new_thread(int cpu, uint32_t key) {
         t->num = num;
         t->marker = 0x0F000000u + 16u * (uint32_t)num;
         t->key = key;
-        t->co = coro_new(thread_main, t, kStack);
+        t->stack = coro_stack(kStack);
+        t->co = coro_new(thread_main, t, t->stack);
     }
     bool listed = false;
     if (t && t->co) {
@@ -320,13 +339,16 @@ static Thread* new_thread(int cpu, uint32_t key) {
     }
     if (!listed) {                      // (nothing thrown on the way here: no memory may be left even for that)
         nds_out_of_memory();
-        nds_fatal("no memory for thread %d's stack (ARM%d, %d threads, %d MiB of stacks; %d taken again)", num, cpu,
-                  num + 1, (int)((g_threads[0].size() + g_threads[1].size() + 1) * (kStack >> 20)), g_restarts[ci(cpu)]);
+        nds_fatal("no memory for thread %d's stack (ARM%d, %d threads, %d MiB of stacks before it; %d taken again)", num, cpu,
+                  num + 1, (int)(g_stacks >> 20), g_restarts[ci(cpu)]);
     }
+    g_stacks += t->stack;
+    if (t->stack < kStack)
+        nds_once("small stack", 0, "threads: little memory is left, so from here each new one has a stack of %d KiB", (int)(t->stack >> 10));
     nds_trace("ARM%d: thread %d starts at %08X", cpu, t->num, key);
     if (t->num >= 8)                    // (a game's own threads are few: a count past them is worth a line in the log)
         nds_note("ARM%d: thread %d starts at %08X (%d MiB of stacks; %d threads taken again)", cpu, t->num, key,
-                 (int)(g_threads[ci(cpu)].size() * (kStack >> 20)), g_restarts[ci(cpu)]);
+                 (int)(g_stacks >> 20), g_restarts[ci(cpu)]);
     return t;
 }
 
@@ -832,7 +854,7 @@ static void run_cpu(int cpu) {
     coro_switch(g_cur[ci(cpu)]->co);
     if (g_overflow) {
         nds_exit_kind("STACK_OVERFLOW");
-        nds_fatal("the host stack of an ARM%d thread ran over its end (%d MiB)", g_overflow, (int)(kStack >> 20));
+        nds_fatal("the host stack of an ARM%d thread ran over its end (%d KiB)", g_overflow, (int)(g_cur[ci(g_overflow)]->stack >> 10));
     }
     perf_to(PERF_OTHER);
     g_running = 0;

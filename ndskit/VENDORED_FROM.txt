@@ -91,3 +91,8 @@ Local patches (nds-nx), to offer upstream:
 41. runtime/input.cpp: the logs of the sessions before the last two stay in logs/, 50 of them (session_begin).
 42. runtime/gpu2d.cpp: the scratch of a line is on the drawing thread's stack, not thread_local (Arm's GCC reads
    TPIDR_EL0 for it, which libnx leaves at 0).
+43. runtime/coro.h (coro_stack), machine.cpp: a new thread's stack is as large as the host has room for; the log says so.
+   An exception nobody takes (no memory, most of all) ends the run as a fault does: the reason in the log, the save
+   written, the player told.
+44. runtime/arm.h (ArmModule::saves), core.cpp, interp.cpp, recomp/__main__.py: a landing may be a call to setjmp too, found by
+   the Rust core; a thread's context is noted as saved only at those that are the SDK's.

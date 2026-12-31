@@ -247,8 +247,14 @@ written in AArch64 assembly: it saves the registers AAPCS64 makes the callee pre
 function of a new stack has `.cfi_undefined x30`, so that C++ exception unwinding (ndskit uses it to return to saved
 contexts) stops at the stack's edge.
 
+A stack is 16 MiB while there is plenty of memory, and all of it is taken at once: the Switch gives homebrew no memory by
+the page. A game has 12 threads or more from its start, one of those tried 117. A program started from the Album has some
+440 MB in all, the cartridge's dump in it, so there a stack is 1 MiB (`coro_stack`). The deepest stack measured in 38 games is
+188 KiB, that of most of them under 8.
+
 The SDK's context save is known by its shape (`saves_itself` in `discover.rs`), its load by the exception return. A
-program with a switch or an exception return of its own goes on too, slower: a place that names no known thread is run by
+The C library's `setjmp` is known by its shape as well (`is_setjmp`): a `longjmp` goes back to the call that waits for it, and
+the calls it jumps out of leave the host's stack. A program with a switch or an exception return of its own goes on too, slower: a place that names no known thread is run by
 the interpreter (`tests/roms_threads.py`).
 
 ## Start-up: `platform/switch/main_switch.cpp`

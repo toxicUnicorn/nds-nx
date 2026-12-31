@@ -44,9 +44,12 @@ extern Replay g_replay;                             // main_switch.cpp
 #include <deko3d.h>
 #include <switch.h>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <new>
 #include <string>
 #include <utility>
 #include <vector>
@@ -86,6 +89,13 @@ struct Block {
         DkMemBlock* at = std::find(std::begin(blocks), std::end(blocks), nullptr);
         if (at == std::end(blocks)) nds_fatal("display: more memory blocks than are kept count of");
         size = (bytes + DK_MEMBLOCK_ALIGNMENT - 1) & ~(DK_MEMBLOCK_ALIGNMENT - 1);
+        // (deko3d ends the program itself where there is no memory for a block, with nothing told: asked for beforehand,
+        // with 1 MiB more, for what it keeps of its own)
+        if (void* room = std::aligned_alloc(DK_MEMBLOCK_ALIGNMENT, size + (1u << 20))) std::free(room);
+        else {
+            nds_note("display: no memory for a block of %u KiB of the GPU's", size >> 10);
+            throw std::bad_alloc();                 // (on the picture's thread too: settle tells it; else ndskit's own end)
+        }
         DkMemBlockMaker mk;
         dkMemBlockMakerDefaults(&mk, dev, size);
         mk.flags = flags;
@@ -1604,9 +1614,14 @@ void wait_aside(Aside::Stage s) {
     aside.wait(s);
     aside_wait += armGetSystemTick() - t;
 }
+std::atomic<bool> aside_full;                       // no memory for something as a picture was made aside
 // All of it is made: the display is the game's thread's again. (At the end of a frame: until the screen takes the last one.)
 void settle() {
     aside.wait(Aside::DONE);
+    if (aside_full.exchange(false)) {
+        nds_out_of_memory();
+        nds_fatal("display: no memory was left for the picture");
+    }
     if (asked.kept) gpu2d_kept(asked.keep);
     asked.kept = false;
     asked.keep = -1;                                  // (told: the lines need not wait for the rest of the picture)
@@ -1619,7 +1634,8 @@ void aside_start() {
         try {
             if (std::exchange(rest, false)) send_held();
             else draw_frame(asked);
-        } catch (const GpuDead&) {}
+        } catch (const GpuDead&) {
+        } catch (const std::bad_alloc&) { aside_full = true; }      // (told by the game's thread: the save is its own)
         draw_time += armGetSystemTick() - t;
     }, [] {
         // (the third core, before the 2D's thread there: that has no line to draw as this begins, after the last of a frame)

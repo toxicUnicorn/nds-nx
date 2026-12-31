@@ -252,6 +252,12 @@ int main(int argc, char** argv) {
     static char logbuf[4096];                       // (its own: a write still goes out when memory has run out)
     std::setvbuf(stderr, logbuf, _IOLBF, sizeof logbuf);   // each line written at once: a crash keeps what came before it
     nds_note("session id: %016llx", (unsigned long long)session);
+    u64 memory = 0;
+    svcGetInfo(&memory, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0);
+    const AppletType started = appletGetAppletType();
+    nds_note("memory: %llu MiB for the program%s", (unsigned long long)(memory >> 20),
+             started == AppletType_Application || started == AppletType_SystemApplication ? "" :
+             ": started from the Album; over a game (R held as it starts) there is all of the console's");
     if (!kept) nds_note("logs: the log before the last session's could not be kept, and is lost");
     if (!moved_note.empty()) nds_note("saves: could not copy %s here; it is still there", moved_note.c_str());
 

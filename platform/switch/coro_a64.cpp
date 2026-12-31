@@ -8,6 +8,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <new>
+#include <unistd.h>
+#include <algorithm>
 
 struct Coro { void* sp; CoroFunc f; void* arg; void* stack; };
 
@@ -90,6 +92,16 @@ Coro* coro_main() {
     static Coro m;
     if (!g_self) g_self = &m;
     return &m;
+}
+
+// All of a stack is memory taken here, touched or not, and a game has 12 threads or more from its start. While there is
+// plenty each gets what it is asked for. A program started from the Album has some 440 MB in all, and the cartridge is in
+// it: there a stack is small, still many times what the deepest thread of the games tried has used (REVIEW.md).
+static const size_t kPlenty = 512u << 20, kSmall = 1u << 20;
+extern "C" char* fake_heap_end;
+size_t coro_stack(size_t most) {
+    const size_t left = (size_t)(fake_heap_end - (char*)sbrk(0));      // (what was given back below it is not counted)
+    return left > kPlenty + most ? most : std::min(most, kSmall);
 }
 
 Coro* coro_new(CoroFunc f, void* arg, size_t stack) {

@@ -51,6 +51,7 @@ void nds_note(const char* f, ...) { va_list a; va_start(a, f); std::vfprintf(std
 void nds_once(const char*, uint32_t, const char* f, ...) { va_list a; va_start(a, f); std::vfprintf(stderr, f, a); va_end(a); std::fputc('\n', stderr); }
 static void (*g_fatal)();                           // what is done of the game's end (ndskit's g_exit_hook)
 void nds_exit_kind(const char* kind) { std::printf("%s\n", kind); }
+void nds_out_of_memory() {}
 void nds_fatal(const char* f, ...) { va_list a; va_start(a, f); std::vfprintf(stderr, f, a); va_end(a); std::fputc('\n', stderr); if (g_fatal) g_fatal(); std::exit(1); }
 
 #define GL_ALL(X)                                                                                                             \

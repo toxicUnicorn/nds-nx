@@ -1,6 +1,7 @@
 // nds-nx — ndskit's coroutines for x86-64 Linux in a few lines of assembly: ucontext
 // asks the kernel at every switch, which would hide what the game's own work costs.
 #include "coro.h"
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -45,6 +46,12 @@ static bool canary_ok(const void* base) {
     return (w[0] & w[1]) == 0xA5A5A5A5A5A5A5A5ull && (w[0] | w[1]) == 0xA5A5A5A5A5A5A5A5ull;
 }
 Coro* coro_main() { static Coro m; if (!g_self) g_self = &m; return &m; }
+// (the system gives the pages as they are touched. NDS_STACK_KB: as little as the Switch gives when memory is short)
+size_t coro_stack(size_t most) {
+    const char* e = std::getenv("NDS_STACK_KB");
+    const int kb = e ? std::atoi(e) : 0;
+    return kb > 0 ? std::min(most, (size_t)std::max(kb, 32) << 10) : most;
+}
 Coro* coro_new(CoroFunc f, void* arg, size_t stack) {
     stack = (stack + 15) & ~(size_t)15;
     uint8_t* base = (uint8_t*)std::aligned_alloc(16, stack);
