@@ -94,8 +94,8 @@ Local patches (nds-nx), to offer upstream:
 43. runtime/coro.h (coro_stack), machine.cpp: a new thread's stack is as large as the host has room for; the log says so.
    An exception nobody takes (no memory, most of all) ends the run as a fault does: the reason in the log, the save
    written, the player told.
-44. runtime/arm.h (ArmModule::saves), core.cpp, interp.cpp, recomp/__main__.py: a landing may be a call to setjmp too, found by
-   the Rust core; a thread's context is noted as saved only at those that are the SDK's.
+44. runtime/arm.h (ArmModule::saves), core.cpp, interp.cpp, recomp/__main__.py: a landing may be a call to setjmp too, or to a
+   game's own change of stacks, found by the Rust core; a thread's context is noted as saved only at those that are the SDK's.
 45. runtime/machine.cpp, nds.h, gpu2d.cpp, gx.cpp, cart.cpp: a fault on a thread of the program's own is kept (nds_worker_fault)
    and told by the game's thread, which alone ends the run (nds_worker_check, nds_closing); the save is written first of all.
 46. runtime/coro_depth.h, coro.h, coro.cpp, machine.cpp: how deep each stack went, in the log; a call that never ends is

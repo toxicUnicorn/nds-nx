@@ -252,12 +252,13 @@ contexts) stops at the stack's edge.
 A stack is 16 MiB while there is plenty of memory, and all of it is taken at once: the Switch gives homebrew no memory by
 the page. The games tried have 9 to 117 threads. A program started from the Album has some
 440 MB in all, the cartridge's dump in it, so there a stack is 1 MiB (`coro_stack`). The deepest stack measured in 38 games is
-188 KiB, that of most of them under 8. The log tells how deep they went (`stacks:`, `coro_depth.h`: words of a known pattern are
+184 KiB, that of most of them under 16. The log tells how deep they went (`stacks:`, `coro_depth.h`: words of a known pattern are
 laid through a new stack, and the deepest of them that is gone tells), and a call that never comes back ends the run as `STACK_OVERFLOW` before it is through the stack's floor.
 
 The SDK's context save is known by its shape (`saves_itself` in `discover.rs`), its load by the exception return. A
-The C library's `setjmp` is known by its shape as well (`is_setjmp`): a `longjmp` goes back to the call that waits for it, and
-the calls it jumps out of leave the host's stack. A program with a switch or an exception return of its own goes on too, slower: a place that names no known thread is run by
+The C library's `setjmp` is known by its shape as well (`is_setjmp`), and so is a game's own change from one of its tasks to
+another (`changes_stacks`: the registers and lr kept on one stack, then taken from another): a `longjmp`, or a task that comes
+back, goes to the call that waits for it, and the calls it leaves are gone from the host's stack. A program with a switch or an exception return of its own goes on too, slower: a place that names no known thread is run by
 the interpreter (`tests/roms_threads.py`).
 
 ## Start-up: `platform/switch/main_switch.cpp`

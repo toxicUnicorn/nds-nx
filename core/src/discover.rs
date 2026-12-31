@@ -1185,7 +1185,7 @@ impl<'a> Program<'a> {
             self.data.clear();
         }
         self.returns_twice = self.order.iter().filter(|f| self.saves_itself(f)).map(|f| f.entry).collect();
-        let setjmps: Set<u32> = self.order.iter().filter(|f| self.is_setjmp(f)).map(|f| f.entry).collect();
+        let leaves: Set<u32> = self.order.iter().filter(|f| self.is_setjmp(f) || self.changes_stacks(f)).map(|f| f.entry).collect();
         for f in &self.order {
             let calls = f.insns(&self.mem).filter(|i| matches!(i.op, Op::Bl | Op::Blx));
             let mut backs: Vec<u32> = Vec::new();
@@ -1193,7 +1193,7 @@ impl<'a> Program<'a> {
                 let (Some(to), back) = (i.target, i.pc + i.size as u32) else { continue };
                 if self.returns_twice.contains(&to) {
                     self.saves.insert(back);
-                } else if !setjmps.contains(&to) {
+                } else if !leaves.contains(&to) {
                     continue;
                 }
                 backs.push(back);
@@ -1309,6 +1309,36 @@ impl<'a> Program<'a> {
             && save.reglist & 1 << 15 == 0
             && (zero.op, zero.rd, zero.imm) == (Op::Mov, Some(0), Some(0))
             && (back.op, back.rm) == (Op::Bx, Some(14))
+    }
+
+    /// A game's own change from one of its tasks to another: it keeps r4-r11 and lr on the stack and sp in memory, takes another
+    /// sp, the registers from there, and goes where that one was. What it was called by goes on when another change comes back:
+    /// so its calls are waited for as setjmp's are. Without that the one gone back to ran inside of the task it was left for, and
+    /// that inside of the one before (the host's stack grew with each task that came and went). (One that keeps lr elsewhere is
+    /// a task's way back alone: what called it is gone with the task's calls, and nothing waits there.)
+    fn changes_stacks(&self, f: &Function) -> bool {
+        const KEPT: u16 = 0x0FF0;
+        let i: Vec<Insn> = f.insns(&self.mem).take(40).collect();
+        let Some((last, body)) = i.split_last() else { return false };
+        if f.thumb || i.len() == 40 || !last.writes_pc() || body.iter().any(|i| i.writes_pc()) || i.iter().any(|i| i.cond != AL) {
+            return false;
+        }
+        let taken = |i: &Insn| (i.op, i.rd) == (Op::Str, Some(13)) && i.rn != Some(13);
+        let pushes_lr = |i: &&Insn| i.rn == Some(13) && i.writeback && (i.op == Op::Stm && i.reglist & 1 << 14 != 0 || (i.op, i.rd) == (Op::Str, Some(14)));
+        if !body.iter().take_while(|i| !taken(i)).any(|i| pushes_lr(&i)) {
+            return false;
+        }
+        // (a register that has had this function's own sp: no other's)
+        let own = |r: u8| body.iter().any(|i| i.rd == Some(r) && (i.rn == Some(13) || i.rm == Some(13)) && i.op.is_data());
+        let mut steps = i.iter();
+        steps.any(|i| (i.op, i.rn) == (Op::Stm, Some(13)) && i.writeback && i.reglist & KEPT == KEPT)
+            && steps.any(taken)
+            && steps.any(|i| match i.op {
+                Op::Ldr => i.rd == Some(13) && i.rn != Some(13),
+                Op::Mov => i.rd == Some(13) && i.rm.is_some_and(|r| r != 13 && !own(r)),
+                _ => false,
+            })
+            && steps.any(|i| (i.op, i.rn) == (Op::Ldm, Some(13)) && i.writeback && i.reglist & KEPT == KEPT)
     }
 
     fn clean_descent(&mut self, a: u32, thumb: bool, minimum: usize) -> bool {
@@ -1632,6 +1662,36 @@ mod tests {
         ]);
         assert_eq!(found(&p), [(0, vec![0, 4, 8]), (0x14, vec![0x14, 0x18])]);
         assert!(p.functions().iter().all(|f| !f.conflict));
+    }
+
+    #[test]
+    fn calls_to_a_change_of_stacks_are_waited_for() {
+        // push {lr}; bl 0x10; pop {pc}; between functions; then the callee
+        let of = |callee: &[u32]| run(&[&[0xE92D_4000, 0xEB00_0001, 0xE8BD_8000, 0xE1A0_0000][..], callee].concat()).landings;
+        // push {lr}; push {r4-r11}; str sp, [r3]; mov sp, r2; pop {r4-r11}; bx r1
+        let to = [0xE52D_E004, 0xE92D_0FF0, 0xE583_D000, 0xE1A0_D002, 0xE8BD_0FF0, 0xE12F_FF11];
+        // push {r4-r11, lr}; str sp, [r3]; ldr sp, [r2]; pop {r4-r11, pc}
+        let either = [0xE92D_4FF0, 0xE583_D000, 0xE592_D000, 0xE8BD_8FF0];
+        for callee in [&to[..], &either[..]] {
+            assert_eq!(of(callee).get(&0x0200_0000), Some(&vec![0x0200_0008]));
+        }
+        let with = |k: usize, insn: u32| { let mut c = to; c[k] = insn; c };
+        for (what, callee) in [
+            ("r11 not kept", with(1, 0xE92D_07F0)),
+            ("lr kept elsewhere: a task's way back", with(0, 0xE584_E000)),
+            ("sp not kept", with(2, 0xE583_4000)),
+            ("sp kept on itself", with(2, 0xE58D_D000)),
+            ("its own sp", with(3, 0xE1A0_D00D)),
+            ("no other sp", with(3, 0xE1A0_4002)),
+            ("the registers not from there", with(4, 0xE8B0_0FF0)),
+            ("on a condition", with(3, 0x01A0_D002)),
+            ("the registers taken before the other sp", [to[0], to[1], to[2], to[4], to[3], to[5]]),
+            ("the registers left there", with(4, 0xE89D_0FF0)),
+        ] {
+            assert!(of(&callee).is_empty(), "{what}");
+        }
+        // push {r4-r11, lr}; mov r11, sp; str sp, [r0]; mov sp, r11; pop {r4-r11, pc}
+        assert!(of(&[0xE92D_4FF0, 0xE1A0_B00D, 0xE580_D000, 0xE1A0_D00B, 0xE8BD_8FF0]).is_empty(), "its own sp again");
     }
 
     #[test]

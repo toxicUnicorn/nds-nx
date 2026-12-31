@@ -17,12 +17,16 @@ their shape (machine.cpp, discover.rs: saves_itself), and a program may have its
   own_many        20 threads that a handler interrupts and takes up again, their contexts in no form the runtime knows,
                   while it leaves another 600 for good: none of the 20 is taken for a new one, and the 600 go
   far_jump        the C library's setjmp and longjmp, as a game's own scheduler has them: %d tasks, each on a stack of its
-                  own and two calls deep, end by a longjmp to the loop that called them: the host's stack does not grow"""
+                  own and two calls deep, end by a longjmp to the loop that called them: the host's stack does not grow
+  own_tasks       three tasks with a stack each, which a loop goes to in turn by a change of stacks of the game's own, and
+                  which come back to it from two calls deep, %d times in all: nor does it here
+  own_ring        three such tasks that go to one another in a ring, by one function for all and from one place, so that
+                  each comes back to the address the others wait at, with another sp"""
 from roms_memory import cartridge_of
 from romkit import BASE7, BASE9, EQ, GE, IE, IF, IME, LT, NE, SHARED, Cases, Prog, call, idle7
 
 TURNS, JUMPS = 3000, 60000
-__doc__ %= (TURNS, JUMPS)
+__doc__ %= (TURNS, JUMPS, JUMPS)
 STACK = 0x02340000
 SVC, SYS = 0xD3, 0xDF                                   # interrupts off
 
@@ -135,6 +139,118 @@ def far_jump():
     a.dp("mov", 0, 0, rm=1, s=True)
     a.dp("mov", 0, 0, imm=1, cond=EQ)
     a.bx(14)
+    a.pool()
+    return a, idle7()
+
+
+def own_tasks():
+    a = Prog(BASE9)
+    slots, now = [SHARED + 0x100 + 16 * k for k in range(3)], SHARED + 0x140       # (sp, pc of each; the loop's sp, the one gone to)
+    for k, at in enumerate(slots):
+        a.put(at, STACK + 0x1000 * k)
+        a.li(1, "task%d" % k)
+        a.li(0, at)
+        a.str_(1, 0, 4)
+        a.put(SHARED + 4 * k, 0)
+    a.li(4, JUMPS // 3)
+    a.dp("mov", 5, 0, imm=5)
+    a.dp("mov", 6, 0, rm=13)
+    a.label("loop")
+    for at in slots:
+        a.li(0, at)
+        call(a, "go")
+    a.dp("sub", 4, 4, imm=1, s=True)
+    a.b("loop", cond=NE)
+    a.dp("sub", 6, 6, rm=13)                            # sp as it was
+    for k in range(3):
+        a.li(0, SHARED + 4 * k)
+        a.ldr(7 + k, 0)
+    a.finish([(4, 0, "eq"), (5, 5, "eq"), (6, 0, "eq")] + [(7 + k, JUMPS // 3 * (k + 1), "eq") for k in range(3)])
+    for k in range(3):
+        a.label("task%d" % k)                           # never returns
+        a.dp("mov", 4, 0, imm=k + 1)
+        a.li(5, SHARED + 4 * k)
+        a.label("more%d" % k)
+        a.ldr(0, 5)
+        a.dp("add", 0, 0, rm=4)
+        a.str_(0, 5)
+        call(a, "deep%d" % k)
+        a.b("more%d" % k)
+        a.label("deep%d" % k)
+        a.word(0xE92D4008)                              # push {r3, lr}
+        call(a, "back")
+        a.word(0xE8BD8008)                              # pop {r3, pc}
+    a.label("go")                                       # go(r0: a slot), back when that one is
+    a.word(0xE52DE004)                                  # push {lr}
+    a.word(0xE92D0FF0)                                  # push {r4-r11}
+    a.li(3, now)
+    a.word(0xE583D000)                                  # str sp, [r3]
+    a.str_(0, 3, 4)
+    a.ldr(1, 0, 4)
+    a.ldr(2, 0)
+    a.word(0xE1A0D002)                                  # mov sp, r2
+    a.word(0xE8BD0FF0)                                  # pop {r4-r11}
+    a.bx(1)
+    a.label("back")
+    a.word(0xE92D0FF0)
+    a.li(3, now)
+    a.ldr(0, 3, 4)
+    a.word(0xE580D000)                                  # str sp, [r0]
+    a.str_(14, 0, 4)
+    a.word(0xE593D000)                                  # ldr sp, [r3]
+    a.word(0xE8BD0FF0)
+    a.word(0xE49D1004)                                  # pop {r1}
+    a.bx(1)
+    a.pool()
+    return a, idle7()
+
+
+def own_ring():
+    a = Prog(BASE9)
+    slots = [SHARED + 0x100 + 4 * k for k in range(3)]  # (the sp of each)
+    for k in range(3):
+        a.put(SHARED + 4 * k, 0)
+    for k in (1, 2):                                    # as "swap" leaves one: r4-r11, then where it goes on
+        at = STACK + 0x1000 * k
+        a.li(0, at)
+        a.li(1, "task%d" % k)
+        a.str_(1, 0, 32)
+        a.put(slots[k], at)
+    a.li(4, JUMPS // 3)
+    a.dp("mov", 5, 0, imm=5)
+    a.dp("mov", 6, 0, rm=13)
+    a.label("loop")
+    a.li(0, slots[0])
+    a.li(1, slots[1])
+    call(a, "hop")
+    a.dp("sub", 4, 4, imm=1, s=True)
+    a.b("loop", cond=NE)
+    a.dp("sub", 6, 6, rm=13)
+    for k in (1, 2):
+        a.li(0, SHARED + 4 * k)
+        a.ldr(6 + k, 0)
+    a.finish([(4, 0, "eq"), (5, 5, "eq"), (6, 0, "eq")] + [(6 + k, JUMPS // 3 * (k + 1), "eq") for k in (1, 2)])
+    for k in (1, 2):
+        a.label("task%d" % k)
+        a.dp("mov", 4, 0, imm=k + 1)
+        a.li(5, SHARED + 4 * k)
+        a.label("more%d" % k)
+        a.ldr(0, 5)
+        a.dp("add", 0, 0, rm=4)
+        a.str_(0, 5)
+        a.li(0, slots[k])
+        a.li(1, slots[(k + 1) % 3])
+        call(a, "hop")
+        a.b("more%d" % k)
+    a.label("hop")                                      # hop(r0: whose sp to keep, r1: whose to take)
+    a.word(0xE92D4008)                                  # push {r3, lr}
+    call(a, "swap")
+    a.word(0xE8BD8008)                                  # pop {r3, pc}
+    a.label("swap")
+    a.word(0xE92D4FF0)                                  # push {r4-r11, lr}
+    a.word(0xE580D000)                                  # str sp, [r0]
+    a.word(0xE591D000)                                  # ldr sp, [r1]
+    a.word(0xE8BD8FF0)                                  # pop {r4-r11, pc}
     a.pool()
     return a, idle7()
 

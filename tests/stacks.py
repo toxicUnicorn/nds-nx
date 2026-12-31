@@ -81,11 +81,12 @@ def main():
         check("past the end", (code, half <= 1, end), (1, True, ["STACK_OVERFLOW"]))
         check("... and the report has it", len(told) == 1 and 190 <= told[0][0] < 256, True)
         check("past the end of 1 MiB, at once", ran(game, 30, 1024)[::3], (1, ["STACK_OVERFLOW"]))
-        # a scheduler's tasks, each left by a longjmp
-        tasks, _ = roms_threads.far_jump()
-        game = gpu_loads.played(out, "tasks", a.jobs, 0, None, tasks)
-        soon, late = ran(game, 2, 1024), ran(game, 200, 1024)
-        check("sixty thousand tasks: no deeper than after the first", (soon[0], late[0], late[1]), (0, 0, soon[1]))
+        # a scheduler's tasks, each left by a longjmp, or by a change of stacks of its own
+        for what, make in (("tasks", roms_threads.far_jump), ("changes", roms_threads.own_tasks), ("in a ring", roms_threads.own_ring)):
+            game = gpu_loads.played(out, what, a.jobs, 0, None, make()[0])
+            soon, late = ran(game, 2, 1024), ran(game, 200, 1024)
+            check("sixty thousand %s: no deeper than after the first" % what, (soon[0], late[0], late[1], [k < 32 for k, _ in soon[1]]), (0, 0, soon[1], [True]))
+            print("%s: %s KiB" % (what, soon[1]))
     print("cases: %d run, %d failed" % (check.run, check.failed))
     return check.failed != 0
 
