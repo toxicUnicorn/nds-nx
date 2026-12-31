@@ -24,6 +24,8 @@ The idea and the look of the menus come from [3ds-nx](https://github.com/Olmectr
 >
 > - **On the Switch:** results depend on the game and the build. The [compatibility table](https://github.com/toxicUnicorn/nds-nx/blob/main/COMPATIBILITY.md) shows which
 >   build each game was played with.
+> - **v1.1.0:** performance and stability. In automatic runs on the Switch, handheld at 5x and stock clocks, 38 games averaged about
+>   60 FPS. The runs were short and mostly of a game's beginning; docked mode, 6x and sound were not tested.
 > - **v1.0.4:** a fix for games built by the Windows program that crash as they start. Checked on the PC, not yet on the console.
 >   Build your games again: those built earlier keep the fault.
 > - **v1.0.3:** stability and recompiler accuracy: a game's functions are found more exactly, and less of its code is left to
@@ -305,12 +307,11 @@ The architecture: static recompilation (AOT), an interpreter for code that was n
 of the game (PGO). A profile is there for speed, and a game does not need one to run. There will be
 no JIT.
 
-None of this is in v1.0.4, and version numbers are tentative:
+None of this is in v1.1.0:
 
-1. Check v1.0.4 on the console: that games start, the world map and a level of New Super Mario Bros. at 1x and 6x, then the text in Dragon Quest IX, the shadows in Zelda, and the speed of display captures.
-   Then the pace of Animal Crossing, GoldenEye's speed and FPS at the highest resolution. Play the games not yet tested.
+1. More of each game on the console: docked mode, 6x, sound and long play, where the automatic runs of v1.1.0 did not go.
 2. Hardware accuracy and speed, by what those runs show, each fix with a small test of its own.
-3. Analog control and Lua scripts for controls (v1.1), then scripts from the community (v1.2).
+3. Analog control and Lua scripts for controls, then scripts from the community.
 4. The window and a package for GNU/Linux.
 5. Savestates, DS wireless and the microphone.
 

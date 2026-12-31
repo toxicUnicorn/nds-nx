@@ -4,6 +4,56 @@
 
 What each version changed, newest first. How each game plays: [COMPATIBILITY.md](COMPATIBILITY.md).
 
+## 1.1.0 (31 December 2026)
+
+**Performance & Stability Update.** Install 1.1.0 and **build your games again**: updating nds-nx alone changes nothing in a
+`.nro` built earlier. The saves on the card stay.
+
+In automatic runs on the Switch, handheld, at 5x and stock clocks, 38 games averaged about 60 FPS. What that does and does
+not say is below, under "Tested".
+
+Speed:
+
+- The 3D costs the GPU much less: decoded textures are kept and used again, most polygons have short shaders, what is hidden or clear all
+  over is not worked out, and a scene is drawn again only when something in it has changed.
+- The picture is made on another core while the game goes on with its next frame, and the 3D's geometry is shared between
+  cores. A game no longer waits for the 2D at each line it changes.
+- The games' own code is cheaper: registers live in variables, the main memory is reached by a shorter way, and overlays
+  that a game unpacks itself are recompiled too (all 366 of Golden Sun: Dark Dawn's are such).
+- Lines of the log are written to the card by a thread of their own.
+
+Pictures:
+
+- A game with 3D on both screens no longer jerks above 1x: a captured picture is kept at the scale it was drawn at.
+- A screen shown live and captured in turn no longer flickers a step lighter and darker.
+- Fog, edge marking and toon colours are read right on the Switch. Mosaic of backgrounds and sprites.
+
+Stability:
+
+- Games with a scheduler of their own no longer leave calls on the stack, which grew as they were played: Metal Slug 7 and
+  Kirby Super Star Ultra.
+- With little memory a game's threads take smaller stacks, and want of memory is told instead of the game closing without a
+  word. Tried with 360 MB, about what a start from the Album leaves; a start from the Album itself was not. A cartridge of 256 MB or more still needs all of the console's memory: start it over a game (R held).
+- When a fault is noticed, on any thread or in the GPU, nds-nx tries to write the save first, then says in the log and on the
+  screen what it was. A card or a GPU that stands still for good can still hold it up.
+- The ARM9's DMA no longer writes over the memory that is the processor's own, as on the DS.
+
+Building:
+
+- Code made for another version of the runtime is told apart and refused, with the reason said.
+
+Tested:
+
+- The 38 games were played by recorded buttons, from 1 to 19 minutes each and mostly at their beginning, by a build shortly
+  before this one. **No game was played through.** Their averages were 59.99 to 60.06 FPS; single slow frames remain where a
+  game loads or starts a scene (Golden Sun's slowest hundredth of frames runs at 43 FPS).
+- With the last changes 11 of them were run again, Metal Slug 7 for 33 minutes, and three saved and loaded.
+- Not tested: docked mode, 6x, sound, long play by hand.
+- A player reported that Ninja Gaiden Dragon Sword closes after its prologue. It was not seen here. Little memory may be
+  the cause and is mended, but **this is not confirmed**. If it still happens, please open an issue with the log.
+
+How each game was seen: [COMPATIBILITY.md](COMPATIBILITY.md).
+
 ## 1.0.4 (27 December 2026)
 
 A fix for games that crash as they start. The new code is checked on the PC, not yet on the console. **Install 1.0.4 and
