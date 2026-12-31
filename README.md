@@ -236,7 +236,7 @@ The game's folder on the SD card, `sdmc:/switch/nds-nx/<game code>/`, holds what
 
 | File | What it is |
 |---|---|
-| `log.txt` | the session's notes. Search for `exit:`: when that line is there, it says how the session ended. It is not always the last line; `log.txt.prev`: the session before |
+| `log.txt` | the session's notes. Search for `exit:`: when that line is there, it says how the session ended. It is not always the last line; `log.txt.prev`: the session before; `log-end.txt`, seldom there: the end of a log whose file the card no longer took |
 | `input.txt` | what was pressed, frame by frame: the session can be played again on the PC (`tools/repro.py`); not there when the session ended before the game started. Its session number is the log's |
 | `session.sav` | the save as the session began, when there was one (it is your save: share it only if you want to) |
 

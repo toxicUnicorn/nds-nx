@@ -12,36 +12,36 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 |---|---|---|---|---|---|---|---|---|---|---|
 | Brain Age: Train Your Brain in Minutes a Day! | ANDE USA | 🟢 Playable | start of the game, 2.5 min, automatic run | 60 (1% low 56.5) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
 | Castlevania: Dawn of Sorrow | ACVE USA | 🟢 Playable | start of the game, 2.6 min, automatic run | 60 (1% low 55.8) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
-| Chrono Trigger | YQUE USA | 🟢 Playable | start of the game, 4.5 min, automatic run | 60 (1% low 57.1) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Chrono Trigger | YQUE USA | 🟢 Playable | start of the game, 4.5 min, automatic run | 60 (1% low 58.9) | ✅ | — | — | handheld (5x) | `c04b064 (unreleased)` | 2026-12-31 |
 | Dragon Quest IX: Sentinels of the Starry Skies | YDQE USA | 🟢 Playable | start of the game, 4.4 min, automatic run | 60 (1% low 54.9) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
 | Final Fantasy III | AFFE USA | 🟢 Playable | start of the game, 3.7 min, automatic run | 60 (1% low 49.7) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
 | Final Fantasy IV | YF4E USA | 🟢 Playable | start of the game, 4.9 min, automatic run | 60 (1% low 51.1) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
-| Fire Emblem: Shadow Dragon | YFEE USA | 🟢 Playable | start of the game, 2.5 min, automatic run | 60 (1% low 50.7) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Fire Emblem: Shadow Dragon | YFEE USA | 🟢 Playable | start of the game, 2.5 min, automatic run | 60 (1% low 56.6) | ✅ | — | — | handheld (5x) | `c04b064 (unreleased)` | 2026-12-31 |
 | GoldenEye 007 | BJCE USA | 🟢 Playable | start of the game, 1.3 min, automatic run | 60 (1% low 39.4) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
-| GTA: Chinatown Wars | YGXE USA | 🟢 Playable | start of the game, 3.5 min, automatic run | 60 (1% low 55.1) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
+| GTA: Chinatown Wars | YGXE USA | 🟢 Playable | start of the game, 3.5 min, automatic run | 60 (1% low 58.1) | ✅ | — | — | handheld (5x) | `c04b064 (unreleased)` | 2026-12-31 |
 | Inazuma Eleven | YEEP EUR | 🟢 Playable | start of the game, 4.4 min, automatic run | 60 (1% low 56.5) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
 | Kingdom Hearts Re:coded | BK9E USA | 🟢 Playable | start of the game, 3.9 min, automatic run | 60 (1% low 53.2) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| Kirby Super Star Ultra | YKWE USA | 🟢 Playable | start of the game, 2.2 min, automatic run | 60 (1% low 56.3) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Kirby Super Star Ultra | YKWE USA | 🟢 Playable | start of the game, 2.2 min, automatic run | 60 (1% low 57.8) | ✅ | — | ✅ | handheld (5x) | `770d13c (unreleased)` | 2026-12-31 |
 | Mario & Luigi: Bowser's Inside Story | CLJE USA | 🟢 Playable | start of the game, 7.3 min, automatic run | 60 (1% low 54.7) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
-| Mario Kart DS | AMCE USA | 🟢 Playable | start of the game, 1.7 min, automatic run | 60 (1% low 50.2) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
-| Metal Slug 7 | YM7E USA | 🟢 Playable | start of the game, 1.7 min, automatic run | 60 (1% low 47.9) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Mario Kart DS | AMCE USA | 🟢 Playable | start of the game, 1.7 min, automatic run | 60 (1% low 53.4) | ✅ | — | — | handheld (5x) | `c04b064 (unreleased)` | 2026-12-31 |
+| Metal Slug 7 | YM7E USA | 🟢 Playable | start of the game, 33 min, automatic run | 60 (1% low 52.4) | ✅ | — | — | handheld (5x) | `770d13c (unreleased)` | 2026-12-31 |
 | Metroid Prime Hunters | AMHE USA rev 1 | 🟢 Playable | start of the game, 3.9 min, automatic run | 60 (1% low 48.2) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
 | New Super Mario Bros. | A2DE USA | 🟢 Playable | start of the game, 4.7 min, automatic run | 60 (1% low 55.7) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| Ninja Gaiden Dragon Sword | YNGE USA | 🟢 Playable | start of the game, 19 min, automatic run | 60 (1% low 56.4) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
-| Phoenix Wright: Ace Attorney | AGYE USA | 🟢 Playable | start of the game, 2.5 min, automatic run | 60 (1% low 56.2) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Ninja Gaiden Dragon Sword | YNGE USA | 🟢 Playable | start of the game, 19.4 min, automatic run | 60 (1% low 58.7) | ✅ | — | — | handheld (5x) | `770d13c (unreleased)` | 2026-12-31 |
+| Phoenix Wright: Ace Attorney | AGYE USA | 🟢 Playable | start of the game, 2.5 min, automatic run | 60 (1% low 58.3) | ✅ | — | ✅ | handheld (5x) | `c04b064 (unreleased)` | 2026-12-31 |
 | Radiant Historia | BRJE USA | 🟢 Playable | start of the game, 2.9 min, automatic run | 60 (1% low 53) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
 | Rhythm Heaven | YLZE USA | 🟢 Playable | start of the game, 4.5 min, automatic run | 60 (1% low 56.1) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
 | Ridge Racer DS | ARRE USA/EUR | 🟢 Playable | start of the game, 40.7 min, by hand | 59.97 (1% low 33.5) | — | — | — | handheld (5x) | `v1.0.4, 19924c11a388` | 2026-12-28 |
 | Sonic Rush | ASCE USA | 🟢 Playable | start of the game, 2.5 min, automatic run | 60 (1% low 56.5) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
 | Star Fox Command | ASFE USA | 🟢 Playable | start of the game, 3.2 min, automatic run | 60 (1% low 50.2) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
 | Super Mario 64 DS | ASME USA | 🟢 Playable | start of the game, 6.8 min, automatic run | 60 (1% low 56.2) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| The Legend of Zelda: Phantom Hourglass | AZEE USA | 🟢 Playable | start of the game, 1.4 min, automatic run | 60 (1% low 53.3) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| The Legend of Zelda: Phantom Hourglass | AZEE USA | 🟢 Playable | start of the game, 1.4 min, automatic run | 60 (1% low 54.9) | ✅ | — | — | handheld (5x) | `c04b064 (unreleased)` | 2026-12-31 |
 | The Legend of Zelda: Spirit Tracks | BKIE USA rev 1 | 🟢 Playable | start of the game, 1.2 min, automatic run | 60 (1% low 50) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| WarioWare: Touched! | AZWE USA | 🟢 Playable | start of the game, 3.9 min, automatic run | 60 (1% low 55.8) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| WarioWare: Touched! | AZWE USA | 🟢 Playable | start of the game, 3.9 min, automatic run | 60 (1% low 57.6) | ✅ | — | ✅ | handheld (5x) | `c04b064 (unreleased)` | 2026-12-31 |
 | Xenosaga I & II | AXSJ JPN | 🟢 Playable | start of the game, 3.3 min, automatic run | 60 (1% low 57.2) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
 | Yoshi's Island DS | AYWE USA rev 1 | 🟢 Playable | start of the game, 0.8 min, automatic run | 60.1 (1% low 57.3) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
 | Front Mission | AFOE USA | 🔵 Opens well | introduction, 2.5 min, automatic run | 60 (1% low 56.6) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| Golden Sun: Dark Dawn | BO5E USA | 🔵 Opens well | introduction, 9.4 min, automatic run | 60 (1% low 42.6) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Golden Sun: Dark Dawn | BO5E USA | 🔵 Opens well | introduction, 9.4 min, automatic run | 60 (1% low 42.7) | ✅ | — | — | handheld (5x) | `770d13c (unreleased)` | 2026-12-31 |
 | Pokémon Black Version 2 | IREO USA/EUR | 🔵 Opens well | introduction, 4.4 min, automatic run | 60 (1% low 51.5) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
 | Pokémon Diamond | ADAE USA rev 5 | 🔵 Opens well | introduction, 4.4 min, automatic run | 60 (1% low 56.8) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
 | Pokémon HeartGold | IPKE USA | 🔵 Opens well | introduction, 4.4 min, automatic run | 60 (1% low 53.7) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
@@ -61,7 +61,7 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 - Seen with an earlier build: v1.0.1, max, docked (6x → 5x), Playable: 59.9 FPS on average. 60 FPS with one dip, no crash. Before that: v0.5.0, max, docked (6x), In-game: Crashes after the prologue: no memory for a coroutine's stack.
 
 **Chrono Trigger**
-- An automatic run on the console, 4.5 min: the opening film, the world map and the hero's home. No crash; 17 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
+- An automatic run on the console, 4.5 min: the opening film, the world map and the hero's home. No crash; 17 screenshots of the same run on e84abba looked through, no fault seen. Sound, loading a save and docked mode were not checked.
 - Seen with an earlier build: v1.0.1, handheld (4x), Playable: 60 FPS on average. Plays well handheld and docked. The logged session was handheld with the CPU at 1963 MHz; the docked one is the player's word. Before that: v0.5.0, max, docked, Playable: About 10 minutes played, docked, 60 FPS, no crash.
 
 **Dragon Quest IX: Sentinels of the Starry Skies**
@@ -78,8 +78,8 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 - Seen with an earlier build: v1.0.1, max, docked (6x), Playable: 60 FPS on average. 60 FPS in play. Before that: 60 FPS at 4x (21 Dec 2026).
 
 **Fire Emblem: Shadow Dragon**
-- An automatic run on the console, 2.5 min: the prologue and the tutorial battles. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
-- One frame of 141 ms; the slowest 10 s average 59.5 FPS.
+- An automatic run on the console, 2.5 min: the prologue and the tutorial battles. No crash; 10 screenshots of the same run on e84abba looked through, no fault seen. Sound, loading a save and docked mode were not checked.
+- One frame of 62 ms, as it starts 84 threads at once (141 ms before).
 
 **GoldenEye 007**
 - An automatic run on the console, 1.3 min: the menu, the opening and the start of the first mission. No crash; 5 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
@@ -87,7 +87,7 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 - Seen with an earlier build: v1.0.1, max, docked (6x), Minor issues: 45.5 FPS on average. FPS drops at stock clocks: eight of the log's nine samples are at 33-53 FPS. Before that: v0.5.0, max, docked (6x → 4x), Minor issues: At stock clocks 43-58 FPS; with the CPU overclocked, 60. Before that: 40-45 FPS at 4x, CPU load 110-140 % (21 Dec 2026).
 
 **GTA: Chinatown Wars**
-- An automatic run on the console, 3.5 min: the opening, the escape from the sunk car and driving through the city. No crash; 14 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
+- An automatic run on the console, 3.5 min: the opening, the escape from the sunk car and driving through the city. No crash; 14 screenshots of the same run on e84abba looked through, no fault seen. Sound, loading a save and docked mode were not checked.
 - Seen with an earlier build: v1.0.1, max, docked (6x → 4x), Minor issues: 57.3 FPS on average. FPS drops at the maximum: down to 34 FPS at 6x in the log. With automatic lowering of the resolution, 60. A slight dip in the first cutscene. Whether automatic lowering was on then is not known.
 
 **Inazuma Eleven**
@@ -99,7 +99,7 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 - Seen with an earlier build: v0.5.0, max, docked (6x), Minor issues: FPS drops in some cutscenes (interpreted code, up to 78 ms a frame); fine in play.
 
 **Kirby Super Star Ultra**
-- An automatic run on the console, 2.2 min: the first stage of Spring Breeze. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
+- An automatic run on the console, 2.2 min: the first stage of Spring Breeze. No crash; 8 screenshots of the same run on e84abba looked through, no fault seen. A save was written and loaded in a second run. Sound and docked mode were not checked.
 - Seen with an earlier build: v1.0.1, max, docked (6x), Playable: 60 FPS on average. 60 FPS at the fixed maximum.
 
 **Mario & Luigi: Bowser's Inside Story**
@@ -107,12 +107,12 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 - Seen with an earlier build: v1.0.1, max, docked (6x), Playable: 60 FPS on average. 60 FPS at the fixed maximum.
 
 **Mario Kart DS**
-- An automatic run on the console, 1.7 min: the menus and a race into its second lap. No crash; 6 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
+- An automatic run on the console, 1.7 min: the menus and a race into its second lap. No crash; 6 screenshots of the same run on e84abba looked through, no fault seen. Sound, loading a save and docked mode were not checked.
 - The change to the next track of a Grand Prix is not in this run.
 - Seen with an earlier build: v1.0.1, max, docked (6x → 4x), Minor issues: 57.4 FPS on average. Courses were completed, no crash. FPS drops at the fixed maximum: down to 38 FPS at 6x in the log. With automatic lowering of the resolution races run at 60, but the course preview still dips. Before that: v0.5.0, max, docked (5x), In-game: Crashes going on to the next track of a Grand Prix (the log ends as the ARM7 runs 0600C180, in VRAM, interpreted). Before that: At 4x: drops to about 30 at a race's start; transparent karts (fixed since), then artifacts and an FPS drop in the course flyover with dual-screen capture (fix not yet seen on the console) (Dec 2026).
 
 **Metal Slug 7**
-- An automatic run on the console, 1.7 min: the first mission. No crash; 6 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
+- An automatic run on the console, 33 min: the first mission's fights again and again, as far as its cave. No crash; 6 screenshots of another run, of 1.7 min on e84abba, looked through, no fault seen. Sound, loading a save and docked mode were not checked.
 - Seen with an earlier build: v1.0.1, max, docked (6x), Playable: 60 FPS on average. 60 FPS at the fixed maximum. Before that: v0.5.0, max, docked (6x), Minor issues: FPS drops in the menus (screen captures take most of the frame); fine in play. Before that: FPS drops (Dec 2026).
 
 **Metroid Prime Hunters**
@@ -124,11 +124,11 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 - Seen with an earlier build: v1.0.3, max, handheld (5x), mixed clocks, Minor issues: 51.8 FPS on average. The player still sees FPS drop on the world map at the maximum resolution, and finds it smooth with raised clocks. The log, handheld at a fixed 5x, means of 10 s each: 34.74 and 35.56 FPS at stock clocks, waiting for the GPU some 15 ms a frame. With only the CPU raised: 35.72. With the GPU and the memory raised too: 59.05. The last three (35.56, 35.72, 59.05) have similar geometry counts: 2,333 polygons a frame, 543 to 546 of them kept. The first (34.74) has some more, and the 10 s after them (60.01) far fewer, so those are not compared. The average here is of the whole session, at all its clocks. Not repeated yet, and this build is not v1.0.4. Before that: v1.0.1, max, docked (6x → 5x), Minor issues: 56.8 FPS on average (1% low 45.7). About 51 FPS on the world map at 6x, waiting for the GPU; 60 with automatic lowering of the resolution, and 60 in levels at the fixed maximum. Before that: v0.5.0, max, docked (6x), Minor issues: FPS drops on the world map (waiting for the GPU); fine in levels.
 
 **Ninja Gaiden Dragon Sword**
-- An automatic run on the console, 19 min: the whole prologue with its boss and the start of the next chapter. No crash; 77 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
-- A player reported (version unknown) that it closed after the prologue and went back to the Album menu. That was not seen here: v1.0.4 plays through this place too when it has all of the console's memory. With as little as a start from the Album leaves, it ran out of memory: start games over another game, with R held.
+- An automatic run on the console, 19.4 min: the whole prologue with its boss and the start of the next chapter. No crash; 77 screenshots of the same run on e84abba looked through, no fault seen. Sound, loading a save and docked mode were not checked.
+- A player reported (version unknown) that it closed after the prologue and went back to the Album menu. That was not seen here: v1.0.4 plays through this place too when it has all of the console's memory. With as little as a start from the Album leaves, v1.0.4 ran out of memory at its start; f302c3d played the whole recording with it.
 
 **Phoenix Wright: Ace Attorney**
-- An automatic run on the console, 2.5 min: the talks of the first episode and a save. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
+- An automatic run on the console, 2.5 min: the talks of the first episode and a save. No crash; 10 screenshots of the same run on e84abba looked through, no fault seen. A save was written and loaded in a second run. Sound and docked mode were not checked.
 
 **Radiant Historia**
 - An automatic run on the console, 2.9 min: the title, the prologue and the castle. No crash; 11 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
@@ -154,7 +154,7 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 - Seen with an earlier build: v1.0.1, max, docked (6x → 4x → 3x), Minor issues: 58.3 FPS on average. FPS drops at the fixed maximum: down to 44 FPS at 6x in the log, waiting for the GPU. With automatic lowering of the resolution, 60. Not tried with raised clocks. Before that: 60 FPS at stock clocks, occasional drops in the intro (21 Dec 2026).
 
 **The Legend of Zelda: Phantom Hourglass**
-- An automatic run on the console, 1.4 min: the title, the opening and the first island. No crash; 158 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
+- An automatic run on the console, 1.4 min: the title, the opening and the first island. No crash; 158 screenshots of the same run on e84abba looked through, no fault seen. Sound, loading a save and docked mode were not checked.
 - Link's shadow is there in each of a dense series of screenshots: the older flicker is gone.
 - Seen with an earlier build: v1.0.1, max, docked (6x → 3x–4x), mixed clocks, Minor issues: 46.5 FPS on average. Shadows flicker: in a series of screenshots Link's own shadow comes and goes. FPS drops at the fixed maximum: down to 30 FPS at 6x in the log. With automatic lowering of the resolution, 60 in play and in the story, but not in the opening. Raised clocks did not cure the maximum: 40 and 43 FPS in the two such samples. The average here is of the whole session, at all its resolutions and clocks. Before that: 60 FPS in play; intros and above all the main menu drop to 30 (21 Dec 2026).
 
@@ -163,7 +163,7 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 - Seen with an earlier build: Slow intro (Dec 2026).
 
 **WarioWare: Touched!**
-- An automatic run on the console, 3.9 min: the story, microgames and the game over. No crash; 15 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
+- An automatic run on the console, 3.9 min: the story, microgames and the game over. No crash; 15 screenshots of the same run on e84abba looked through, no fault seen. A save was written and loaded in a second run. Sound and docked mode were not checked.
 
 **Xenosaga I & II**
 - An automatic run on the console, 3.3 min: the story and the tutorial of the first battle. No crash; 13 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
@@ -178,7 +178,7 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 - Seen with an earlier build: v0.5.0, max, docked, Playable: The top screen stays white for a while before its text appears (not yet known whether the DS shows the same).
 
 **Golden Sun: Dark Dawn**
-- An automatic run on the console, 9.4 min: the opening and the first scenes at the house. No crash; 37 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
+- An automatic run on the console, 9.4 min: the opening and the first scenes at the house. No crash; 37 screenshots of the same run on e84abba looked through, no fault seen. Sound, loading a save and docked mode were not checked.
 - The opening is the heaviest of all games tested: its slowest 10 s average 59.7 FPS, the longest frame is 70 ms.
 
 **Pokémon Black Version 2**

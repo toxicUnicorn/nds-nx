@@ -89,21 +89,21 @@
     "game_code": "YQUE",
     "region": "USA",
     "revision": 0,
-    "build": "e84abba (unreleased)",
-    "tested_at": "2026-12-30",
+    "build": "c04b064 (unreleased)",
+    "tested_at": "2026-12-31",
     "status": "playable",
     "fps_average": 60.0,
-    "fps_1_percent_low": 57.1,
+    "fps_1_percent_low": 58.9,
     "resolution": "handheld (5x)",
     "overclock": false,
     "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 4.5 min: the opening film, the world map and the hero's home. No crash; 17 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
+      "An automatic run on the console, 4.5 min: the opening film, the world map and the hero's home. No crash; 17 screenshots of the same run on e84abba looked through, no fault seen. Sound, loading a save and docked mode were not checked."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 4.5 хв: вступний фільм, карта світу й дім героя. Без вильотів; переглянуто знімків: 17, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
+      "Автоматичний прогін на консолі, 4.5 хв: вступний фільм, карта світу й дім героя. Без вильотів; переглянуто знімків цього ж прогону на e84abba: 17, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
     ],
     "last_known": "v1.0.1, handheld (4x), Playable: 60 FPS on average. Plays well handheld and docked. The logged session was handheld with the CPU at 1963 MHz; the docked one is the player's word. Before that: v0.5.0, max, docked, Playable: About 10 minutes played, docked, 60 FPS, no crash.",
     "last_known_uk": "v1.0.1, handheld (4x), Можна грати: 60 FPS у середньому. Добре йде і в портативному режимі, і в доці. Сеанс у лозі — портативний, із CPU на 1963 МГц; про док відомо зі слів гравця. До того: v0.5.0, max, docked, Можна грати: Близько 10 хвилин гри в доці, 60 FPS, без вильотів.",
@@ -203,23 +203,23 @@
     "game_code": "YFEE",
     "region": "USA",
     "revision": 0,
-    "build": "e84abba (unreleased)",
-    "tested_at": "2026-12-30",
+    "build": "c04b064 (unreleased)",
+    "tested_at": "2026-12-31",
     "status": "playable",
     "fps_average": 60.0,
-    "fps_1_percent_low": 50.7,
+    "fps_1_percent_low": 56.6,
     "resolution": "handheld (5x)",
     "overclock": false,
     "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 2.5 min: the prologue and the tutorial battles. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.",
-      "One frame of 141 ms; the slowest 10 s average 59.5 FPS."
+      "An automatic run on the console, 2.5 min: the prologue and the tutorial battles. No crash; 10 screenshots of the same run on e84abba looked through, no fault seen. Sound, loading a save and docked mode were not checked.",
+      "One frame of 62 ms, as it starts 84 threads at once (141 ms before)."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 2.5 хв: пролог і навчальні бої. Без вильотів; переглянуто знімків: 10, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли.",
-      "Один кадр тривав 141 мс; найповільніші 10 с дають у середньому 59.5 FPS."
+      "Автоматичний прогін на консолі, 2.5 хв: пролог і навчальні бої. Без вильотів; переглянуто знімків цього ж прогону на e84abba: 10, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли.",
+      "Один кадр тривав 62 мс: гра запускає одразу 84 потоки (раніше — 141 мс)."
     ],
     "how": "automatic",
     "minutes": 2.5,
@@ -261,22 +261,22 @@
     "game_code": "BO5E",
     "region": "USA",
     "revision": 0,
-    "build": "e84abba (unreleased)",
-    "tested_at": "2026-12-30",
+    "build": "770d13c (unreleased)",
+    "tested_at": "2026-12-31",
     "status": "opens",
     "fps_average": 60.0,
-    "fps_1_percent_low": 42.6,
+    "fps_1_percent_low": 42.7,
     "resolution": "handheld (5x)",
     "overclock": false,
     "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 9.4 min: the opening and the first scenes at the house. No crash; 37 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.",
+      "An automatic run on the console, 9.4 min: the opening and the first scenes at the house. No crash; 37 screenshots of the same run on e84abba looked through, no fault seen. Sound, loading a save and docked mode were not checked.",
       "The opening is the heaviest of all games tested: its slowest 10 s average 59.7 FPS, the longest frame is 70 ms."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 9.4 хв: вступ і перші сцени біля будинку. Без вильотів; переглянуто знімків: 37, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли.",
+      "Автоматичний прогін на консолі, 9.4 хв: вступ і перші сцени біля будинку. Без вильотів; переглянуто знімків цього ж прогону на e84abba: 37, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли.",
       "Вступ найважчий з усіх перевірених ігор: найповільніші 10 с дають у середньому 59.7 FPS, найдовший кадр — 70 мс."
     ],
     "how": "automatic",
@@ -319,21 +319,21 @@
     "game_code": "YGXE",
     "region": "USA",
     "revision": 0,
-    "build": "e84abba (unreleased)",
+    "build": "c04b064 (unreleased)",
     "tested_at": "2026-12-31",
     "status": "playable",
     "fps_average": 60.0,
-    "fps_1_percent_low": 55.1,
+    "fps_1_percent_low": 58.1,
     "resolution": "handheld (5x)",
     "overclock": false,
     "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 3.5 min: the opening, the escape from the sunk car and driving through the city. No crash; 14 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
+      "An automatic run on the console, 3.5 min: the opening, the escape from the sunk car and driving through the city. No crash; 14 screenshots of the same run on e84abba looked through, no fault seen. Sound, loading a save and docked mode were not checked."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 3.5 хв: вступ, порятунок із затонулого авто та їзда містом. Без вильотів; переглянуто знімків: 14, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
+      "Автоматичний прогін на консолі, 3.5 хв: вступ, порятунок із затонулого авто та їзда містом. Без вильотів; переглянуто знімків цього ж прогону на e84abba: 14, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
     ],
     "last_known": "v1.0.1, max, docked (6x → 4x), Minor issues: 57.3 FPS on average. FPS drops at the maximum: down to 34 FPS at 6x in the log. With automatic lowering of the resolution, 60. A slight dip in the first cutscene. Whether automatic lowering was on then is not known.",
     "last_known_uk": "v1.0.1, max, docked (6x → 4x), Дрібні вади: 57.3 FPS у середньому. На максимумі FPS просідає: у лозі до 34 FPS на 6x. З автоматичним зниженням роздільності — 60. Невелике просідання в першій заставці. Чи було тоді ввімкнено автоматичне зниження, невідомо.",
@@ -403,21 +403,21 @@
     "game_code": "YKWE",
     "region": "USA",
     "revision": 0,
-    "build": "e84abba (unreleased)",
-    "tested_at": "2026-12-30",
+    "build": "770d13c (unreleased)",
+    "tested_at": "2026-12-31",
     "status": "playable",
     "fps_average": 60.0,
-    "fps_1_percent_low": 56.3,
+    "fps_1_percent_low": 57.8,
     "resolution": "handheld (5x)",
     "overclock": false,
     "graphics": "ok",
     "audio": null,
-    "save": null,
+    "save": "ok",
     "issues": [
-      "An automatic run on the console, 2.2 min: the first stage of Spring Breeze. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
+      "An automatic run on the console, 2.2 min: the first stage of Spring Breeze. No crash; 8 screenshots of the same run on e84abba looked through, no fault seen. A save was written and loaded in a second run. Sound and docked mode were not checked."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 2.2 хв: перший рівень Spring Breeze. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
+      "Автоматичний прогін на консолі, 2.2 хв: перший рівень Spring Breeze. Без вильотів; переглянуто знімків цього ж прогону на e84abba: 8, вад не видно. Збереження записано й завантажено в другому прогоні. Звук і режим у доці не перевіряли."
     ],
     "last_known": "v1.0.1, max, docked (6x), Playable: 60 FPS on average. 60 FPS at the fixed maximum.",
     "last_known_uk": "v1.0.1, max, docked (6x), Можна грати: 60 FPS у середньому. 60 FPS за сталого максимуму.",
@@ -459,23 +459,23 @@
     "game_code": "AMCE",
     "region": "USA",
     "revision": 0,
-    "build": "e84abba (unreleased)",
+    "build": "c04b064 (unreleased)",
     "tested_at": "2026-12-31",
     "status": "playable",
     "fps_average": 60.0,
-    "fps_1_percent_low": 50.2,
+    "fps_1_percent_low": 53.4,
     "resolution": "handheld (5x)",
     "overclock": false,
     "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 1.7 min: the menus and a race into its second lap. No crash; 6 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.",
+      "An automatic run on the console, 1.7 min: the menus and a race into its second lap. No crash; 6 screenshots of the same run on e84abba looked through, no fault seen. Sound, loading a save and docked mode were not checked.",
       "The change to the next track of a Grand Prix is not in this run."
     ],
     "last_known": "v1.0.1, max, docked (6x → 4x), Minor issues: 57.4 FPS on average. Courses were completed, no crash. FPS drops at the fixed maximum: down to 38 FPS at 6x in the log. With automatic lowering of the resolution races run at 60, but the course preview still dips. Before that: v0.5.0, max, docked (5x), In-game: Crashes going on to the next track of a Grand Prix (the log ends as the ARM7 runs 0600C180, in VRAM, interpreted). Before that: At 4x: drops to about 30 at a race's start; transparent karts (fixed since), then artifacts and an FPS drop in the course flyover with dual-screen capture (fix not yet seen on the console) (Dec 2026).",
     "issues_uk": [
-      "Автоматичний прогін на консолі, 1.7 хв: меню й гонка до другого кола. Без вильотів; переглянуто знімків: 6, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли.",
+      "Автоматичний прогін на консолі, 1.7 хв: меню й гонка до другого кола. Без вильотів; переглянуто знімків цього ж прогону на e84abba: 6, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли.",
       "Переходу на наступну трасу турніру в цьому прогоні немає."
     ],
     "last_known_uk": "v1.0.1, max, docked (6x → 4x), Дрібні вади: 57.4 FPS у середньому. Траси пройдено до кінця, без вильотів. За сталого максимуму FPS просідає: у лозі до 38 FPS на 6x. З автоматичним зниженням роздільності гонки йдуть на 60, але показ траси перед гонкою все одно просідає. До того: v0.5.0, max, docked (5x), У грі: Вилітає при переході на наступну трасу турніру (лог обривається, коли ARM7 виконує 0600C180 у VRAM через інтерпретатор). До того: На 4x: просідання до ~30 на старті гонки; прозорі карти (виправлено), потім артефакти й просідання FPS під час прольоту трасою із захопленням двох екранів (виправлення на консолі ще не перевірено) (грудень 2026).",
@@ -489,26 +489,26 @@
     "game_code": "YM7E",
     "region": "USA",
     "revision": 0,
-    "build": "e84abba (unreleased)",
-    "tested_at": "2026-12-30",
+    "build": "770d13c (unreleased)",
+    "tested_at": "2026-12-31",
     "status": "playable",
     "fps_average": 60.0,
-    "fps_1_percent_low": 47.9,
+    "fps_1_percent_low": 52.4,
     "resolution": "handheld (5x)",
     "overclock": false,
     "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 1.7 min: the first mission. No crash; 6 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
+      "An automatic run on the console, 33 min: the first mission's fights again and again, as far as its cave. No crash; 6 screenshots of another run, of 1.7 min on e84abba, looked through, no fault seen. Sound, loading a save and docked mode were not checked."
     ],
     "last_known": "v1.0.1, max, docked (6x), Playable: 60 FPS on average. 60 FPS at the fixed maximum. Before that: v0.5.0, max, docked (6x), Minor issues: FPS drops in the menus (screen captures take most of the frame); fine in play. Before that: FPS drops (Dec 2026).",
     "issues_uk": [
-      "Автоматичний прогін на консолі, 1.7 хв: перша місія. Без вильотів; переглянуто знімків: 6, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
+      "Автоматичний прогін на консолі, 33 хв: бої першої місії раз у раз, аж до печери. Без вильотів; переглянуто знімків іншого прогону, на 1.7 хв на e84abba: 6, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
     ],
     "last_known_uk": "v1.0.1, max, docked (6x), Можна грати: 60 FPS у середньому. 60 FPS за сталого максимуму. До того: v0.5.0, max, docked (6x), Дрібні вади: Просідання FPS у меню (більшу частину кадру забирають захоплення екрана); у грі все добре. До того: Просідання FPS (грудень 2026).",
     "how": "automatic",
-    "minutes": 1.7,
+    "minutes": 33,
     "depth": "start"
   },
   {
@@ -573,26 +573,26 @@
     "game_code": "YNGE",
     "region": "USA",
     "revision": 0,
-    "build": "e84abba (unreleased)",
+    "build": "770d13c (unreleased)",
     "tested_at": "2026-12-31",
     "status": "playable",
     "fps_average": 60.0,
-    "fps_1_percent_low": 56.4,
+    "fps_1_percent_low": 58.7,
     "resolution": "handheld (5x)",
     "overclock": false,
     "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 19 min: the whole prologue with its boss and the start of the next chapter. No crash; 77 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.",
-      "A player reported (version unknown) that it closed after the prologue and went back to the Album menu. That was not seen here: v1.0.4 plays through this place too when it has all of the console's memory. With as little as a start from the Album leaves, it ran out of memory: start games over another game, with R held."
+      "An automatic run on the console, 19.4 min: the whole prologue with its boss and the start of the next chapter. No crash; 77 screenshots of the same run on e84abba looked through, no fault seen. Sound, loading a save and docked mode were not checked.",
+      "A player reported (version unknown) that it closed after the prologue and went back to the Album menu. That was not seen here: v1.0.4 plays through this place too when it has all of the console's memory. With as little as a start from the Album leaves, v1.0.4 ran out of memory at its start; f302c3d played the whole recording with it."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 19 хв: увесь пролог із босом і початок наступного розділу. Без вильотів; переглянуто знімків: 77, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли.",
-      "Гравець повідомив (версія невідома), що гра закрилася після прологу й повернулася в меню Альбому. Тут цього не побачено: v1.0.4 теж проходить це місце, коли має всю пам'ять консолі. Коли ж пам'яті так мало, як після запуску з Альбому, її забракло: запускайте ігри поверх іншої гри, утримуючи R."
+      "Автоматичний прогін на консолі, 19.4 хв: увесь пролог із босом і початок наступного розділу. Без вильотів; переглянуто знімків цього ж прогону на e84abba: 77, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли.",
+      "Гравець повідомив (версія невідома), що гра закрилася після прологу й повернулася в меню Альбому. Тут цього не побачено: v1.0.4 теж проходить це місце, коли має всю пам'ять консолі. Коли ж пам'яті так мало, як після запуску з Альбому, v1.0.4 її бракувало вже на старті; f302c3d з нею відіграла весь запис."
     ],
     "how": "automatic",
-    "minutes": 19,
+    "minutes": 19.4,
     "depth": "start"
   },
   {
@@ -601,21 +601,21 @@
     "game_code": "AGYE",
     "region": "USA",
     "revision": 0,
-    "build": "e84abba (unreleased)",
-    "tested_at": "2026-12-30",
+    "build": "c04b064 (unreleased)",
+    "tested_at": "2026-12-31",
     "status": "playable",
     "fps_average": 60.0,
-    "fps_1_percent_low": 56.2,
+    "fps_1_percent_low": 58.3,
     "resolution": "handheld (5x)",
     "overclock": false,
     "graphics": "ok",
     "audio": null,
-    "save": null,
+    "save": "ok",
     "issues": [
-      "An automatic run on the console, 2.5 min: the talks of the first episode and a save. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
+      "An automatic run on the console, 2.5 min: the talks of the first episode and a save. No crash; 10 screenshots of the same run on e84abba looked through, no fault seen. A save was written and loaded in a second run. Sound and docked mode were not checked."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 2.5 хв: розмови першого епізоду й збереження. Без вильотів; переглянуто знімків: 10, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
+      "Автоматичний прогін на консолі, 2.5 хв: розмови першого епізоду й збереження. Без вильотів; переглянуто знімків цього ж прогону на e84abba: 10, вад не видно. Збереження записано й завантажено в другому прогоні. Звук і режим у доці не перевіряли."
     ],
     "how": "automatic",
     "minutes": 2.5,
@@ -927,24 +927,24 @@
     "game_code": "AZEE",
     "region": "USA",
     "revision": 0,
-    "build": "e84abba (unreleased)",
-    "tested_at": "2026-12-30",
+    "build": "c04b064 (unreleased)",
+    "tested_at": "2026-12-31",
     "status": "playable",
     "fps_average": 60.0,
-    "fps_1_percent_low": 53.3,
+    "fps_1_percent_low": 54.9,
     "resolution": "handheld (5x)",
     "overclock": false,
     "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 1.4 min: the title, the opening and the first island. No crash; 158 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.",
+      "An automatic run on the console, 1.4 min: the title, the opening and the first island. No crash; 158 screenshots of the same run on e84abba looked through, no fault seen. Sound, loading a save and docked mode were not checked.",
       "Link's shadow is there in each of a dense series of screenshots: the older flicker is gone."
     ],
     "last_known": "v1.0.1, max, docked (6x → 3x–4x), mixed clocks, Minor issues: 46.5 FPS on average. Shadows flicker: in a series of screenshots Link's own shadow comes and goes. FPS drops at the fixed maximum: down to 30 FPS at 6x in the log. With automatic lowering of the resolution, 60 in play and in the story, but not in the opening. Raised clocks did not cure the maximum: 40 and 43 FPS in the two such samples. The average here is of the whole session, at all its resolutions and clocks. Before that: 60 FPS in play; intros and above all the main menu drop to 30 (21 Dec 2026).",
     "last_known_uk": "v1.0.1, max, docked (6x → 3x–4x), mixed clocks, Дрібні вади: 46.5 FPS у середньому. Мерехтять тіні: на серії знімків тінь самого Лінка то є, то зникає. За сталого максимуму FPS просідає: у лозі до 30 FPS на 6x. З автоматичним зниженням роздільності — 60 у грі та сюжетних сценах, але не у вступі. Підвищені частоти не допомогли на максимумі: 40 і 43 FPS у двох таких вимірюваннях. Середнє тут — за весь сеанс, з усіма його роздільностями й частотами. До того: 60 FPS у грі; заставки й насамперед головне меню просідають до 30 (21 грудня 2026).",
     "issues_uk": [
-      "Автоматичний прогін на консолі, 1.4 хв: титул, вступ і перший острів. Без вильотів; переглянуто знімків: 158, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли.",
+      "Автоматичний прогін на консолі, 1.4 хв: титул, вступ і перший острів. Без вильотів; переглянуто знімків цього ж прогону на e84abba: 158, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли.",
       "На густій серії знімків тінь Лінка є на кожному: давнього мерехтіння більше немає."
     ],
     "how": "automatic",
@@ -1013,21 +1013,21 @@
     "game_code": "AZWE",
     "region": "USA",
     "revision": 0,
-    "build": "e84abba (unreleased)",
-    "tested_at": "2026-12-30",
+    "build": "c04b064 (unreleased)",
+    "tested_at": "2026-12-31",
     "status": "playable",
     "fps_average": 60.0,
-    "fps_1_percent_low": 55.8,
+    "fps_1_percent_low": 57.6,
     "resolution": "handheld (5x)",
     "overclock": false,
     "graphics": "ok",
     "audio": null,
-    "save": null,
+    "save": "ok",
     "issues": [
-      "An automatic run on the console, 3.9 min: the story, microgames and the game over. No crash; 15 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
+      "An automatic run on the console, 3.9 min: the story, microgames and the game over. No crash; 15 screenshots of the same run on e84abba looked through, no fault seen. A save was written and loaded in a second run. Sound and docked mode were not checked."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 3.9 хв: історія, мікроігри й кінець гри. Без вильотів; переглянуто знімків: 15, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
+      "Автоматичний прогін на консолі, 3.9 хв: історія, мікроігри й кінець гри. Без вильотів; переглянуто знімків цього ж прогону на e84abba: 15, вад не видно. Збереження записано й завантажено в другому прогоні. Звук і режим у доці не перевіряли."
     ],
     "how": "automatic",
     "minutes": 3.9,

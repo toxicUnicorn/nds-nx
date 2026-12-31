@@ -274,6 +274,68 @@ An earlier guess, the fog shader replaced in `cbe036f`, does not hold: v1.0.4 dr
 
 *Remaining.* Both changes are to be seen on the Switch. A dump of 256 MB or more does not fit beside the rest in the Album's memory: by the code such a game says so and asks to be started over a game, but that has not been seen on the console.
 
+## KAN-532, KAN-533 · What a static review of these changes found, before a release
+
+**The review** (Codex, of `608c081`, `f302c3d` and `2e732f2`) asked for: a number for the form of the code's tables; the GPU's memory without a race; an orderly end for a fault on any thread, with faults put in; the depth of stacks measured on the console; the slow frames explained; and the compatibility list telling how far each game was seen. All of it is in `c04b064`, `09c9392` and `770d13c`.
+
+| Asked | Done |
+|---|---|
+| Tables of another form | They have a number (3). Code made for another runtime does not link, and both builders say why (`tests/abi.py`) |
+| Memory for the GPU | A block's memory is asked for first and lent to deko3d; deko3d's own requests have 2 MiB kept aside. No question is asked that another thread can make untrue |
+| A fault on another thread | Kept, and told by the game's thread, which alone ends the run. 211 checks in `tests/workers.py`: a dozen ways, three threads, two at once, while the game saves, as it closes, and while it does not answer |
+| Stacks | The log's `stacks:` line; a call that never ends is told as `STACK_OVERFLOW` before it is through the floor |
+| Compatibility | How far, by whom and for how long, apart from the status. 30 playable, 9 start well, 1 with minor issues |
+
+**Found on the way, each of which would have reached players:**
+
+1. **No game could be built on Windows** by the branch's own program. The linker's words for the display were missing in the Rust builder since `962586f`, and `write` has another type in the C library that comes with Arm's compiler. No check builds a game with it: New Super Mario Bros. was built so by hand (37 to 135 s); that build was not run on the console.
+2. **The console went down after a fault** ("The software was closed because an error occurred") in three ways: libnx's console opened after deko3d was closed; a thread ended by the system's own call left its stack mapped for the next program; and the GPU was not given back when the picture's thread was gone. The words are now shown by a fresh start of the same program.
+3. **Garbage in the log**, seen in a run of 33 minutes: a line longer than 1 KiB went past the log's new thread, and the two wrote over one another in the file. This was new, never released.
+4. **Kirby Super Star Ultra left its calls on the stack**, as Metal Slug 7 did, by a change of stacks of its own: 355 KB after two minutes and growing, which the new `stacks:` line showed in its first run. By that rate some two hours of play, or a few minutes where a stack is 1 MiB; the end itself was not seen. Known by its shape now (`changes_stacks`): 13 KB, the same pictures and memory. The code of the 37 other games is the same byte for byte. Inazuma Eleven (184 KB) and Mario & Luigi (58 KB) do not grow.
+
+**Slow frames.** 261 of over 30 ms in the earlier runs. Most were writes to video memory that is not mapped, mended before (`c11dd1d`). In the runs after it 37 are left:
+
+| ms | What | |
+|---|---|---|
+| 135-141 | Fire Emblem starts 84 threads at once, a line in the log for each, 2 ms a line on the card | The log has a thread of its own: 62 ms now, what 84 stacks cost to make |
+| 47-59 | Code a game deciphers itself, interpreted once (Golden Sun, Pokemon, Mario & Luigi) | Left |
+| 36 | One or two refreshes missed as a game begins to capture its 3D | Left |
+| 37 | Mario Kart's ARM7 at two loads | Left |
+| 30 | The save written to the card | Left |
+
+**On the Switch**, 31 December 2026, handheld, 5x, stock clocks, recorded runs with nobody at the console. All ended by themselves, none crashed:
+
+| Game | Build | Minutes | FPS | 1% low | Deepest stack |
+|---|---|---|---|---|---|
+| Metal Slug 7, a recording that fights on | `770d13c` | 33.0 | 60.00 | 52.4 | 14 KB |
+| Metal Slug 7, an older recording, much of it spent at the entry of a name | before `c04b064` | 33.0 | 60.00 | 49.4 | the log was damaged |
+| Ninja Gaiden Dragon Sword | `770d13c` | 19.4 | 60.00 | 58.7 | 14 KB |
+| Golden Sun: Dark Dawn | `770d13c` | 9.4 | 60.00 | 42.7 | 15 KB |
+| Kirby Super Star Ultra | `770d13c` | 2.2 | 60.02 | 57.8 | 13 KB |
+| Chrono Trigger | `c04b064` | 4.5 | 60.01 | 58.9 | 15 KB |
+| Fire Emblem: Shadow Dragon | `c04b064` | 2.5 | 60.02 | 56.6 | 14 KB |
+| Phoenix Wright, new and from its save | `c04b064` | 2.5, 2.5 | 60.02 | 58.3 | 10 KB |
+| WarioWare: Touched!, new and from its save | `c04b064` | 3.9, 3.9 | 60.01 | 57.6 | 14 KB |
+| Mario Kart DS | `c04b064` | 1.7 | 60.04 | 53.4 | 15 KB |
+| GTA: Chinatown Wars | `c04b064` | 3.5 | 60.02 | 58.1 | 14 KB |
+| Zelda: Phantom Hourglass | `c04b064` | 1.4 | 60.04 | 54.9 | 16 KB |
+
+Kirby's two rounds with its save were on `c04b064`, 2.2 minutes each, before its stack was mended.
+
+**With little memory**, on `f302c3d` the same day: with the heap held to 360 MB, about what a start from the Album leaves, Ninja Gaiden played all of its recording (69,804 frames, 60.00 FPS) and so did Fire Emblem. v1.0.4 ended at once with `OUT_OF_MEMORY` there. A start from the Album itself was not made.
+
+(The code made of the games run with `c04b064` is the same with `770d13c`.)
+
+**Saves.** Three games with three kinds of chip (8, 64 and 256 KB) wrote a save on the Switch, and were started again from it: the saves are the PC's byte for byte, all 102 sums of memory and 2D over both rounds too, and on the PC's pictures Phoenix Wright goes on where it was left and WarioWare has its games.
+
+**Faults on the Switch.** Ten builds, each with a fault put in: the 2D's, the geometry's and the picture's threads by `nds_fatal`, by a wrong address, for want of memory, by an exception nobody takes, two at once; no memory for deko3d and for a block. Each told the right reason in the log and gave the console back by itself in 14 to 25 seconds (`770d13c`). Two of them had taken the homebrew menu down before the changes.
+
+**The checks** of `tests/check.py`, 39 on `770d13c`: 29 pass, 7 as known, 3 in part, none fails.
+
+**What the runs of 38 games on `e84abba` still stand for, and what not.** The code made of the games differs since in four: Metal Slug 7, Chrono Trigger, Fire Emblem and Kirby, all run again. The runtime all share has changed in how a run ends, the 2D's threads' ends, the save's writing, stacks, the GPU's memory and the log; not in what is drawn or when. The other 27 games were not run on these commits.
+
+*Remaining.* The ARM7 was not tried with a change of stacks of its own, and a Thumb one is not looked for. A thread that really stands in a call to the GPU was not made on the console. A card that stands still for good holds the program. Not looked at: docked mode, 6x, sound, play by hand.
+
 ## OPS-01 · Coordination and the Lua plan
 
 Claude Code reviewed the plan, and Codex checked the proposals against the code at `8ade6bd`. The corrections concern documentation only.
