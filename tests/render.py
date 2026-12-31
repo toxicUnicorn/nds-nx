@@ -71,7 +71,7 @@ def compiler_dir():
         cc = build.compiler()
     except (SystemExit, Exception):                     # (none here)
         return None
-    d = cc.get("dir")
+    d = cc and cc.get("dir")                            # (no compiler: None)
     return d if d and os.path.isfile(os.path.join(d, "libnx", "include", "deko3d.h")) else None
 
 
