@@ -61,7 +61,7 @@ struct ArmModule {
     uint32_t nsegs;
     const ArmFuncEntry* funcs;
     uint32_t nfuncs;
-    const uint32_t* landings;           // return addresses of calls to a context save (sorted keys)
+    const uint32_t* landings;           // return addresses of calls to a context save or to setjmp (sorted keys)
     uint32_t nlandings;
     int overlay;                        // an overlay's module (its one segment is where it loads), or -1
     // What each function was built from: funcs[i] runs recompiled only while the bytes of
@@ -77,6 +77,8 @@ struct ArmModule {
     // the code was looked at; its addresses above (segs, funcs, landings, ranges) are kept where it is now by the
     // runtime (core.cpp, move_to). Null: the code is where it was built for.
     uint32_t* moved;
+    const uint32_t* saves = nullptr;    // the landings where a thread's context was saved (sorted keys)
+    uint32_t nsaves = 0;
 };
 // In such code, what the guards below ask instead of `valid` and call instead of arm_resumed and arm_returned (they are
 // names of each function's own there): a call that began before the code was found elsewhere is no longer where the

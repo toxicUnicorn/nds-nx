@@ -692,7 +692,7 @@ template <int CPU> struct Interp {
                         else arm_interpret(c, k);
                     }
                     if (link && c.pc == ret) {                       // back from the call: go on here
-                        if (arm_is_landing(CPU, ret)) arm_context_saved(c);
+                        if (arm_is_saved(CPU, ret)) arm_context_saved(c);
                         k = ret;
                         break;
                     }
@@ -743,7 +743,7 @@ template <int CPU> struct Interp {
             case NEXT: pc += size; break;
             case JUMP:
                 // a context save interpreted: noted as it returns, as recompiled callers do
-                if (g_arm_interp_only && reg && arm_is_landing(CPU, to)) arm_context_saved(c);
+                if (g_arm_interp_only && reg && arm_is_saved(CPU, to)) arm_context_saved(c);
                 if (!transfer(to, false, reg)) return;
                 break;
             case CALL: if (!transfer(to, true, true)) return; break;

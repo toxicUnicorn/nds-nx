@@ -224,6 +224,7 @@ struct Module {
     index: Map<u32, usize>,
     switches: Map<u32, Vec<u32>>,
     landings: Map<u32, Vec<u32>>,
+    saves: Set<u32>,
     returns_twice: Set<u32>,
     volatile: Set<u32>,
     opts: ir::Opts,
@@ -263,6 +264,7 @@ impl Module {
             mem: run.mem,
             switches: run.switches,
             landings: run.landings,
+            saves: run.saves,
             returns_twice: run.returns_twice,
             name,
             cpu,
@@ -433,10 +435,15 @@ impl Module {
         for f in &self.funcs {
             land.extend(self.landings.get(&f.entry).into_iter().flatten().map(|r| r | f.thumb as u32));
         }
+        let saves: Vec<u32> = land.iter().copied().filter(|t| self.saves.contains(&(t & !1))).collect();
         let list = |v: Vec<String>| v.join(", ");
         if !land.is_empty() {
             let land = list(land.iter().map(|t| format!("0x{t:08X}u")).collect());
             let _ = write!(o, "{kept} uint32_t landings[] = {{{land}}};\n\n");
+        }
+        if !saves.is_empty() {
+            let saves = list(saves.iter().map(|t| format!("0x{t:08X}u")).collect());
+            let _ = write!(o, "static const uint32_t saves[] = {{{saves}}};\n\n");
         }
         let (mut ranges, mut first, mut crcs) = (String::new(), vec![0], String::new());
         let mut bytes = Vec::new();
@@ -460,7 +467,7 @@ impl Module {
         }
         let _ = writeln!(
             o,
-            "extern const ArmModule module = {{\"{}\", {}, segs, {segments}, funcs, {}, {}, {}, {}, ranges, first, crcs, valid, {}}};",
+            "extern const ArmModule module = {{\"{}\", {}, segs, {segments}, funcs, {}, {}, {}, {}, ranges, first, crcs, valid, {}, {}, {}}};",
             self.name,
             number(self.cpu),
             self.funcs.len(),
@@ -468,6 +475,8 @@ impl Module {
             land.len(),
             self.overlay.as_ref().map_or(-1, |o| o.0 as i64),
             if self.moves { "&moved" } else { "nullptr" },
+            if saves.is_empty() { "nullptr" } else { "saves" },
+            saves.len(),
         );
         let _ = write!(o, "\n}}  // namespace {ns}\n");
         o

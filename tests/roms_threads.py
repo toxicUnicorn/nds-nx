@@ -15,12 +15,14 @@ their shape (machine.cpp, discover.rs: saves_itself), and a program may have its
                   interrupt returns by, and by the return of a thread's own function, in ARM and in Thumb each
   own_nowhere     the ARM7 to the same address, where it has no memory: it stops at once and says where
   own_many        20 threads that a handler interrupts and takes up again, their contexts in no form the runtime knows,
-                  while it leaves another 600 for good: none of the 20 is taken for a new one, and the 600 go"""
+                  while it leaves another 600 for good: none of the 20 is taken for a new one, and the 600 go
+  far_jump        the C library's setjmp and longjmp, as a game's own scheduler has them: %d tasks, each on a stack of its
+                  own and two calls deep, end by a longjmp to the loop that called them: the host's stack does not grow"""
 from roms_memory import cartridge_of
-from romkit import BASE7, BASE9, GE, IE, IF, IME, LT, NE, SHARED, Cases, Prog, call, idle7
+from romkit import BASE7, BASE9, EQ, GE, IE, IF, IME, LT, NE, SHARED, Cases, Prog, call, idle7
 
-TURNS = 3000
-__doc__ %= TURNS
+TURNS, JUMPS = 3000, 60000
+__doc__ %= (TURNS, JUMPS)
 STACK = 0x02340000
 SVC, SYS = 0xD3, 0xDF                                   # interrupts off
 
@@ -87,6 +89,52 @@ def own_switch():
     a.str_(13, 0)
     a.ldr(13, 1)
     a.word(0xE8BD8FF0)                                  # pop {r4-r11, pc}
+    a.pool()
+    return a, idle7()
+
+
+def far_jump():
+    a = Prog(BASE9)
+    buf = SHARED + 0x100
+    a.li(4, JUMPS)
+    a.dp("mov", 5, 0, imm=0)                            # r5: a sum of what longjmp gave
+    a.dp("mov", 6, 0, rm=13)
+    a.label("loop")
+    a.li(0, buf)
+    call(a, "setjmp")
+    a.dp("cmp", 0, 0, imm=0)
+    a.dp("add", 5, 5, rm=0)
+    a.b("ended", cond=NE)
+    call(a, "task")
+    a.li(5, 0)                                          # (a task never returns)
+    a.label("ended")
+    a.dp("sub", 4, 4, imm=1, s=True)
+    a.b("loop", cond=NE)
+    a.dp("sub", 6, 6, rm=13)                            # sp as it was
+    a.finish([(4, 0, "eq"), (5, JUMPS, "eq"), (6, 0, "eq")])
+    a.label("task")
+    a.li(1, STACK)
+    a.dp("mov", 13, 0, rm=1)
+    a.dp("mov", 4, 0, imm=0)                            # (longjmp gives the loop's back)
+    a.dp("mov", 5, 0, imm=0)
+    a.word(0xE92D4008)                                  # push {r3, lr}
+    call(a, "deeper")
+    a.word(0xE8BD8008)                                  # pop {r3, pc}
+    a.label("deeper")
+    a.word(0xE92D4008)
+    a.li(0, buf)
+    a.dp("mov", 1, 0, imm=0)                            # (0 comes back as 1)
+    call(a, "longjmp")
+    a.word(0xE8BD8008)
+    a.label("setjmp")
+    a.word(0xE8A06FF0)                                  # stmia r0!, {r4-r11, sp, lr}
+    a.dp("mov", 0, 0, imm=0)
+    a.bx(14)
+    a.label("longjmp")
+    a.word(0xE8B06FF0)                                  # ldmia r0!, {r4-r11, sp, lr}
+    a.dp("mov", 0, 0, rm=1, s=True)
+    a.dp("mov", 0, 0, imm=1, cond=EQ)
+    a.bx(14)
     a.pool()
     return a, idle7()
 

@@ -711,20 +711,24 @@ int arm_check_report() {
 int arm_check_report() { return 0; }
 #endif
 
-static bool has_landing(const ArmModule* m, uint32_t key) {
-    if (!m || !m->nlandings) return false;
-    const uint32_t* e = m->landings + m->nlandings;
-    const uint32_t* p = std::lower_bound(m->landings, e, key);
+static bool has_landing(const ArmModule* m, uint32_t key, bool saved) {
+    if (!m) return false;
+    const uint32_t* b = saved ? m->saves : m->landings;
+    const uint32_t* e = b + (saved ? m->nsaves : m->nlandings);
+    const uint32_t* p = std::lower_bound(b, e, key);
     return p != e && *p == key;
 }
 
-bool arm_is_landing(int cpu, uint32_t key) {
-    if (has_landing(g_active[cpu == 9 ? 0 : 1], key)) return true;
+static bool landing_in(int cpu, uint32_t key, bool saved) {
+    if (has_landing(g_active[cpu == 9 ? 0 : 1], key, saved)) return true;
     if (!g_lists_made) make_lists();
     for (const ArmModule* m : g_list[cpu == 9 ? 0 : 1].found)     // a landing in an overlay found in memory
-        if ((key & ~1u) - m->segs[0].base < m->segs[0].size && has_landing(m, key)) return true;
+        if ((key & ~1u) - m->segs[0].base < m->segs[0].size && has_landing(m, key, saved)) return true;
     return false;
 }
+
+bool arm_is_landing(int cpu, uint32_t key) { return landing_in(cpu, key, false); }
+bool arm_is_saved(int cpu, uint32_t key) { return landing_in(cpu, key, true); }
 
 // ---- the profile (NDS_PROFILE) ---------------------------------------------------------------
 #ifdef NDS_PROFILE

@@ -229,6 +229,8 @@ pub struct Program<'a> {
     pub returns_twice: Set<u32>,
     /// By the caller's entry: the return addresses of its calls to a function that returns twice.
     pub landings: Map<u32, Vec<u32>>,
+    /// Those of them where a thread's context was saved, not where a longjmp comes.
+    pub saves: Set<u32>,
 }
 
 impl<'a> Program<'a> {
@@ -262,6 +264,7 @@ impl<'a> Program<'a> {
             guessed: Set::default(),
             returns_twice: Set::default(),
             landings: Map::default(),
+            saves: Set::default(),
         }
     }
 
@@ -1182,12 +1185,19 @@ impl<'a> Program<'a> {
             self.data.clear();
         }
         self.returns_twice = self.order.iter().filter(|f| self.saves_itself(f)).map(|f| f.entry).collect();
+        let setjmps: Set<u32> = self.order.iter().filter(|f| self.is_setjmp(f)).map(|f| f.entry).collect();
         for f in &self.order {
             let calls = f.insns(&self.mem).filter(|i| matches!(i.op, Op::Bl | Op::Blx));
-            let mut backs: Vec<u32> = calls
-                .filter(|i| i.target.is_some_and(|to| self.returns_twice.contains(&to)))
-                .map(|i| i.pc + i.size as u32)
-                .collect();
+            let mut backs: Vec<u32> = Vec::new();
+            for i in calls {
+                let (Some(to), back) = (i.target, i.pc + i.size as u32) else { continue };
+                if self.returns_twice.contains(&to) {
+                    self.saves.insert(back);
+                } else if !setjmps.contains(&to) {
+                    continue;
+                }
+                backs.push(back);
+            }
             if !backs.is_empty() {
                 backs.sort_unstable();
                 self.landings.insert(f.entry, backs);
@@ -1282,6 +1292,23 @@ impl<'a> Program<'a> {
             }
             false
         })
+    }
+
+    /// The C library's setjmp: stmia r0, {r4-r11, sp, lr}; mov r0, #0; bx lr. A longjmp comes back to where it was called,
+    /// from anywhere below: no thread's context, so the runtime is told of nothing, but its calls are waited for. Without
+    /// that each longjmp left the calls it jumps out of on the host's stack (a game with a scheduler of its own does it for
+    /// every task of every frame).
+    fn is_setjmp(&self, f: &Function) -> bool {
+        const KEPT: u16 = 0x6FF0;
+        let i: Vec<Insn> = f.insns(&self.mem).collect();
+        let [save, zero, back] = &i[..] else { return false };
+        !f.thumb
+            && i.iter().all(|i| i.cond == AL)
+            && (save.op, save.rn, save.mode, save.user) == (Op::Stm, Some(0), Mode::Ia, false)
+            && save.reglist & KEPT == KEPT
+            && save.reglist & 1 << 15 == 0
+            && (zero.op, zero.rd, zero.imm) == (Op::Mov, Some(0), Some(0))
+            && (back.op, back.rm) == (Op::Bx, Some(14))
     }
 
     fn clean_descent(&mut self, a: u32, thumb: bool, minimum: usize) -> bool {
@@ -1605,6 +1632,25 @@ mod tests {
         ]);
         assert_eq!(found(&p), [(0, vec![0, 4, 8]), (0x14, vec![0x14, 0x18])]);
         assert!(p.functions().iter().all(|f| !f.conflict));
+    }
+
+    #[test]
+    fn calls_to_setjmp_are_waited_for() {
+        // push {lr}; bl 0x10; pop {pc}; between functions; then the callee's three
+        let of = |callee: [u32; 3]| run(&[&[0xE92D_4000, 0xEB00_0001, 0xE8BD_8000, 0xE1A0_0000][..], &callee].concat());
+        let p = of([0xE8A0_6FF0, 0xE3A0_0000, 0xE12F_FF1E]);
+        assert_eq!(p.landings.get(&0x0200_0000), Some(&vec![0x0200_0008]));
+        assert!(p.returns_twice.is_empty() && p.saves.is_empty(), "it is no thread's context");
+        assert_eq!(of([0xE880_7FF0, 0xE3A0_0000, 0xE12F_FF1E]).landings.len(), 1, "no writeback, r12 too");
+        for (what, callee) in [
+            ("not lr", [0xE8A0_2FF0, 0xE3A0_0000, 0xE12F_FF1E]),
+            ("not r4", [0xE8A0_6FE0, 0xE3A0_0000, 0xE12F_FF1E]),
+            ("by r1", [0xE8A1_6FF0, 0xE3A0_0000, 0xE12F_FF1E]),
+            ("a load", [0xE8B0_6FF0, 0xE3A0_0000, 0xE12F_FF1E]),
+            ("returns 1", [0xE8A0_6FF0, 0xE3A0_0001, 0xE12F_FF1E]),
+        ] {
+            assert!(of(callee).landings.is_empty(), "{what}");
+        }
     }
 
     #[test]

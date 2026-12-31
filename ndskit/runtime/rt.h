@@ -32,6 +32,7 @@ void    arm_activate(const ArmModule* m);                // the one module of it
 void    nds_trail(int cpu, const char* what, uint32_t a, uint32_t b);
 ArmFunc arm_lookup(int cpu, uint32_t key);               // nullptr if not an entry
 bool    arm_is_landing(int cpu, uint32_t key);           // a landing of the active module
+bool    arm_is_saved(int cpu, uint32_t key);             // ... where a thread's context was saved
 uint32_t nds_crc32(const uint8_t* p, size_t n, uint32_t crc = 0);
 // An address is looked up in the active module, then among the overlay modules with an entry
 // there; found only when the function's bytes are in memory as built.

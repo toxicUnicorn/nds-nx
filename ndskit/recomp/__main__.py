@@ -332,7 +332,8 @@ class Module:
             f.write("static const uint32_t crcs[] = {\n%s    0};\n\n" % "".join(
                 "    0x%08Xu,\n" % zlib.crc32(self.bytes_of(r)) for r in built))
             f.write("uint8_t valid[%d];\n\n" % max(1, len(keys)))
-            tail = "%d, ranges, first, crcs, valid" % (self.overlay[0] if self.overlay is not None else -1)
+            tail = "%d, ranges, first, crcs, valid, nullptr, %s, %d" % (self.overlay[0] if self.overlay is not None else -1,
+                                                                          "landings" if land else "nullptr", len(land))
             f.write('extern const ArmModule module = {"%s", %d, segs, %d, funcs, %d, %s, %d, %s};\n'
                     % (self.name, self.cpu, len(segs) + (self.loaded is not None), len(keys), "landings" if land else "nullptr",
                        len(land), tail))
