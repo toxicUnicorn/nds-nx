@@ -358,7 +358,9 @@ The window's buttons were not pressed: the build was started by the command the 
 | Cyrillic | Builds | Builds |
 | Chinese, not in the code page | Builds | Refused, and the reason is said |
 
-*Remaining.* The game made here has not been run on the Switch. A clean Windows is for `release check`, after a push.
+**On the Switch.** The same file (its length and CRC32 compared on the card) was started and played by the owner, handheld, 5x, stock clocks: 50 seconds of the game, ended with NORMAL_EXIT, and by the owner's word it worked as it should. The log names the same build (`5e98c8e16d8d`) and 60.0 FPS in its windows of ten seconds, but for one gap of 29 s in a single frame. The log marks a change of the clocks in the same window, as when a game is put aside (HOME, sleep); that this was the reason is not proven.
+
+*Remaining.* A clean Windows is for `release check`, after a push.
 
 ## OPS-01 · Coordination and the Lua plan
 

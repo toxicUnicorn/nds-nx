@@ -58,7 +58,7 @@ Performance and stability. The evidence is in the [review](REVIEW.md), the limit
 |---|---|---|
 | KAN-397, KAN-491, KAN-499 | About 60 FPS on the Switch, handheld, 5x, stock clocks | Seen in automatic runs of 38 games |
 | KAN-532, KAN-533 | Faults on any thread, little memory, stacks that grow | Seen on the Switch in 11 games and ten faults put in. Ninja Gaiden's reported crash is not confirmed as mended |
-| Production build | The installer, the players' program and the game it makes | Checked on the PC, the installer by its twin with another application id. The run of that game on the Switch is pending |
+| Production build | The installer, the players' program and the game it makes | Checked on the PC, the installer by its twin with another application id. That game ran and ended normally on the Switch |
 
 ## GNU/Linux · Graphical client and installation
 
