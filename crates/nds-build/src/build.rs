@@ -67,6 +67,80 @@ pub struct Compiler {
     pub link: Vec<String>,
     pub before: Vec<String>,
     pub libs: Vec<String>,
+    /// where it puts what it makes on the way, when not where the system says
+    pub tmp: Option<PathBuf>,
+}
+
+impl Compiler {
+    fn command(&self, launcher: Option<&PathBuf>) -> Command {
+        let mut c = match launcher {
+            Some(l) => { let mut c = Command::new(l); c.arg(&self.gxx); c }
+            None => Command::new(&self.gxx),
+        };
+        if let Some(t) = &self.tmp {
+            c.env("TMP", t).env("TEMP", t).env("TMPDIR", t);
+        }
+        hide(&mut c);
+        c
+    }
+}
+
+/// The same folder, there already, by a path of English letters alone, where Windows keeps such a name for it (1234~1). The
+/// compiler and the linker open files by the system's own letters, or by English ones only: under C:/Users/Іван they find
+/// nothing. As it is where there is no such name, or no need of one.
+fn plain(p: &Path) -> PathBuf {
+    #[cfg(windows)]
+    if !s(p).is_ascii() {
+        use std::os::windows::ffi::{OsStrExt, OsStringExt};
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetShortPathNameW(long: *const u16, short: *mut u16, room: u32) -> u32;
+        }
+        let mut out = PathBuf::new();
+        for part in p.components() {
+            out.push(part);
+            if part.as_os_str().to_string_lossy().is_ascii() {
+                continue;
+            }
+            let long: Vec<u16> = out.as_os_str().encode_wide().chain([0]).collect();
+            let mut short = vec![0u16; 1024];
+            // SAFETY: both are ours, ended by a 0 or as long as said
+            let n = unsafe { GetShortPathNameW(long.as_ptr(), short.as_mut_ptr(), short.len() as u32) } as usize;
+            if n > 0 && n < short.len() {
+                if let Some(name) = Path::new(&std::ffi::OsString::from_wide(&short[..n])).file_name() {
+                    out.set_file_name(name);
+                }
+            }
+        }
+        return out;
+    }
+    p.to_path_buf()
+}
+
+/// Whether the compiler can open what lies there: on Windows, whether the system's own letters (its ANSI code page) can say
+/// the path.
+fn sayable(p: &Path) -> bool {
+    #[cfg(windows)]
+    if !s(p).is_ascii() {
+        use std::os::windows::ffi::OsStrExt;
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetACP() -> u32;
+            fn WideCharToMultiByte(page: u32, flags: u32, wide: *const u16, n: i32, out: *mut u8, room: i32,
+                                   default: *const u8, lost: *mut i32) -> i32;
+        }
+        const UTF8: u32 = 65001;
+        const NO_BEST_FIT: u32 = 0x400;
+        let w: Vec<u16> = p.as_os_str().encode_wide().collect();
+        let mut lost = 0;
+        // SAFETY: as long as said; with no room for an answer only its length is worked out
+        return unsafe {
+            GetACP() == UTF8 || (WideCharToMultiByte(0, NO_BEST_FIT, w.as_ptr(), w.len() as i32, std::ptr::null_mut(), 0,
+                                                     std::ptr::null(), &mut lost) > 0 && lost == 0)
+        };
+    }
+    let _ = p;
+    true
 }
 
 fn s(p: &Path) -> String {
@@ -89,6 +163,7 @@ pub fn compiler() -> Option<Compiler> {
     }
     places.push(home().join("devkitpro"));
     for d in places {
+        let d = plain(&d);
         let b = d.join("devkitA64").join("bin");
         let gxx = b.join(format!("aarch64-none-elf-g++{EXE}"));
         let nx = d.join("libnx");
@@ -98,10 +173,10 @@ pub fn compiler() -> Option<Compiler> {
             let mut link = arch.clone();
             link.extend(["-mtp=soft".into(), "-fPIE".into(), format!("-specs={}", s(&nx.join("switch.specs"))), format!("-L{}", s(&nx.join("lib")))]);
             return Some(Compiler { devkitpro: true, dir: d, gxx, compile, link, before: vec![],
-                                   libs: ["-ldeko3d", "-lnx", "-lm"].map(String::from).to_vec() });
+                                   libs: ["-ldeko3d", "-lnx", "-lm"].map(String::from).to_vec(), tmp: None });
         }
     }
-    let tools = home().join("toolchain");
+    let tools = plain(&home().join("toolchain"));
     let gcc = tools.join("gcc").join("bin");
     let lib = tools.join("libs");
     let gxx = gcc.join(format!("aarch64-none-elf-g++{EXE}"));
@@ -133,7 +208,7 @@ pub fn compiler() -> Option<Compiler> {
     ]);
     let libs = ["-ldeko3d", "-lnx", "-lstdc++", "-lm", "-Wl,--start-group", "-lgcc", "-lsysbase", "-lc", "-Wl,--end-group"]
         .into_iter().map(String::from).chain([s(&crt.join("crtend.o")), s(&crt.join("crtn.o"))]).collect();
-    Some(Compiler { devkitpro: false, dir: tools, gxx, compile, link, before: vec![s(&crt.join("crti.o")), s(&crt.join("crtbegin.o"))], libs })
+    Some(Compiler { devkitpro: false, dir: tools, gxx, compile, link, before: vec![s(&crt.join("crti.o")), s(&crt.join("crtbegin.o"))], libs, tmp: None })
 }
 
 /// What to build, as build.py's options.
@@ -283,6 +358,13 @@ fn link_inputs(words: &[String]) -> String {
         }
     }
     ids.join("\n")
+}
+
+/// The part of their path that two folders have in common, and the way up to it from the second: ("C:/Users/x/", "../../").
+/// None: they have nothing in common (two drives).
+fn way_up(one: &Path, from: &Path) -> Option<(String, String)> {
+    let top = from.ancestors().skip(1).find(|d| one.starts_with(d) && d.file_name().is_some())?;
+    Some((s(top) + "/", "../".repeat(from.strip_prefix(top).ok()?.components().count())))
 }
 
 /// A path as a gcc response file reads it: in quotes, its backslashes and quotes escaped (a space in a user's
@@ -503,15 +585,11 @@ fn compile_all(cc: &Compiler, launcher: &Option<PathBuf>, list: &[Job], jobs: us
                 let k = next.fetch_add(1, Ordering::Relaxed);
                 let Some((j, words, line)) = todo.get(k) else { return };
                 let _ = std::fs::remove_file(j.obj.with_extension("o.cmd"));
-                let mut c = match launcher {
-                    Some(l) => { let mut c = Command::new(l); c.arg(&cc.gxx); c }
-                    None => Command::new(&cc.gxx),
-                };
+                let mut c = cc.command(launcher.as_ref());
                 c.args(words);
                 if let Some(d) = devkitpro_env {
                     c.env("DEVKITPRO", s(d));
                 }
-                hide(&mut c);
                 let r = c.output();
                 if r.as_ref().is_ok_and(|o| o.status.success()) {
                     finished(j, line, &sums);
@@ -585,9 +663,9 @@ fn apart(out: &Path, work: &Path) -> Result<(), String> {
 /// The game built: its .nro. `say` gets the lines the window follows.
 pub fn build(a: &Request, say: &(dyn Fn(&str) + Sync)) -> Result<PathBuf, String> {
     apart(&a.out, &a.work)?;
-    let root = root().ok_or("the runtime's sources are not found (ndskit/runtime): NDS_NX_ROOT=the folder that has them")?;
+    let root = plain(&root().ok_or("the runtime's sources are not found (ndskit/runtime): NDS_NX_ROOT=the folder that has them")?);
     let info = rominfo::read(&a.rom).map_err(|e| format!("{}: {e}", a.rom.display()))?;
-    let cc = compiler().ok_or("the Switch's compiler is not here: nds-nx toolchain")?;
+    let mut cc = compiler().ok_or("the Switch's compiler is not here: nds-nx toolchain")?;
     let stem = a.rom.file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
     let mut name = clean(a.name.as_deref().unwrap_or(&stem));
     if a.name.is_none() {
@@ -605,6 +683,14 @@ pub fn build(a: &Request, say: &(dyn Fn(&str) + Sync)) -> Result<PathBuf, String
     let io = |e: std::io::Error| e.to_string();
     std::fs::create_dir_all(&recomp).map_err(io)?;
     std::fs::create_dir_all(&build).map_err(io)?;
+    let (recomp, build) = (plain(&recomp), plain(&build));
+    if let Some(p) = [&cc.dir, &root, &recomp, &build].into_iter().find(|p| !sayable(p)) {
+        return Err(format!("the compiler cannot open {}: Windows keeps no short name for a folder in it, and its letters are not \
+                            the system's own. Use a folder with English letters", s(p)));
+    }
+    if cfg!(windows) && !s(&std::env::temp_dir()).is_ascii() {
+        cc.tmp = Some(build.clone());
+    }
     // one build of a name at a time: two would share its folder (held to the end; the system lets go of it when
     // the process ends, however it ends)
     let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(work.join(".lock")).map_err(io)?;
@@ -762,20 +848,39 @@ pub fn build(a: &Request, say: &(dyn Fn(&str) + Sync)) -> Result<PathBuf, String
     for j in &list {
         of.push(file_sum(&j.obj).ok_or_else(|| format!("{} is gone", s(&j.obj)))?);
     }
-    let line = stamp(&words) + &stamp(&of);
+    let mut line = stamp(&words) + &stamp(&of);
+    // Windows, a folder with other letters than English ones (elsewhere, and with English letters, the command is `words`)
+    let (mut run, mut run_objs, mut near) = (words.clone(), objs.clone(), false);
+    if cfg!(windows) && !cc.devkitpro {
+        if let Some((top, up)) = way_up(&cc.dir, &build).filter(|(top, _)| !top.is_ascii()) {
+            // (Windows keeps no other name for the folder: see `plain`. From the build's own folder every path is one with
+            // none of the user's name in it, which is enough for the linker where the letters are the system's own)
+            run = words.iter().map(|w| w.replace(&top, &up)).collect();
+            run_objs = objs.replace(&top, &up);
+            near = true;
+        } else if !s(&home()).is_ascii() {
+            // (else it looks for its own linker by the folder's long name, which `plain` keeps from it)
+            run.insert(0, "-no-canonical-prefixes".into());
+        }
+    }
+    if run != words {
+        line += &stamp(&run);
+    }
     let made = |sum: String| format!("{line}\n{sum}\n");
     let stale = !build.join("game.map").exists()             // (kept with the ELF: made by the same link)
         || std::fs::read_to_string(build.join("game.elf.cmd")).map_or(true, |c| file_sum(&elf).map(made) != Some(c));
     if stale {
         say("linking");
-        std::fs::write(&rsp, &objs).map_err(io)?;
+        std::fs::write(&rsp, &run_objs).map_err(io)?;
         let _ = std::fs::remove_file(build.join("game.elf.cmd"));
-        let mut c = Command::new(&cc.gxx);
-        c.args(&words);
+        let mut c = cc.command(None);
+        c.args(&run);
+        if near {
+            c.current_dir(&build);
+        }
         if let Some(d) = &env {
             c.env("DEVKITPRO", s(d));
         }
-        hide(&mut c);
         let o = c.output().map_err(|e| format!("{}: {e}", s(&cc.gxx)))?;
         if !o.status.success() {
             say(String::from_utf8_lossy(&o.stderr).trim_end());
@@ -1049,6 +1154,18 @@ mod tests {
     }
 
     #[test]
+    fn the_linker_is_given_no_path_with_the_users_name() {
+        let home = std::env::temp_dir().join("Іван").join("nds-nx");
+        let (tools, build) = (home.join("toolchain"), home.join("work").join("game").join("build"));
+        let (top, up) = way_up(&tools, &build).unwrap();
+        assert_eq!((top.as_str(), up.as_str()), (format!("{}/", s(&home)).as_str(), "../../../"));
+        assert_eq!(format!("-Wl,-T,{}", s(&tools.join("switch.ld"))).replace(&top, &up), "-Wl,-T,../../../toolchain/switch.ld");
+        assert_eq!(s(&build.join("a.o")).replace(&top, &up), "../../../work/game/build/a.o");
+        #[cfg(windows)]
+        assert_eq!(way_up(Path::new("D:/toolchain"), Path::new("C:/work/game/build")), None);
+    }
+
+    #[test]
     fn a_stamp_keeps_the_words_apart() {
         assert_ne!(stamp(&["a b".into()]), stamp(&["a".into(), "b".into()]));
         assert_eq!(stamp(&["-O1".into()]), stamp(&["-O1".into()]));
@@ -1113,7 +1230,7 @@ printf '%s: %s %s\n' "$(e "$obj")" "$(e "$src")" "$(e "$(dirname "$src")/h.h")" 
 "#, count = s(&d.join("runs")));
         std::fs::write(&gxx, script).unwrap();
         std::fs::set_permissions(&gxx, std::fs::Permissions::from_mode(0o755)).unwrap();
-        Compiler { devkitpro: false, dir: d.into(), gxx, compile: vec![], link: vec![], before: vec![], libs: vec![] }
+        Compiler { devkitpro: false, dir: d.into(), gxx, compile: vec![], link: vec![], before: vec![], libs: vec![], tmp: None }
     }
 
     #[cfg(unix)]

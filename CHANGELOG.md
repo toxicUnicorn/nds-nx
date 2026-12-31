@@ -41,6 +41,9 @@ Stability:
 Building:
 
 - Code made for another version of the runtime is told apart and refused, with the reason said.
+- On Windows games build where the user's name or a folder is written in Cyrillic or other letters than English ones. Before,
+  the compiler could not find its own files there ("cannot open linker script file"). Where Windows leaves no way to do it
+  (a disk without short names, letters foreign to the system), the program says so and asks for another folder.
 
 Tested:
 

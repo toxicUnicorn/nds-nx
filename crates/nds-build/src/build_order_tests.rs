@@ -54,7 +54,7 @@ impl World {
         let gxx = d.join("g++");
         let mut w = World {
             d: d.into(), clock: 0, sources: [0; SOURCES], objects: Default::default(),
-            cc: Compiler { devkitpro: false, dir: d.into(), gxx, compile: vec![], link: vec![], before: vec![], libs: vec![] },
+            cc: Compiler { devkitpro: false, dir: d.into(), gxx, compile: vec![], link: vec![], before: vec![], libs: vec![], tmp: None },
             now: Made { source: 0, headers: (0..HEADERS).map(|h| (h, 0)).collect(), flag: 0, compiler: 0 },
         };
         install(d, &w.cc.gxx, "0");
