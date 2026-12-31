@@ -336,6 +336,30 @@ Kirby's two rounds with its save were on `c04b064`, 2.2 minutes each, before its
 
 *Remaining.* The ARM7 was not tried with a change of stacks of its own, and a Thumb one is not looked for. A thread that really stands in a call to the GPU was not made on the console. A card that stands still for good holds the program. Not looked at: docked mode, 6x, sound, play by hand.
 
+## v1.1.0 · The installer and a game made by it
+
+On 31 December 2026, on the PC, as a player would: no Python, no devkitPro, an empty profile and a short PATH. There is no clean Windows here and the owner's own nds-nx 1.0.4 was not to be touched, so the installer was a twin: the same script and the same files under another application's id. The installer itself has not been run yet.
+
+| Step | Seen |
+|---|---|
+| Installed | Exit code 0, 100 files, each the same as in the package |
+| The window | Opens on an empty profile, says 1.1.0 and that the compiler is not there yet |
+| The compiler | Fetched from nothing in 32 s |
+| New Super Mario Bros. | Built in 56 s with the words the window gives and its usual settings, by `dd8345c` |
+| 1.1.0 over 1.0.4 | The work folder of 1.0.4 (ABI 2) stays; all 274 files are compiled anew (ABI 3), none is taken from the old cache. Seen with an earlier build of the change below, which leaves English paths as they were |
+| Removed | Exit code 0; the games made stay |
+
+The window's buttons were not pressed: the build was started by the command the window runs.
+
+**Found: no game was built under a folder with Cyrillic letters.** 1.0.4 has it too. Arm's compiler for Windows opens files by the system's ANSI letters and its linker by English ones only ("cannot open linker script file"). Now the builder gives them the short name Windows keeps for a folder, or, where there is none, paths from the build's own folder (`dd8345c`).
+
+| Folder, on a Windows with code page 1251 | With short names | Without them (a test build) |
+|---|---|---|
+| Cyrillic | Builds | Builds |
+| Chinese, not in the code page | Builds | Refused, and the reason is said |
+
+*Remaining.* The game made here has not been run on the Switch. A clean Windows is for `release check`, after a push.
+
 ## OPS-01 · Coordination and the Lua plan
 
 Claude Code reviewed the plan, and Codex checked the proposals against the code at `8ade6bd`. The corrections concern documentation only.

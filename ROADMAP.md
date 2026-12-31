@@ -2,7 +2,7 @@
 
 ## Technical plan behind the Jira issues
 
-**Status.** The latest release is v1.0.4, after v1.0.3 (`e1e50c7`), v1.0.2 (`306aa3b`) and v1.0.1 (`f6d2a84`). None of v1.0.4, v1.0.3 and v1.0.2 has been checked on the Switch. 17 games have been played on the Switch with the code of v1.0.1. The other games are pending. The analysis of the example in 8.1 is finished. The Lua implementation has not been started. Stages 8 and 9 are not part of the v1.0 completion percentage. Versions v1.1 and v1.2 are tentative.
+**Status.** v1.1.0 is ready and waits for the owner's word; its number is not that of the Lua plan's "v1.1" below. The latest release is v1.0.4, after v1.0.3 (`e1e50c7`), v1.0.2 (`306aa3b`) and v1.0.1 (`f6d2a84`). None of v1.0.4, v1.0.3 and v1.0.2 has been checked on the Switch. 17 games have been played on the Switch with the code of v1.0.1. The other games are pending. The analysis of the example in 8.1 is finished. The Lua implementation has not been started. Stages 8 and 9 are not part of the v1.0 completion percentage. Versions v1.1 and v1.2 are tentative.
 
 **Retesting games.** The owner played 17 games on the Switch on 23 December 2026, in builds of `a6f9d53`, whose code is that of v1.0.1. The [compatibility page](COMPATIBILITY.md) has the results. For the games not played yet, use automated tests and input recordings. If needed, reproduce only a specific regression. Keep the earlier reports with the numbers of their builds.
 
@@ -49,6 +49,16 @@ Stability and recompiler accuracy. The evidence is in the [review](REVIEW.md).
 ## v1.0.4 · Released on 27 December 2026
 
 One fix: games built with the compiler that the Windows program downloads crashed as they started. The evidence is in the [review](REVIEW.md). The Switch is pending.
+
+## v1.1.0 · Prepared on 31 December 2026, not released yet
+
+Performance and stability. The evidence is in the [review](REVIEW.md), the limits of the testing in the [changelog](CHANGELOG.md).
+
+| Issue | Task | Status |
+|---|---|---|
+| KAN-397, KAN-491, KAN-499 | About 60 FPS on the Switch, handheld, 5x, stock clocks | Seen in automatic runs of 38 games |
+| KAN-532, KAN-533 | Faults on any thread, little memory, stacks that grow | Seen on the Switch in 11 games and ten faults put in. Ninja Gaiden's reported crash is not confirmed as mended |
+| Production build | The installer, the players' program and the game it makes | Checked on the PC, the installer by its twin with another application id. The run of that game on the Switch is pending |
 
 ## GNU/Linux · Graphical client and installation
 
