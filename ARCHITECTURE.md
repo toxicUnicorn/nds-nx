@@ -248,7 +248,7 @@ function of a new stack has `.cfi_undefined x30`, so that C++ exception unwindin
 contexts) stops at the stack's edge.
 
 A stack is 16 MiB while there is plenty of memory, and all of it is taken at once: the Switch gives homebrew no memory by
-the page. A game has 12 threads or more from its start, one of those tried 117. A program started from the Album has some
+the page. The games tried have 9 to 117 threads. A program started from the Album has some
 440 MB in all, the cartridge's dump in it, so there a stack is 1 MiB (`coro_stack`). The deepest stack measured in 38 games is
 188 KiB, that of most of them under 8.
 

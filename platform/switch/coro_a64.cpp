@@ -94,7 +94,7 @@ Coro* coro_main() {
     return &m;
 }
 
-// All of a stack is memory taken here, touched or not, and a game has 12 threads or more from its start. While there is
+// All of a stack is memory taken here, touched or not, and the games tried have 9 to 117 threads. While there is
 // plenty each gets what it is asked for. A program started from the Album has some 440 MB in all, and the cartridge is in
 // it: there a stack is small, still many times what the deepest thread of the games tried has used (REVIEW.md).
 static const size_t kPlenty = 512u << 20, kSmall = 1u << 20;

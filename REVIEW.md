@@ -184,6 +184,96 @@ Its tests: `tests/decoded.cpp`, 20 runs of nine cases (pressure, sparse palettes
 
 **Tried and dropped.** Fifteen shaders, one for each format, reading the DS's memory (4x4 still about 130 instructions, and more runs).
 
+## KAN-397, KAN-491, KAN-499 · Sixty frames on the Switch itself
+
+On 30 December 2026 the console was tested without a person at it: recorded runs sent over USB and played by builds made with `--replay` (KAN-531), handheld, the 3D fixed at 5x, stock clocks (1020/307/1331 MHz). What was slow was found in the console's own logs and, for the CPU, by a sampling profiler (`tools/build.py --sample`, `tools/samples.py`). Every change is to a mechanism that all games share; no game, address or scene is named in the code.
+
+| What the console showed | Cause | Done | Measured on the Switch |
+|---|---|---|---|
+| A capture waited up to 9.2 ms for the GPU | `dkQueueAcquireImage` makes all of the queue wait for the display, the next frame's 3D with it | Only the last pass, which draws into the screen's image, waits for it | The wait 0.002 ms |
+| The game's thread stood while the picture was made | One thread did both | The picture is made on another core | Star Fox 59.89 to 60.02, its slowest 10 s 58.87 to 59.99 |
+| 135-190 ms in one frame as a scene is loaded | Memory cleared at VRAM addresses where no bank is, each word looked up | A short way that writes nothing and says so once for each 128 KB | On the PC 34 ms became 5 |
+| Golden Sun's opening, 3D on both screens: the game's thread 16.5-17 ms of 16.67 | By the profile: the 3D's commands 18.5%, captures and their copies 17.6% | Commands go straight into the drawing half's journal; a capture's rows have a short way; the 3D is read back through the cache; a DMA out of VRAM copies in blocks | Commands 4.5 to 3.4 ms, composing 1.5 to 0.5, converting 0.8 to 0.5; the slowest 10 s 58.86 to 59.7 |
+| Dragon Quest IX 52.5 FPS in a battle's smoke | The game acknowledges DISP3DCNT's bits 12 and 13 at each VBlank, and that counted as another scene: each was drawn twice. So too in Super Mario 64 DS and Inazuma Eleven, by the count on the PC | Bits that no picture is made of are left out of the comparison | 59.59 to 60.01, 1% low 42.6 to 55.2 |
+| Phantom Hourglass's opening: 18 ms of the GPU's time | Puffs and waves are mostly clear, and those of alpha 31 are gone over twice | Drawn only where they have a texel to show (`cut.h`) | 59.96 to 60.03, 1% low 43.0 to 53.7 |
+
+**All the games on the last build, `e84abba`.** Handheld, 5x, stock clocks, one run each without screenshots; the pictures come from a second run of each game. 60 is the most the screen shows.
+
+| Game | Seconds | FPS | 1% low | Longest frame, ms |
+|---|---|---|---|---|
+| Animal Crossing: Wild World | 755 | 60.00 | 55.3 | 44 |
+| Brain Age: Train Your Brain in Minutes a Day! | 150 | 60.02 | 56.5 | 23 |
+| Castlevania: Dawn of Sorrow | 158 | 60.02 | 55.8 | 26 |
+| Chrono Trigger | 267 | 60.01 | 57.1 | 22 |
+| Dragon Quest IX: Sentinels of the Starry Skies | 267 | 60.01 | 54.9 | 49 |
+| Final Fantasy III | 221 | 60.01 | 49.7 | 37 |
+| Final Fantasy IV | 293 | 60.01 | 51.1 | 36 |
+| Fire Emblem: Shadow Dragon | 150 | 59.99 | 50.7 | 141 |
+| Front Mission | 150 | 60.02 | 56.6 | 24 |
+| Golden Sun: Dark Dawn | 567 | 60.00 | 42.6 | 70 |
+| GoldenEye 007 | 76 | 60.00 | 39.4 | 100 |
+| GTA: Chinatown Wars | 211 | 60.02 | 55.1 | 26 |
+| Inazuma Eleven | 267 | 60.01 | 56.5 | 25 |
+| Kingdom Hearts Re:coded | 233 | 60.01 | 53.2 | 71 |
+| Kirby Super Star Ultra | 131 | 60.02 | 56.3 | 26 |
+| Mario & Luigi: Bowser's Inside Story | 437 | 60.01 | 54.7 | 70 |
+| Mario Kart DS | 101 | 60.03 | 50.2 | 42 |
+| Metal Slug 7 | 103 | 60.04 | 47.9 | 37 |
+| Metroid Prime Hunters | 233 | 60.01 | 48.2 | 41 |
+| New Super Mario Bros. | 285 | 60.01 | 55.7 | 35 |
+| Ninja Gaiden Dragon Sword | 1163 | 60.00 | 56.4 | 30 |
+| Phoenix Wright: Ace Attorney | 150 | 60.02 | 56.2 | 29 |
+| Pokémon Black Version 2 | 267 | 60.00 | 51.5 | 124 |
+| Pokémon Diamond | 267 | 60.01 | 56.8 | 23 |
+| Pokémon HeartGold | 267 | 60.01 | 53.7 | 68 |
+| Pokémon Pearl | 267 | 60.01 | 56.8 | 26 |
+| Pokémon White Version | 267 | 60.01 | 53.1 | 87 |
+| Radiant Historia | 172 | 60.02 | 53.0 | 37 |
+| Rhythm Heaven | 268 | 60.01 | 56.1 | 32 |
+| Sonic Rush | 150 | 60.02 | 56.5 | 23 |
+| Star Fox Command | 191 | 60.02 | 50.2 | 37 |
+| Super Mario 64 DS | 407 | 60.01 | 56.2 | 26 |
+| The Legend of Zelda: Phantom Hourglass | 82 | 60.04 | 53.3 | 36 |
+| The Legend of Zelda: Spirit Tracks | 74 | 60.05 | 50.0 | 36 |
+| The World Ends with You | 126 | 60.02 | 52.1 | 36 |
+| WarioWare: Touched! | 233 | 60.02 | 55.8 | 42 |
+| Xenosaga I & II | 200 | 60.02 | 57.2 | 25 |
+| Yoshi's Island DS | 50 | 60.06 | 57.3 | 21 |
+
+**A crash that these changes brought, found by the runs.** A game that ended with a picture held back stopped with a fault in `Queue::waitFence`: deko3d's `dkCmdBufWaitFence` keeps the fence's address, and it was a variable on the stack. The fence lives in its slot now, and the renderer's test sees one that does not stay. No run has ended so since.
+
+**Checked.** The 35 checks of `tests/check.py` on `e84abba`: 25 pass, 7 as known, 3 in part, none fails; the memory and the 2D of Golden Sun the same at each of 40 places over 24,000 VBlanks on the console, before and after the changes to the 3D's commands, captures and DMA; 14 saved scenes of two games and 72 made ones drawn with the cut and without: the same bytes; each of 11 million pixels looked up by itself (`tests/cut.cpp`), three faults put in on purpose all seen; 20,000 DMA copies against each unit copied alone.
+
+**Codex's reviews** (12 to 15) found in these changes: a build option that would have taken the cartridge for a number, the cut's margin too small where a sliver leans away steeply (worked out exactly since, with no margin to guess), a register left out of a test, and a test whose crash would have passed. All mended.
+
+## KAN-532, KAN-533 · A game that closes with nothing said, and stacks that grow
+
+**The report.** A player of Ninja Gaiden Dragon Sword: it closes after the prologue without any error and is back in the Album menu. Neither the version nor a log is known.
+
+| Tried on the Switch, 31 December 2026: handheld, 5x, stock clocks, the same recorded run | Result |
+|---|---|
+| v1.0.4, devkitPro's compiler | The whole prologue with its boss and the start of the next chapter, 69,804 frames, 59.61 FPS, no crash |
+| v1.0.4, Arm's compiler, as the Windows program builds | The same, 59.61 FPS |
+| `e84abba`, by each of the two compilers | The same, 60.00 FPS; the memory the same as v1.0.4's at all 116 places compared |
+| v1.0.4 with its heap held to 360 MB, about what is left to a program started from the Album | `OUT_OF_MEMORY` as it starts |
+| `e84abba` with the same | The link to the console was lost, and no log came back |
+
+An earlier guess, the fog shader replaced in `cbe036f`, does not hold: v1.0.4 drew the boss's fog here without a fault. **What closed that player's game is not proven.** Little memory is the likeliest: it ends just so, and the player names the Album, from where a program gets little. But with 360 MB the game stopped at its start, not after the prologue, and all of its 12 threads are made in the first seconds. Only a log can tell.
+
+**What was wrong for every game (KAN-532).** Each DS thread has a stack of the host's, 16 MiB, and the Switch gives homebrew all of it at once. The 38 games make 9 to 117 threads. The cartridge's dump is in memory too. No memory for a stack was told in v1.0.4's log only; no memory for anything else was a C++ exception nobody took: the program was gone with no line in the log and nothing on the screen. deko3d ends a program the same way.
+
+**Done.** A stack is 1 MiB when less than 512 MiB would be left. Such an exception ends as any fault does: the reason, the save, the player's screen. The GPU's blocks are asked for beforehand. The log's first lines say how much memory the program has, and whether it was started from the Album.
+
+**How deep stacks go.** Measured on the PC over the recorded runs of 38 games: 3.6 to 24 KB in 34 of them; Mario & Luigi 59, Kirby 67, Inazuma Eleven 188 KB, no deeper from a third of the run on. And Metal Slug 7: 945 KB in 100 seconds, some 245 bytes more with each frame of play. By that rate 16 MiB would last about 20 minutes of play; that end itself was not seen.
+
+**Why it grew (KAN-533).** The game runs its tasks by a scheduler made of the C library's `setjmp` and `longjmp`. The recompiler knew the SDK's context save alone, so after each `longjmp` the scheduler went on in a new call upon the old ones. `setjmp` is known by its shape now (`is_setjmp`), and its callers are waited for as the SDK's are. Metal Slug 7 stays at 7 KB. The code of three games changes: that one, Chrono Trigger and Fire Emblem; at the end of their recorded runs the 2D and the memory are the same as before. That of the others is the same byte for byte.
+
+**Checked.** 35 checks, none fails. `tests/endings.py`: no memory for the cartridge, and stacks of 64 KiB; without the change the first of them is told nowhere. `far_jump` in `tests/roms.py`: 60,000 tasks ended by `longjmp`; the recompiler before it ends with `STACK_OVERFLOW`.
+
+**Codex's reviews.** Two. Mended: the interpreter took a return to `setjmp` for a thread's saved context (the ROM tests show it too: `far_jump` could not be compared until then); no memory on the picture's thread was told from there, with the save being the game's; the Python generator left the new list out; `NDS_STACK_KB` took nonsense. Left: another thread may take the memory between the question and deko3d's own request.
+
+*Remaining.* Both changes are to be seen on the Switch. A dump of 256 MB or more does not fit beside the rest in the Album's memory: by the code such a game says so and asks to be started over a game, but that has not been seen on the console.
+
 ## OPS-01 · Coordination and the Lua plan
 
 Claude Code reviewed the plan, and Codex checked the proposals against the code at `8ade6bd`. The corrections concern documentation only.

@@ -5,26 +5,26 @@
     "game_code": "ADME",
     "region": "USA",
     "revision": 1,
-    "build": "v1.0.1, 93276c75c4a6",
-    "tested_at": "2026-12-23",
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-30",
     "status": "minor",
-    "fps_average": 59.8,
-    "fps_1_percent_low": 26.1,
-    "resolution": "handheld (4x → 2x), mixed clocks",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 55.3,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "The counter shows 60 FPS, but to the player it feels like 30 or less. The log counts about 41 changed pictures a second (a change of the 2D picture or of the 3D data). That does not prove that the other frames repeat, and the cause is not known yet.",
-      "The logged session was handheld. 18 of its 21 samples were at 1020 MHz, the last 3 with the CPU at 1963 MHz: the count stayed about the same."
+      "An automatic run on the console, 13 min: the ride in the cab, the town hall and a walk in the town. No crash; 50 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.",
+      "The counter shows 60 FPS, but the game itself makes about 20 to 48 new pictures a second. A player found it slow with v1.0.1, and nobody has played this build by hand yet."
     ],
-    "last_known": "v0.5.0, max, docked (6x → 4x), Minor issues: About 60 FPS shown, yet the game feels slow: frame pacing and the 2D threads' waits to check. Before that: Slower, uneven frame pacing (Dec 2026).",
+    "last_known": "v1.0.1, handheld (4x → 2x), mixed clocks, Minor issues: 59.8 FPS on average. The counter shows 60 FPS, but to the player it feels like 30 or less. The log counts about 41 changed pictures a second (a change of the 2D picture or of the 3D data). That does not prove that the other frames repeat, and the cause is not known yet. The logged session was handheld. 18 of its 21 samples were at 1020 MHz, the last 3 with the CPU at 1963 MHz: the count stayed about the same. Before that: v0.5.0, max, docked (6x → 4x), Minor issues: About 60 FPS shown, yet the game feels slow: frame pacing and the 2D threads' waits to check. Before that: Slower, uneven frame pacing (Dec 2026).",
     "issues_uk": [
-      "Лічильник показує 60 FPS, але гравцеві здається, що їх 30 або менше. Лог нараховує близько 41 зміненої картинки на секунду (зміна 2D-картинки або даних 3D). Це не доводить, що решта кадрів повторюється, і причина поки невідома.",
-      "Сеанс у лозі йшов у портативному режимі. 18 із 21 вимірювання зроблено на 1020 МГц, останні 3 — із CPU на 1963 МГц: лічильник лишився приблизно таким самим."
+      "Автоматичний прогін на консолі, 13 хв: поїздка в таксі, ратуша й прогулянка містом. Без вильотів; переглянуто знімків: 50, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли.",
+      "Лічильник показує 60 FPS, але сама гра дає приблизно 20–48 нових картинок на секунду. У v1.0.1 гравцеві вона здавалася повільною, а цю збірку руками ще ніхто не грав."
     ],
-    "last_known_uk": "v0.5.0, max, docked (6x → 4x), Дрібні вади: Показує близько 60 FPS, але гра відчувається повільною: перевірити рівномірність кадрів і очікування потоків 2D. До того: Повільніше, нерівномірні кадри (грудень 2026)."
+    "last_known_uk": "v1.0.1, handheld (4x → 2x), mixed clocks, Дрібні вади: 59.8 FPS у середньому. Лічильник показує 60 FPS, але гравцеві здається, що їх 30 або менше. Лог нараховує близько 41 зміненої картинки на секунду (зміна 2D-картинки або даних 3D). Це не доводить, що решта кадрів повторюється, і причина поки невідома. Сеанс у лозі йшов у портативному режимі. 18 із 21 вимірювання зроблено на 1020 МГц, останні 3 — із CPU на 1963 МГц: лічильник лишився приблизно таким самим. До того: v0.5.0, max, docked (6x → 4x), Дрібні вади: Показує близько 60 FPS, але гра відчувається повільною: перевірити рівномірність кадрів і очікування потоків 2D. До того: Повільніше, нерівномірні кадри (грудень 2026)."
   },
   {
     "name": "brainage",
@@ -32,17 +32,22 @@
     "game_code": "ANDE",
     "region": "USA",
     "revision": 0,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": null,
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-30",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 56.5,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
-    "issues": []
+    "issues": [
+      "An automatic run on the console, 2.5 min: the menus, how the training is explained and a brain age check. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2.5 хв: меню, пояснення тренувань і перевірка віку мозку. Без вильотів; переглянуто знімків: 10, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
+    ]
   },
   {
     "name": "cvdos",
@@ -50,24 +55,24 @@
     "game_code": "ACVE",
     "region": "USA",
     "revision": 0,
-    "build": "v1.0.1, 84668d7b346b",
-    "tested_at": "2026-12-23",
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-31",
     "status": "playable",
-    "fps_average": 59.9,
-    "fps_1_percent_low": 46.8,
-    "resolution": "max, docked (6x → 5x)",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 55.8,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "60 FPS with one dip, no crash."
+      "An automatic run on the console, 2.6 min: the title, the opening film and the first fights, up to the talk after them. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
     ],
     "issues_uk": [
-      "60 FPS з одним просіданням, без вильотів."
+      "Автоматичний прогін на консолі, 2.6 хв: титул, вступний фільм і перші бої до розмови після них. Без вильотів; переглянуто знімків: 10, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
     ],
-    "last_known": "v0.5.0, max, docked (6x), In-game: Crashes after the prologue: no memory for a coroutine's stack.",
-    "last_known_uk": "v0.5.0, max, docked (6x), У грі: Вилітає після прологу: бракує пам’яті на стек корутини."
+    "last_known": "v1.0.1, max, docked (6x → 5x), Playable: 59.9 FPS on average. 60 FPS with one dip, no crash. Before that: v0.5.0, max, docked (6x), In-game: Crashes after the prologue: no memory for a coroutine's stack.",
+    "last_known_uk": "v1.0.1, max, docked (6x → 5x), Можна грати: 59.9 FPS у середньому. 60 FPS з одним просіданням, без вильотів. До того: v0.5.0, max, docked (6x), У грі: Вилітає після прологу: бракує пам’яті на стек корутини."
   },
   {
     "name": "chrono",
@@ -75,24 +80,24 @@
     "game_code": "YQUE",
     "region": "USA",
     "revision": 0,
-    "build": "v1.0.1, d90f871719e5",
-    "tested_at": "2026-12-23",
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-30",
     "status": "playable",
     "fps_average": 60.0,
-    "fps_1_percent_low": 46.7,
-    "resolution": "handheld (4x)",
-    "overclock": true,
+    "fps_1_percent_low": 57.1,
+    "resolution": "handheld (5x)",
+    "overclock": false,
     "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "Plays well handheld and docked. The logged session was handheld with the CPU at 1963 MHz; the docked one is the player's word."
+      "An automatic run on the console, 4.5 min: the opening film, the world map and the hero's home. No crash; 17 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
     ],
     "issues_uk": [
-      "Добре йде і в портативному режимі, і в доці. Сеанс у лозі — портативний, із CPU на 1963 МГц; про док відомо зі слів гравця."
+      "Автоматичний прогін на консолі, 4.5 хв: вступний фільм, карта світу й дім героя. Без вильотів; переглянуто знімків: 17, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
     ],
-    "last_known": "v0.5.0, max, docked, Playable: About 10 minutes played, docked, 60 FPS, no crash.",
-    "last_known_uk": "v0.5.0, max, docked, Можна грати: Близько 10 хвилин гри в доці, 60 FPS, без вильотів."
+    "last_known": "v1.0.1, handheld (4x), Playable: 60 FPS on average. Plays well handheld and docked. The logged session was handheld with the CPU at 1963 MHz; the docked one is the player's word. Before that: v0.5.0, max, docked, Playable: About 10 minutes played, docked, 60 FPS, no crash.",
+    "last_known_uk": "v1.0.1, handheld (4x), Можна грати: 60 FPS у середньому. Добре йде і в портативному режимі, і в доці. Сеанс у лозі — портативний, із CPU на 1963 МГц; про док відомо зі слів гравця. До того: v0.5.0, max, docked, Можна грати: Близько 10 хвилин гри в доці, 60 FPS, без вильотів."
   },
   {
     "name": "dq9",
@@ -100,26 +105,26 @@
     "game_code": "YDQE",
     "region": "USA",
     "revision": 0,
-    "build": "v1.0.1, 95a6aaac902e",
-    "tested_at": "2026-12-23",
-    "status": "minor",
-    "fps_average": 59.9,
-    "fps_1_percent_low": 31.4,
-    "resolution": "max, docked (6x → 3x)",
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-30",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 54.9,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": "minor",
+    "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "Playable except for the messages over the 3D picture: they have no box behind them, and parts of their letters are missing.",
-      "60 FPS, no crash."
+      "An automatic run on the console, 4.4 min: making a character, the opening and the first battle. No crash; 238 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.",
+      "The messages over the 3D picture have their boxes and all their letters: the older fault is gone."
     ],
     "issues_uk": [
-      "Грати можна, вада лише в повідомленнях поверх 3D-картинки: вони не мають тла, а частини літер бракує.",
-      "60 FPS, без вильотів."
+      "Автоматичний прогін на консолі, 4.4 хв: створення персонажа, вступ і перший бій. Без вильотів; переглянуто знімків: 238, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли.",
+      "Повідомлення поверх 3D-картинки мають тло й усі літери: давньої вади більше немає."
     ],
-    "last_known": "v0.5.0, max, docked, Playable: Docked, 60 FPS, no crash.",
-    "last_known_uk": "v0.5.0, max, docked, Можна грати: У доці 60 FPS, без вильотів."
+    "last_known": "v1.0.1, max, docked (6x → 3x), Minor issues: 59.9 FPS on average. Playable except for the messages over the 3D picture: they have no box behind them, and parts of their letters are missing. 60 FPS, no crash. Before that: v0.5.0, max, docked, Playable: Docked, 60 FPS, no crash.",
+    "last_known_uk": "v1.0.1, max, docked (6x → 3x), Дрібні вади: 59.9 FPS у середньому. Грати можна, вада лише в повідомленнях поверх 3D-картинки: вони не мають тла, а частини літер бракує. 60 FPS, без вильотів. До того: v0.5.0, max, docked, Можна грати: У доці 60 FPS, без вильотів."
   },
   {
     "name": "ff3",
@@ -127,24 +132,24 @@
     "game_code": "AFFE",
     "region": "USA",
     "revision": 0,
-    "build": "v1.0.1, 4ea7a79b705b",
-    "tested_at": "2026-12-23",
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-31",
     "status": "playable",
-    "fps_average": 59.9,
-    "fps_1_percent_low": 31.9,
-    "resolution": "max, docked (6x)",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 49.7,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "60 FPS in play."
+      "An automatic run on the console, 3.7 min: the opening and the first cave with its battles. No crash; 14 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
     ],
     "issues_uk": [
-      "60 FPS у грі."
+      "Автоматичний прогін на консолі, 3.7 хв: вступ і перша печера з боями. Без вильотів; переглянуто знімків: 14, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
     ],
-    "last_known": "v0.5.0, max, docked, Playable: 60 FPS in play.",
-    "last_known_uk": "v0.5.0, max, docked, Можна грати: 60 FPS у грі."
+    "last_known": "v1.0.1, max, docked (6x), Playable: 59.9 FPS on average. 60 FPS in play. Before that: v0.5.0, max, docked, Playable: 60 FPS in play.",
+    "last_known_uk": "v1.0.1, max, docked (6x), Можна грати: 59.9 FPS у середньому. 60 FPS у грі. До того: v0.5.0, max, docked, Можна грати: 60 FPS у грі."
   },
   {
     "name": "ff4",
@@ -152,23 +157,23 @@
     "game_code": "YF4E",
     "region": "USA",
     "revision": 0,
-    "build": "v1.0.1, 0651e2f7d2da",
-    "tested_at": "2026-12-23",
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-31",
     "status": "playable",
     "fps_average": 60.0,
-    "fps_1_percent_low": 31.4,
-    "resolution": "max, docked (6x)",
+    "fps_1_percent_low": 51.1,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "60 FPS in play."
+      "An automatic run on the console, 4.9 min: the opening, the battle on the airship and the castle. No crash; 19 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
     ],
-    "last_known": "60 FPS at 4x (21 Dec 2026).",
-    "last_known_uk": "60 FPS на 4x (21 грудня 2026).",
+    "last_known": "v1.0.1, max, docked (6x), Playable: 60 FPS on average. 60 FPS in play. Before that: 60 FPS at 4x (21 Dec 2026).",
+    "last_known_uk": "v1.0.1, max, docked (6x), Можна грати: 60 FPS у середньому. 60 FPS у грі. До того: 60 FPS на 4x (21 грудня 2026).",
     "issues_uk": [
-      "60 FPS у грі."
+      "Автоматичний прогін на консолі, 4.9 хв: вступ, бій на повітряному кораблі й замок. Без вильотів; переглянуто знімків: 19, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
     ]
   },
   {
@@ -177,17 +182,24 @@
     "game_code": "YFEE",
     "region": "USA",
     "revision": 0,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": null,
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-30",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 50.7,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
-    "issues": []
+    "issues": [
+      "An automatic run on the console, 2.5 min: the prologue and the tutorial battles. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.",
+      "One frame of 141 ms; the slowest 10 s average 59.5 FPS."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2.5 хв: пролог і навчальні бої. Без вильотів; переглянуто знімків: 10, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли.",
+      "Один кадр тривав 141 мс; найповільніші 10 с дають у середньому 59.5 FPS."
+    ]
   },
   {
     "name": "frontmission",
@@ -195,21 +207,50 @@
     "game_code": "AFOE",
     "region": "USA",
     "revision": 0,
-    "build": "v0.5.0",
-    "tested_at": "2026-12-23",
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-30",
     "status": "playable",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": "max, docked",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 56.6,
+    "resolution": "handheld (5x)",
     "overclock": false,
     "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "The top screen stays white for a while before its text appears (not yet known whether the DS shows the same)."
+      "An automatic run on the console, 2.5 min: the first dialogues and the tutorial. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.",
+      "The top screen that stays white for a while is the game's own: melonDS shows the same."
     ],
     "issues_uk": [
-      "Верхній екран деякий час білий, потім з’являється текст (чи так само на DS — ще не з’ясовано)."
+      "Автоматичний прогін на консолі, 2.5 хв: перші діалоги й навчання. Без вильотів; переглянуто знімків: 10, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли.",
+      "Верхній екран, що деякий час лишається білим, — це сама гра: у melonDS так само."
+    ],
+    "last_known": "v0.5.0, max, docked, Playable: The top screen stays white for a while before its text appears (not yet known whether the DS shows the same).",
+    "last_known_uk": "v0.5.0, max, docked, Можна грати: Верхній екран деякий час білий, потім з’являється текст (чи так само на DS — ще не з’ясовано)."
+  },
+  {
+    "name": "goldensun",
+    "title": "Golden Sun: Dark Dawn",
+    "game_code": "BO5E",
+    "region": "USA",
+    "revision": 0,
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-30",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 42.6,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 9.4 min: the opening and the first scenes at the house. No crash; 37 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.",
+      "The opening is the heaviest of all games tested: its slowest 10 s average 59.7 FPS, the longest frame is 70 ms."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 9.4 хв: вступ і перші сцени біля будинку. Без вильотів; переглянуто знімків: 37, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли.",
+      "Вступ найважчий з усіх перевірених ігор: найповільніші 10 с дають у середньому 59.7 FPS, найдовший кадр — 70 мс."
     ]
   },
   {
@@ -218,24 +259,26 @@
     "game_code": "BJCE",
     "region": "USA",
     "revision": 0,
-    "build": "v1.0.1, 5345f92327dc",
-    "tested_at": "2026-12-23",
-    "status": "minor",
-    "fps_average": 45.5,
-    "fps_1_percent_low": 20.0,
-    "resolution": "max, docked (6x)",
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 39.4,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "FPS drops at stock clocks: eight of the log's nine samples are at 33-53 FPS."
+      "An automatic run on the console, 1.3 min: the menu, the opening and the start of the first mission. No crash; 5 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.",
+      "The longest frame is 100 ms."
     ],
-    "last_known": "v0.5.0, max, docked (6x → 4x), Minor issues: At stock clocks 43-58 FPS; with the CPU overclocked, 60. Before that: 40-45 FPS at 4x, CPU load 110-140 % (21 Dec 2026).",
+    "last_known": "v1.0.1, max, docked (6x), Minor issues: 45.5 FPS on average. FPS drops at stock clocks: eight of the log's nine samples are at 33-53 FPS. Before that: v0.5.0, max, docked (6x → 4x), Minor issues: At stock clocks 43-58 FPS; with the CPU overclocked, 60. Before that: 40-45 FPS at 4x, CPU load 110-140 % (21 Dec 2026).",
     "issues_uk": [
-      "На штатних частотах FPS просідає: вісім із дев'яти вимірювань у лозі — 33–53 FPS."
+      "Автоматичний прогін на консолі, 1.3 хв: меню, вступ і початок першої місії. Без вильотів; переглянуто знімків: 5, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли.",
+      "Найдовший кадр — 100 мс."
     ],
-    "last_known_uk": "v0.5.0, max, docked (6x → 4x), Дрібні вади: На штатних частотах 43–58 FPS; з розгоном CPU — 60. До того: 40–45 FPS на 4x, навантаження CPU 110–140 % (21 грудня 2026)."
+    "last_known_uk": "v1.0.1, max, docked (6x), Дрібні вади: 45.5 FPS у середньому. На штатних частотах FPS просідає: вісім із дев'яти вимірювань у лозі — 33–53 FPS. До того: v0.5.0, max, docked (6x → 4x), Дрібні вади: На штатних частотах 43–58 FPS; з розгоном CPU — 60. До того: 40–45 FPS на 4x, навантаження CPU 110–140 % (21 грудня 2026)."
   },
   {
     "name": "gtacw",
@@ -243,24 +286,24 @@
     "game_code": "YGXE",
     "region": "USA",
     "revision": 0,
-    "build": "v1.0.1, 67d84be58eaf",
-    "tested_at": "2026-12-23",
-    "status": "minor",
-    "fps_average": 57.3,
-    "fps_1_percent_low": 18.2,
-    "resolution": "max, docked (6x → 4x)",
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 55.1,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "FPS drops at the maximum: down to 34 FPS at 6x in the log. With automatic lowering of the resolution, 60.",
-      "A slight dip in the first cutscene. Whether automatic lowering was on then is not known."
+      "An automatic run on the console, 3.5 min: the opening, the escape from the sunk car and driving through the city. No crash; 14 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
     ],
     "issues_uk": [
-      "На максимумі FPS просідає: у лозі до 34 FPS на 6x. З автоматичним зниженням роздільності — 60.",
-      "Невелике просідання в першій заставці. Чи було тоді ввімкнено автоматичне зниження, невідомо."
-    ]
+      "Автоматичний прогін на консолі, 3.5 хв: вступ, порятунок із затонулого авто та їзда містом. Без вильотів; переглянуто знімків: 14, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
+    ],
+    "last_known": "v1.0.1, max, docked (6x → 4x), Minor issues: 57.3 FPS on average. FPS drops at the maximum: down to 34 FPS at 6x in the log. With automatic lowering of the resolution, 60. A slight dip in the first cutscene. Whether automatic lowering was on then is not known.",
+    "last_known_uk": "v1.0.1, max, docked (6x → 4x), Дрібні вади: 57.3 FPS у середньому. На максимумі FPS просідає: у лозі до 34 FPS на 6x. З автоматичним зниженням роздільності — 60. Невелике просідання в першій заставці. Чи було тоді ввімкнено автоматичне зниження, невідомо."
   },
   {
     "name": "inazuma",
@@ -268,17 +311,22 @@
     "game_code": "YEEP",
     "region": "EUR",
     "revision": 0,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": null,
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-30",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 56.5,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
-    "issues": []
+    "issues": [
+      "An automatic run on the console, 4.4 min: entering a name, the first scenes and walking. No crash; 17 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 4.4 хв: введення імені, перші сцени й ходіння. Без вильотів; переглянуто знімків: 17, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
+    ]
   },
   {
     "name": "khrecoded",
@@ -286,22 +334,26 @@
     "game_code": "BK9E",
     "region": "USA",
     "revision": 0,
-    "build": "v0.5.0",
-    "tested_at": "2026-12-23",
-    "status": "minor",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": "max, docked (6x)",
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-30",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 53.2,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "FPS drops in some cutscenes (interpreted code, up to 78 ms a frame); fine in play."
+      "An automatic run on the console, 3.9 min: the opening and the Station of Awakening. No crash; 15 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.",
+      "Whether the cutscenes that were slow with v0.5.0 are in this run is not known."
     ],
     "issues_uk": [
-      "Просідання FPS у деяких заставках (інтерпретований код, до 78 мс на кадр); у грі все добре."
-    ]
+      "Автоматичний прогін на консолі, 3.9 хв: вступ і Станція пробудження. Без вильотів; переглянуто знімків: 15, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли.",
+      "Чи є в цьому прогоні ті заставки, що просідали у v0.5.0, невідомо."
+    ],
+    "last_known": "v0.5.0, max, docked (6x), Minor issues: FPS drops in some cutscenes (interpreted code, up to 78 ms a frame); fine in play.",
+    "last_known_uk": "v0.5.0, max, docked (6x), Дрібні вади: Просідання FPS у деяких заставках (інтерпретований код, до 78 мс на кадр); у грі все добре."
   },
   {
     "name": "kirby",
@@ -309,22 +361,24 @@
     "game_code": "YKWE",
     "region": "USA",
     "revision": 0,
-    "build": "v1.0.1, 00a3bff1cc0c",
-    "tested_at": "2026-12-23",
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-30",
     "status": "playable",
     "fps_average": 60.0,
-    "fps_1_percent_low": 44.7,
-    "resolution": "max, docked (6x)",
+    "fps_1_percent_low": 56.3,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "60 FPS at the fixed maximum."
+      "An automatic run on the console, 2.2 min: the first stage of Spring Breeze. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
     ],
     "issues_uk": [
-      "60 FPS за сталого максимуму."
-    ]
+      "Автоматичний прогін на консолі, 2.2 хв: перший рівень Spring Breeze. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
+    ],
+    "last_known": "v1.0.1, max, docked (6x), Playable: 60 FPS on average. 60 FPS at the fixed maximum.",
+    "last_known_uk": "v1.0.1, max, docked (6x), Можна грати: 60 FPS у середньому. 60 FPS за сталого максимуму."
   },
   {
     "name": "mlbis",
@@ -332,22 +386,24 @@
     "game_code": "CLJE",
     "region": "USA",
     "revision": 0,
-    "build": "v1.0.1, 96fbddb25dde",
-    "tested_at": "2026-12-23",
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-31",
     "status": "playable",
     "fps_average": 60.0,
-    "fps_1_percent_low": 44.1,
-    "resolution": "max, docked (6x)",
+    "fps_1_percent_low": 54.7,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "60 FPS at the fixed maximum."
+      "An automatic run on the console, 7.3 min: the opening, the castle and the garden, up to the meeting with Bowser. No crash; 29 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
     ],
     "issues_uk": [
-      "60 FPS за сталого максимуму."
-    ]
+      "Автоматичний прогін на консолі, 7.3 хв: вступ, замок і сад до зустрічі з Боузером. Без вильотів; переглянуто знімків: 29, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
+    ],
+    "last_known": "v1.0.1, max, docked (6x), Playable: 60 FPS on average. 60 FPS at the fixed maximum.",
+    "last_known_uk": "v1.0.1, max, docked (6x), Можна грати: 60 FPS у середньому. 60 FPS за сталого максимуму."
   },
   {
     "name": "mkds",
@@ -355,26 +411,26 @@
     "game_code": "AMCE",
     "region": "USA",
     "revision": 0,
-    "build": "v1.0.1, 098bb7f2aada",
-    "tested_at": "2026-12-23",
-    "status": "minor",
-    "fps_average": 57.4,
-    "fps_1_percent_low": 33.9,
-    "resolution": "max, docked (6x → 4x)",
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 50.2,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "Courses were completed, no crash.",
-      "FPS drops at the fixed maximum: down to 38 FPS at 6x in the log. With automatic lowering of the resolution races run at 60, but the course preview still dips."
+      "An automatic run on the console, 1.7 min: the menus and a race into its second lap. No crash; 6 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.",
+      "The change to the next track of a Grand Prix is not in this run."
     ],
-    "last_known": "v0.5.0, max, docked (5x), In-game: Crashes going on to the next track of a Grand Prix (the log ends as the ARM7 runs 0600C180, in VRAM, interpreted). Before that: At 4x: drops to about 30 at a race's start; transparent karts (fixed since), then artifacts and an FPS drop in the course flyover with dual-screen capture (fix not yet seen on the console) (Dec 2026).",
+    "last_known": "v1.0.1, max, docked (6x → 4x), Minor issues: 57.4 FPS on average. Courses were completed, no crash. FPS drops at the fixed maximum: down to 38 FPS at 6x in the log. With automatic lowering of the resolution races run at 60, but the course preview still dips. Before that: v0.5.0, max, docked (5x), In-game: Crashes going on to the next track of a Grand Prix (the log ends as the ARM7 runs 0600C180, in VRAM, interpreted). Before that: At 4x: drops to about 30 at a race's start; transparent karts (fixed since), then artifacts and an FPS drop in the course flyover with dual-screen capture (fix not yet seen on the console) (Dec 2026).",
     "issues_uk": [
-      "Траси пройдено до кінця, без вильотів.",
-      "За сталого максимуму FPS просідає: у лозі до 38 FPS на 6x. З автоматичним зниженням роздільності гонки йдуть на 60, але показ траси перед гонкою все одно просідає."
+      "Автоматичний прогін на консолі, 1.7 хв: меню й гонка до другого кола. Без вильотів; переглянуто знімків: 6, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли.",
+      "Переходу на наступну трасу турніру в цьому прогоні немає."
     ],
-    "last_known_uk": "v0.5.0, max, docked (5x), У грі: Вилітає при переході на наступну трасу турніру (лог обривається, коли ARM7 виконує 0600C180 у VRAM через інтерпретатор). До того: На 4x: просідання до ~30 на старті гонки; прозорі карти (виправлено), потім артефакти й просідання FPS під час прольоту трасою із захопленням двох екранів (виправлення на консолі ще не перевірено) (грудень 2026)."
+    "last_known_uk": "v1.0.1, max, docked (6x → 4x), Дрібні вади: 57.4 FPS у середньому. Траси пройдено до кінця, без вильотів. За сталого максимуму FPS просідає: у лозі до 38 FPS на 6x. З автоматичним зниженням роздільності гонки йдуть на 60, але показ траси перед гонкою все одно просідає. До того: v0.5.0, max, docked (5x), У грі: Вилітає при переході на наступну трасу турніру (лог обривається, коли ARM7 виконує 0600C180 у VRAM через інтерпретатор). До того: На 4x: просідання до ~30 на старті гонки; прозорі карти (виправлено), потім артефакти й просідання FPS під час прольоту трасою із захопленням двох екранів (виправлення на консолі ще не перевірено) (грудень 2026)."
   },
   {
     "name": "metalslug",
@@ -382,24 +438,24 @@
     "game_code": "YM7E",
     "region": "USA",
     "revision": 0,
-    "build": "v1.0.1, e21e346329ce",
-    "tested_at": "2026-12-23",
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-30",
     "status": "playable",
     "fps_average": 60.0,
-    "fps_1_percent_low": 36.1,
-    "resolution": "max, docked (6x)",
+    "fps_1_percent_low": 47.9,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "60 FPS at the fixed maximum."
+      "An automatic run on the console, 1.7 min: the first mission. No crash; 6 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
     ],
-    "last_known": "v0.5.0, max, docked (6x), Minor issues: FPS drops in the menus (screen captures take most of the frame); fine in play. Before that: FPS drops (Dec 2026).",
+    "last_known": "v1.0.1, max, docked (6x), Playable: 60 FPS on average. 60 FPS at the fixed maximum. Before that: v0.5.0, max, docked (6x), Minor issues: FPS drops in the menus (screen captures take most of the frame); fine in play. Before that: FPS drops (Dec 2026).",
     "issues_uk": [
-      "60 FPS за сталого максимуму."
+      "Автоматичний прогін на консолі, 1.7 хв: перша місія. Без вильотів; переглянуто знімків: 6, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
     ],
-    "last_known_uk": "v0.5.0, max, docked (6x), Дрібні вади: Просідання FPS у меню (більшу частину кадру забирають захоплення екрана); у грі все добре. До того: Просідання FPS (грудень 2026)."
+    "last_known_uk": "v1.0.1, max, docked (6x), Можна грати: 60 FPS у середньому. 60 FPS за сталого максимуму. До того: v0.5.0, max, docked (6x), Дрібні вади: Просідання FPS у меню (більшу частину кадру забирають захоплення екрана); у грі все добре. До того: Просідання FPS (грудень 2026)."
   },
   {
     "name": "mph",
@@ -407,19 +463,24 @@
     "game_code": "AMHE",
     "region": "USA",
     "revision": 1,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": null,
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-30",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 48.2,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
-    "issues": [],
+    "issues": [
+      "An automatic run on the console, 3.9 min: the opening, the ship and the first area. No crash; 15 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
+    ],
     "last_known": "FPS drops (Dec 2026).",
-    "last_known_uk": "Просідання FPS (грудень 2026)."
+    "last_known_uk": "Просідання FPS (грудень 2026).",
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 3.9 хв: вступ, корабель і перша локація. Без вильотів; переглянуто знімків: 15, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
+    ]
   },
   {
     "name": "nsmb",
@@ -427,26 +488,49 @@
     "game_code": "A2DE",
     "region": "USA",
     "revision": 0,
-    "build": "v1.0.3, 919a6cc02d07",
-    "tested_at": "2026-12-27",
-    "status": "minor",
-    "fps_average": 51.8,
-    "fps_1_percent_low": 30.4,
-    "resolution": "max, handheld (5x), mixed clocks",
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-30",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 55.7,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "The player still sees FPS drop on the world map at the maximum resolution, and finds it smooth with raised clocks.",
-      "The log, handheld at a fixed 5x, means of 10 s each: 34.74 and 35.56 FPS at stock clocks, waiting for the GPU some 15 ms a frame. With only the CPU raised: 35.72. With the GPU and the memory raised too: 59.05. The last three (35.56, 35.72, 59.05) have similar geometry counts: 2,333 polygons a frame, 543 to 546 of them kept. The first (34.74) has some more, and the 10 s after them (60.01) far fewer, so those are not compared. The average here is of the whole session, at all its clocks. Not repeated yet, and this build is not v1.0.4."
+      "An automatic run on the console, 4.7 min: the world map and levels 1-1 and 1-2. No crash; 18 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
     ],
     "issues_uk": [
-      "Гравець і далі бачить просідання FPS на карті світу за максимальної роздільності, а з підвищеними частотами гра плавна.",
-      "У лозі, портативно на сталих 5x, середнє за кожні 10 с: 34.74 і 35.56 FPS на штатних частотах, гра чекає GPU приблизно 15 мс на кадр. Коли підвищили лише частоту CPU — 35.72. Коли підвищили ще й частоти GPU та пам'яті — 59.05. В останніх трьох (35.56, 35.72, 59.05) кількість геометрії подібна: 2333 полігони на кадр, з них лишається 543–546. У першому (34.74) її трохи більше, а в наступні 10 с (60.01) — значно менше, тож їх не порівнюємо. Середнє в таблиці — за весь сеанс, з усіма його частотами. Вимір ще не повторювали, і це не збірка v1.0.4."
+      "Автоматичний прогін на консолі, 4.7 хв: карта світу й рівні 1-1 та 1-2. Без вильотів; переглянуто знімків: 18, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
     ],
-    "last_known": "v1.0.1, max, docked (6x → 5x), Minor issues: 56.8 FPS on average (1% low 45.7). About 51 FPS on the world map at 6x, waiting for the GPU; 60 with automatic lowering of the resolution, and 60 in levels at the fixed maximum. Before that: v0.5.0, max, docked (6x), Minor issues: FPS drops on the world map (waiting for the GPU); fine in levels.",
-    "last_known_uk": "v1.0.1, max, docked (6x → 5x), Дрібні вади: у середньому 56.8 FPS (1% low 45.7). На карті світу близько 51 FPS на 6x, гра чекає GPU; з автоматичним зниженням роздільності — 60, на рівнях 60 і за сталого максимуму. До того: v0.5.0, max, docked (6x), Дрібні вади: Просідання FPS на карті світу (очікування GPU); на рівнях усе добре."
+    "last_known": "v1.0.3, max, handheld (5x), mixed clocks, Minor issues: 51.8 FPS on average. The player still sees FPS drop on the world map at the maximum resolution, and finds it smooth with raised clocks. The log, handheld at a fixed 5x, means of 10 s each: 34.74 and 35.56 FPS at stock clocks, waiting for the GPU some 15 ms a frame. With only the CPU raised: 35.72. With the GPU and the memory raised too: 59.05. The last three (35.56, 35.72, 59.05) have similar geometry counts: 2,333 polygons a frame, 543 to 546 of them kept. The first (34.74) has some more, and the 10 s after them (60.01) far fewer, so those are not compared. The average here is of the whole session, at all its clocks. Not repeated yet, and this build is not v1.0.4. Before that: v1.0.1, max, docked (6x → 5x), Minor issues: 56.8 FPS on average (1% low 45.7). About 51 FPS on the world map at 6x, waiting for the GPU; 60 with automatic lowering of the resolution, and 60 in levels at the fixed maximum. Before that: v0.5.0, max, docked (6x), Minor issues: FPS drops on the world map (waiting for the GPU); fine in levels.",
+    "last_known_uk": "v1.0.3, max, handheld (5x), mixed clocks, Дрібні вади: 51.8 FPS у середньому. Гравець і далі бачить просідання FPS на карті світу за максимальної роздільності, а з підвищеними частотами гра плавна. У лозі, портативно на сталих 5x, середнє за кожні 10 с: 34.74 і 35.56 FPS на штатних частотах, гра чекає GPU приблизно 15 мс на кадр. Коли підвищили лише частоту CPU — 35.72. Коли підвищили ще й частоти GPU та пам'яті — 59.05. В останніх трьох (35.56, 35.72, 59.05) кількість геометрії подібна: 2333 полігони на кадр, з них лишається 543–546. У першому (34.74) її трохи більше, а в наступні 10 с (60.01) — значно менше, тож їх не порівнюємо. Середнє в таблиці — за весь сеанс, з усіма його частотами. Вимір ще не повторювали, і це не збірка v1.0.4. До того: v1.0.1, max, docked (6x → 5x), Дрібні вади: у середньому 56.8 FPS (1% low 45.7). На карті світу близько 51 FPS на 6x, гра чекає GPU; з автоматичним зниженням роздільності — 60, на рівнях 60 і за сталого максимуму. До того: v0.5.0, max, docked (6x), Дрібні вади: Просідання FPS на карті світу (очікування GPU); на рівнях усе добре."
+  },
+  {
+    "name": "ninja-gaiden",
+    "title": "Ninja Gaiden Dragon Sword",
+    "game_code": "YNGE",
+    "region": "USA",
+    "revision": 0,
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 56.4,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 19 min: the whole prologue with its boss and the start of the next chapter. No crash; 77 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.",
+      "A player reported (version unknown) that it closed after the prologue and went back to the Album menu. That was not seen here: v1.0.4 plays through this place too when it has all of the console's memory. With as little as a start from the Album leaves, it ran out of memory: start games over another game, with R held."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 19 хв: увесь пролог із босом і початок наступного розділу. Без вильотів; переглянуто знімків: 77, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли.",
+      "Гравець повідомив (версія невідома), що гра закрилася після прологу й повернулася в меню Альбому. Тут цього не побачено: v1.0.4 теж проходить це місце, коли має всю пам'ять консолі. Коли ж пам'яті так мало, як після запуску з Альбому, її забракло: запускайте ігри поверх іншої гри, утримуючи R."
+    ]
   },
   {
     "name": "phoenix",
@@ -454,17 +538,22 @@
     "game_code": "AGYE",
     "region": "USA",
     "revision": 0,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": null,
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-30",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 56.2,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
-    "issues": []
+    "issues": [
+      "An automatic run on the console, 2.5 min: the talks of the first episode and a save. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2.5 хв: розмови першого епізоду й збереження. Без вильотів; переглянуто знімків: 10, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
+    ]
   },
   {
     "name": "pokeblack2",
@@ -472,17 +561,24 @@
     "game_code": "IREO",
     "region": "USA/EUR",
     "revision": 0,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": null,
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-30",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 51.5,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
-    "issues": []
+    "issues": [
+      "An automatic run on the console, 4.4 min: the professor's introduction and the first scenes in the town. No crash; 17 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.",
+      "One frame of 124 ms; the slowest 10 s average 59.7 FPS."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 4.4 хв: знайомство з професоркою й перші сцени в місті. Без вильотів; переглянуто знімків: 17, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли.",
+      "Один кадр тривав 124 мс; найповільніші 10 с дають у середньому 59.7 FPS."
+    ]
   },
   {
     "name": "pokediamond",
@@ -490,17 +586,22 @@
     "game_code": "ADAE",
     "region": "USA",
     "revision": 5,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": null,
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-30",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 56.8,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
-    "issues": []
+    "issues": [
+      "An automatic run on the console, 4.4 min: the introduction and the first room. No crash; 17 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 4.4 хв: вступ і перша кімната. Без вильотів; переглянуто знімків: 17, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
+    ]
   },
   {
     "name": "heartgold",
@@ -508,19 +609,24 @@
     "game_code": "IPKE",
     "region": "USA",
     "revision": 0,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": null,
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-30",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 53.7,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
-    "issues": [],
+    "issues": [
+      "An automatic run on the console, 4.4 min: the introduction and the first room. No crash; 17 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
+    ],
     "last_known": "FPS drops (Dec 2026).",
-    "last_known_uk": "Просідання FPS (грудень 2026)."
+    "last_known_uk": "Просідання FPS (грудень 2026).",
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 4.4 хв: вступ і перша кімната. Без вильотів; переглянуто знімків: 17, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
+    ]
   },
   {
     "name": "pokepearl",
@@ -528,17 +634,22 @@
     "game_code": "APAE",
     "region": "USA",
     "revision": 13,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": null,
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-30",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 56.8,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
-    "issues": []
+    "issues": [
+      "An automatic run on the console, 4.4 min: the introduction and the first room. No crash; 17 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 4.4 хв: вступ і перша кімната. Без вильотів; переглянуто знімків: 17, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
+    ]
   },
   {
     "name": "pokewhite",
@@ -546,17 +657,22 @@
     "game_code": "IRAO",
     "region": "USA/EUR",
     "revision": 0,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": null,
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-30",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 53.1,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
-    "issues": []
+    "issues": [
+      "An automatic run on the console, 4.4 min: the introduction and the first scenes. No crash; 17 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 4.4 хв: вступ і перші сцени. Без вильотів; переглянуто знімків: 17, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
+    ]
   },
   {
     "name": "radiant",
@@ -564,26 +680,24 @@
     "game_code": "BRJE",
     "region": "USA",
     "revision": 0,
-    "build": "v1.0.4, b09f23c2b76c",
-    "tested_at": "2026-12-27",
-    "status": "minor",
-    "fps_average": 59.4,
-    "fps_1_percent_low": 31.8,
-    "resolution": "max, handheld (5x), mixed clocks",
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-30",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 53.0,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "The player sees FPS drop at the maximum resolution at stock clocks, and finds it smooth with raised clocks.",
-      "The log, handheld at a fixed 5x: the first 11 s, with stock clocks at their end, average 42.54 FPS. The momentary reading at that end is 34.4 FPS, waiting for the GPU 17.1 ms a frame while the 3D picture is captured. The next 10 s average 38.78; the CPU and the GPU were raised by their end, and the log does not say when. After that every 10 s average about 60, in changing scenes, so the average here is mostly of raised clocks. Which of the two helps was not tried apart."
+      "An automatic run on the console, 2.9 min: the title, the prologue and the castle. No crash; 11 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
     ],
     "issues_uk": [
-      "Гравець бачить просідання FPS за максимальної роздільності на штатних частотах, а з підвищеними гра плавна.",
-      "У лозі, портативно на сталих 5x: перші 11 с, наприкінці яких частоти штатні, дають у середньому 42.54 FPS. Миттєве значення наприкінці — 34.4 FPS, гра чекає GPU 17.1 мс на кадр під час захоплення 3D-картинки. Наступні 10 с — у середньому 38.78; до їх кінця частоти CPU та GPU вже підвищили, але коли саме, лог не каже. Далі кожні 10 с дають у середньому близько 60, у різних сценах, тож середнє в таблиці — переважно за підвищених частот. Що саме з двох допомагає, окремо не перевіряли."
+      "Автоматичний прогін на консолі, 2.9 хв: титул, пролог і замок. Без вильотів; переглянуто знімків: 11, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
     ],
-    "last_known": "built with v1.0.3, handheld, Broken: it closed as it started, before the first picture (HOST_EXCEPTION).",
-    "last_known_uk": "зібрана з v1.0.3, портативно, Не працює: закривалася під час запуску, ще до першої картинки (HOST_EXCEPTION)."
+    "last_known": "v1.0.4, max, handheld (5x), mixed clocks, Minor issues: 59.4 FPS on average. The player sees FPS drop at the maximum resolution at stock clocks, and finds it smooth with raised clocks. The log, handheld at a fixed 5x: the first 11 s, with stock clocks at their end, average 42.54 FPS. The momentary reading at that end is 34.4 FPS, waiting for the GPU 17.1 ms a frame while the 3D picture is captured. The next 10 s average 38.78; the CPU and the GPU were raised by their end, and the log does not say when. After that every 10 s average about 60, in changing scenes, so the average here is mostly of raised clocks. Which of the two helps was not tried apart. Before that: built with v1.0.3, handheld, Broken: it closed as it started, before the first picture (HOST_EXCEPTION).",
+    "last_known_uk": "v1.0.4, max, handheld (5x), mixed clocks, Дрібні вади: 59.4 FPS у середньому. Гравець бачить просідання FPS за максимальної роздільності на штатних частотах, а з підвищеними гра плавна. У лозі, портативно на сталих 5x: перші 11 с, наприкінці яких частоти штатні, дають у середньому 42.54 FPS. Миттєве значення наприкінці — 34.4 FPS, гра чекає GPU 17.1 мс на кадр під час захоплення 3D-картинки. Наступні 10 с — у середньому 38.78; до їх кінця частоти CPU та GPU вже підвищили, але коли саме, лог не каже. Далі кожні 10 с дають у середньому близько 60, у різних сценах, тож середнє в таблиці — переважно за підвищених частот. Що саме з двох допомагає, окремо не перевіряли. До того: зібрана з v1.0.3, портативно, Не працює: закривалася під час запуску, ще до першої картинки (HOST_EXCEPTION)."
   },
   {
     "name": "rhythm",
@@ -591,17 +705,22 @@
     "game_code": "YLZE",
     "region": "USA",
     "revision": 0,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": null,
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 56.1,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
-    "issues": []
+    "issues": [
+      "An automatic run on the console, 4.5 min: the menus, making a save file and the practice of the first game. No crash; 17 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 4.5 хв: меню, створення файлу збереження й тренування першої гри. Без вильотів; переглянуто знімків: 17, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
+    ]
   },
   {
     "name": "ridgeracer",
@@ -636,19 +755,24 @@
     "game_code": "ASCE",
     "region": "USA",
     "revision": 0,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": null,
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-30",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 56.5,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
-    "issues": [],
+    "issues": [
+      "An automatic run on the console, 2.5 min: the first zone. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
+    ],
     "last_known": "60 FPS at 4x (21 Dec 2026).",
-    "last_known_uk": "60 FPS на 4x (21 грудня 2026)."
+    "last_known_uk": "60 FPS на 4x (21 грудня 2026).",
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2.5 хв: перша зона. Без вильотів; переглянуто знімків: 10, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
+    ]
   },
   {
     "name": "starfox",
@@ -656,17 +780,22 @@
     "game_code": "ASFE",
     "region": "USA",
     "revision": 0,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": null,
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 50.2,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
-    "issues": []
+    "issues": [
+      "An automatic run on the console, 3.2 min: the opening, the map of the first mission and flying. No crash; 12 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 3.2 хв: вступ, карта першої місії та політ. Без вильотів; переглянуто знімків: 12, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
+    ]
   },
   {
     "name": "sm64",
@@ -674,23 +803,23 @@
     "game_code": "ASME",
     "region": "USA",
     "revision": 0,
-    "build": "v1.0.1, c55e0abf2451",
-    "tested_at": "2026-12-23",
-    "status": "minor",
-    "fps_average": 58.3,
-    "fps_1_percent_low": 28.4,
-    "resolution": "max, docked (6x → 4x → 3x)",
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-30",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 56.2,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "FPS drops at the fixed maximum: down to 44 FPS at 6x in the log, waiting for the GPU. With automatic lowering of the resolution, 60. Not tried with raised clocks."
+      "An automatic run on the console, 6.8 min: the opening, the castle's garden, the castle and the start of Bob-omb Battlefield. No crash; 27 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
     ],
-    "last_known": "60 FPS at stock clocks, occasional drops in the intro (21 Dec 2026).",
-    "last_known_uk": "60 FPS на штатних частотах, окремі просідання в заставці (21 грудня 2026).",
+    "last_known": "v1.0.1, max, docked (6x → 4x → 3x), Minor issues: 58.3 FPS on average. FPS drops at the fixed maximum: down to 44 FPS at 6x in the log, waiting for the GPU. With automatic lowering of the resolution, 60. Not tried with raised clocks. Before that: 60 FPS at stock clocks, occasional drops in the intro (21 Dec 2026).",
+    "last_known_uk": "v1.0.1, max, docked (6x → 4x → 3x), Дрібні вади: 58.3 FPS у середньому. За сталого максимуму FPS просідає: у лозі до 44 FPS на 6x, гра чекає GPU. З автоматичним зниженням роздільності — 60. З підвищеними частотами не перевіряли. До того: 60 FPS на штатних частотах, окремі просідання в заставці (21 грудня 2026).",
     "issues_uk": [
-      "За сталого максимуму FPS просідає: у лозі до 44 FPS на 6x, гра чекає GPU. З автоматичним зниженням роздільності — 60. З підвищеними частотами не перевіряли."
+      "Автоматичний прогін на консолі, 6.8 хв: вступ, сад замку, замок і початок Bob-omb Battlefield. Без вильотів; переглянуто знімків: 27, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
     ]
   },
   {
@@ -699,27 +828,25 @@
     "game_code": "AZEE",
     "region": "USA",
     "revision": 0,
-    "build": "v1.0.1, e95c0515afd9",
-    "tested_at": "2026-12-23",
-    "status": "minor",
-    "fps_average": 46.5,
-    "fps_1_percent_low": 23.3,
-    "resolution": "max, docked (6x → 3x–4x), mixed clocks",
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-30",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 53.3,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": "minor",
+    "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "Shadows flicker: in a series of screenshots Link's own shadow comes and goes.",
-      "FPS drops at the fixed maximum: down to 30 FPS at 6x in the log. With automatic lowering of the resolution, 60 in play and in the story, but not in the opening.",
-      "Raised clocks did not cure the maximum: 40 and 43 FPS in the two such samples. The average here is of the whole session, at all its resolutions and clocks."
+      "An automatic run on the console, 1.4 min: the title, the opening and the first island. No crash; 158 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.",
+      "Link's shadow is there in each of a dense series of screenshots: the older flicker is gone."
     ],
-    "last_known": "60 FPS in play; intros and above all the main menu drop to 30 (21 Dec 2026).",
-    "last_known_uk": "60 FPS у грі; заставки й насамперед головне меню просідають до 30 (21 грудня 2026).",
+    "last_known": "v1.0.1, max, docked (6x → 3x–4x), mixed clocks, Minor issues: 46.5 FPS on average. Shadows flicker: in a series of screenshots Link's own shadow comes and goes. FPS drops at the fixed maximum: down to 30 FPS at 6x in the log. With automatic lowering of the resolution, 60 in play and in the story, but not in the opening. Raised clocks did not cure the maximum: 40 and 43 FPS in the two such samples. The average here is of the whole session, at all its resolutions and clocks. Before that: 60 FPS in play; intros and above all the main menu drop to 30 (21 Dec 2026).",
+    "last_known_uk": "v1.0.1, max, docked (6x → 3x–4x), mixed clocks, Дрібні вади: 46.5 FPS у середньому. Мерехтять тіні: на серії знімків тінь самого Лінка то є, то зникає. За сталого максимуму FPS просідає: у лозі до 30 FPS на 6x. З автоматичним зниженням роздільності — 60 у грі та сюжетних сценах, але не у вступі. Підвищені частоти не допомогли на максимумі: 40 і 43 FPS у двох таких вимірюваннях. Середнє тут — за весь сеанс, з усіма його роздільностями й частотами. До того: 60 FPS у грі; заставки й насамперед головне меню просідають до 30 (21 грудня 2026).",
     "issues_uk": [
-      "Мерехтять тіні: на серії знімків тінь самого Лінка то є, то зникає.",
-      "За сталого максимуму FPS просідає: у лозі до 30 FPS на 6x. З автоматичним зниженням роздільності — 60 у грі та сюжетних сценах, але не у вступі.",
-      "Підвищені частоти не допомогли на максимумі: 40 і 43 FPS у двох таких вимірюваннях. Середнє тут — за весь сеанс, з усіма його роздільностями й частотами."
+      "Автоматичний прогін на консолі, 1.4 хв: титул, вступ і перший острів. Без вильотів; переглянуто знімків: 158, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли.",
+      "На густій серії знімків тінь Лінка є на кожному: давнього мерехтіння більше немає."
     ]
   },
   {
@@ -728,19 +855,24 @@
     "game_code": "BKIE",
     "region": "USA",
     "revision": 1,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": null,
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-30",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 50.0,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
-    "issues": [],
+    "issues": [
+      "An automatic run on the console, 1.2 min: the village. No crash; 4 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
+    ],
     "last_known": "Slow intro (Dec 2026).",
-    "last_known_uk": "Повільна заставка (грудень 2026)."
+    "last_known_uk": "Повільна заставка (грудень 2026).",
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 1.2 хв: село. Без вильотів; переглянуто знімків: 4, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
+    ]
   },
   {
     "name": "twewy",
@@ -748,19 +880,24 @@
     "game_code": "AWLE",
     "region": "USA",
     "revision": 0,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": null,
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 52.1,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
-    "issues": [],
+    "issues": [
+      "An automatic run on the console, 2.1 min: the opening, up to the first talk. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
+    ],
     "last_known": "Crashed (Dec 2026).",
-    "last_known_uk": "Вилітала (грудень 2026)."
+    "last_known_uk": "Вилітала (грудень 2026).",
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2.1 хв: вступ до першої розмови. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
+    ]
   },
   {
     "name": "wario",
@@ -768,17 +905,22 @@
     "game_code": "AZWE",
     "region": "USA",
     "revision": 0,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": null,
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-30",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 55.8,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
-    "issues": []
+    "issues": [
+      "An automatic run on the console, 3.9 min: the story, microgames and the game over. No crash; 15 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 3.9 хв: історія, мікроігри й кінець гри. Без вильотів; переглянуто знімків: 15, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
+    ]
   },
   {
     "name": "xenosaga",
@@ -786,17 +928,22 @@
     "game_code": "AXSJ",
     "region": "JPN",
     "revision": 0,
-    "build": null,
-    "tested_at": null,
-    "status": "untested",
-    "fps_average": null,
-    "fps_1_percent_low": null,
-    "resolution": null,
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-30",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": 57.2,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
-    "issues": []
+    "issues": [
+      "An automatic run on the console, 3.3 min: the story and the tutorial of the first battle. No crash; 13 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 3.3 хв: історія й навчання в першому бою. Без вильотів; переглянуто знімків: 13, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
+    ]
   },
   {
     "name": "yoshi",
@@ -804,22 +951,24 @@
     "game_code": "AYWE",
     "region": "USA",
     "revision": 1,
-    "build": "v1.0.1, ff40ff358352",
-    "tested_at": "2026-12-23",
+    "build": "e84abba (unreleased)",
+    "tested_at": "2026-12-30",
     "status": "playable",
     "fps_average": 60.1,
-    "fps_1_percent_low": 44.7,
-    "resolution": "max, docked (6x)",
+    "fps_1_percent_low": 57.3,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "60 FPS at the fixed maximum."
+      "An automatic run on the console, 0.8 min: the map and the start of 1-1. No crash; 3 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
     ],
     "issues_uk": [
-      "60 FPS за сталого максимуму."
-    ]
+      "Автоматичний прогін на консолі, 0.8 хв: карта й початок рівня 1-1. Без вильотів; переглянуто знімків: 3, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
+    ],
+    "last_known": "v1.0.1, max, docked (6x), Playable: 60.1 FPS on average. 60 FPS at the fixed maximum.",
+    "last_known_uk": "v1.0.1, max, docked (6x), Можна грати: 60.1 FPS у середньому. 60 FPS за сталого максимуму."
   },
   {
     "name": "okamiden",
