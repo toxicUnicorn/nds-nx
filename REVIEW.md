@@ -360,7 +360,9 @@ The window's buttons were not pressed: the build was started by the command the 
 
 **On the Switch.** The same file (its length and CRC32 compared on the card) was started and played by the owner, handheld, 5x, stock clocks: 50 seconds of the game, ended with NORMAL_EXIT, and by the owner's word it worked as it should. The log names the same build (`5e98c8e16d8d`) and 60.0 FPS in its windows of ten seconds, but for one gap of 29 s in a single frame. The log marks a change of the clocks in the same window, as when a game is put aside (HOME, sleep); that this was the reason is not proven.
 
-*Remaining.* A clean Windows is for `release check`, after a push.
+**On a clean Windows.** `release check` on `cb7ccad` installed the real installer, updated an older one and removed it: 52 cases, none failed. Its first run, on `366fc5a`, stopped before that with no failed case: the lists of what cannot be compared without melonDS were older than the scenes, and the renderer's check fell where there is no compiler. Both are mended in the tests alone.
+
+*Remaining.* No game is built on that clean Windows (KAN-535).
 
 ## OPS-01 · Coordination and the Lua plan
 
