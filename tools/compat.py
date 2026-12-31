@@ -21,13 +21,18 @@ PAGES = {"en": os.path.join(ROOT, "COMPATIBILITY.md"), "uk": os.path.join(ROOT, 
 # status: (mark, English, Ukrainian, what it means in each), best first
 STATUS = {
     "perfect": ("🟢", "Perfect", "Ідеально", "played through, no known problem", "пройдено повністю, відомих проблем немає"),
-    "playable": ("🟢", "Playable", "Можна грати", "played, nothing that stops it", "перевірений ігровий процес без критичних проблем"),
+    "playable": ("🟢", "Playable", "Можна грати", "the game itself was played, as far as \"Seen\" says, with nothing that stops it", "у саму гру грали (скільки саме, каже «Перевірено»), критичних проблем не було"),
+    "opens": ("🔵", "Opens well", "Починається добре", "its introduction or first scenes ran with no fault; play itself was not reached", "вступ або перші сцени йдуть без вад; до самої гри перевірка не дійшла"),
     "minor": ("🟡", "Minor issues", "Дрібні вади", "small faults in the picture or sound", "невеликі вади графіки чи звуку"),
     "ingame": ("🟠", "In-game", "У грі", "it plays, with serious problems", "гра йде, але з суттєвими проблемами"),
     "boots": ("🔴", "Boots", "Завантажується", "only its start or menu works", "працює лише початкове завантаження або меню"),
     "broken": ("⚫", "Broken", "Не працює", "it does not start", "не запускається"),
     "untested": ("⚪", "Untested", "Не перевірено", "not played with this build", "з цією збіркою не перевірено"),
 }
+# how much of the game was seen, and by whom: apart from the status, which says only how that much went
+DEPTH = {"opening": ("introduction", "вступ"), "start": ("start of the game", "початок гри"), "part": ("a good part", "значна частина"), "all": ("to the end", "до кінця")}
+HOW = {"automatic": ("automatic run", "автоматичний прогін"), "manual": ("by hand", "вручну"), "both": ("automatic run, by hand", "автоматично і вручну")}
+LEAST = {"perfect": ("all",), "playable": ("start", "part", "all")}            # a status that says so much needs as much seen
 PART = {None: "—", "ok": "✅", "minor": "⚠️", "bad": "❌"}          # graphics, audio, save
 REGION = {"E": "USA", "P": "EUR", "J": "JPN", "K": "KOR", "D": "GER", "F": "FRA", "S": "ESP", "I": "ITA", "U": "AUS",
           "O": "USA/EUR", "C": "CHN"}
@@ -35,7 +40,8 @@ FIELDS = {"title": str, "game_code": str, "region": str, "revision": int, "build
           "tested_at": (str, type(None)), "status": str, "fps_average": (int, float, type(None)),
           "fps_1_percent_low": (int, float, type(None)), "resolution": (str, type(None)), "overclock": bool,
           "graphics": (str, type(None)), "audio": (str, type(None)), "save": (str, type(None)), "issues": list}
-OPTIONAL = {"name": str, "last_known": (str, type(None)), "issues_uk": list, "last_known_uk": (str, type(None))}
+OPTIONAL = {"name": str, "last_known": (str, type(None)), "issues_uk": list, "last_known_uk": (str, type(None)),
+            "depth": (str, type(None)), "how": (str, type(None)), "minutes": (int, float, type(None))}
 
 
 def load():
@@ -86,6 +92,17 @@ def problems(games):
             out.append(at + ": issues with no issues_uk (both pages show them)")
         if g.get("status") != "untested" and not (g.get("build") and g.get("tested_at")):
             out.append(at + ": a status other than untested needs the build and the date it was seen with")
+        if g.get("status") != "untested" and not {"how", "depth", "minutes", "status"} & set(bad):
+            if g.get("how") not in HOW:
+                out.append("%s: how %r is none of %s" % (at, g.get("how"), ", ".join(HOW)))
+            if g.get("depth") is not None and g["depth"] not in DEPTH:
+                out.append("%s: depth %r is none of %s, null (not known)" % (at, g["depth"], ", ".join(DEPTH)))
+            elif g.get("status") in LEAST and g.get("depth") not in LEAST[g["status"]] and not (g.get("how") == "manual" and g.get("depth") is None):
+                out.append("%s: %s, and only %s of it was seen" % (at, g["status"], g.get("depth") or "an unknown part"))
+            if g.get("minutes") is not None and not 0 < g["minutes"] < 100000:
+                out.append("%s: %r minutes" % (at, g["minutes"]))
+            if g.get("how") == "automatic" and g.get("minutes") is None:
+                out.append(at + ": an automatic run, and not how long")
         if "game_code" not in bad and "revision" not in bad:
             key = (g["game_code"], g["revision"])
             if key in codes:
@@ -106,6 +123,17 @@ def fps(g):
     return v + (" (1%% low %g)" % g["fps_1_percent_low"] if g["fps_1_percent_low"] is not None else "")
 
 
+def seen(g, en):
+    """How much was seen, how long, and by whom."""
+    if g["status"] == "untested":
+        return "—"
+    k = 0 if en else 1
+    said = [DEPTH[g["depth"]][k] if g.get("depth") else ("how much is not known" if en else "скільки, невідомо")]
+    if g.get("minutes"):
+        said.append(("%g min" if en else "%s хв") % (g["minutes"] if en else ("%g" % g["minutes"]).replace(".", ",")))
+    return ", ".join(said + [HOW[g["how"]][k]])
+
+
 def page(games, lang):
     en = lang == "en"
     order = list(STATUS)
@@ -118,24 +146,30 @@ def page(games, lang):
               "from [compat/games.json](compat/games.json): edit that, not this page. "
               "[Українською](COMPATIBILITY.uk.md).", "",
               "Only the games listed here were tested; nothing is said of the rest of the DS library. A new build "
-              "makes a game *untested* until it is played again.", ""]
+              "makes a game *untested* until it is played again.", "",
+              "The status says how what was seen of a game went; **Seen** says how much that was, and whether somebody played or "
+              "a recorded run was played by itself, its pictures looked through afterwards. Such a run of a few minutes is no "
+              "test of the whole game, and does not hear the sound nor load a save unless it says so.", ""]
     else:
         L += ["# Сумісність", "",
               "Як кожна гра поводилася на Switch і з якою збіркою її перевіряли. Сторінку створює `tools/compat.py` "
               "з [compat/games.json](compat/games.json): змінюйте JSON, а не цю сторінку. [English](COMPATIBILITY.md).", "",
               "Перевірено лише ігри з цього списку; про решту бібліотеки DS тут нічого не стверджується. Після нової "
-              "збірки гра стає *неперевіреною*, доки її не зіграють знову.", ""]
+              "збірки гра стає *неперевіреною*, доки її не зіграють знову.", "",
+              "Статус каже, як пройшло те, що перевірено. **Перевірено** каже, скільки саме гри побачено і чи грала людина, чи "
+              "це записаний прогін, який консоль відтворила сама, а знімки екрана переглянуто потім. Кілька хвилин такого "
+              "прогону не є перевіркою всієї гри: звук і завантаження збережень він не перевіряє, якщо не сказано інакше.", ""]
     L.append(" · ".join("%s %s: %d" % (STATUS[s][0], STATUS[s][1 if en else 2], count[s]) for s in STATUS if count[s]))
     L.append("")
-    head = (["Game", "Code", "Status", "FPS", "Graphics", "Audio", "Saves", "Resolution", "Build", "Tested"] if en else
-            ["Гра", "Код", "Статус", "FPS", "Графіка", "Звук", "Збереження", "Роздільна здатність", "Збірка", "Перевірено"])
+    head = (["Game", "Code", "Status", "Seen", "FPS", "Graphics", "Audio", "Saves", "Resolution", "Build", "Date"] if en else
+            ["Гра", "Код", "Статус", "Перевірено", "FPS", "Графіка", "Звук", "Збереження", "Роздільна здатність", "Збірка", "Дата"])
     L += ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for g in games:
         st = STATUS[g["status"]]
         res = (g["resolution"] or "—") + (" OC" if g["overclock"] else "")
-        L.append("| %s | %s %s%s | %s %s | %s | %s | %s | %s | %s | %s | %s |" % (
+        L.append("| %s | %s %s%s | %s %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
             cell(g["title"]), cell(g["game_code"]), cell(g["region"]), " rev %d" % g["revision"] if g["revision"] else "",
-            st[0], st[1 if en else 2], fps(g), PART[g["graphics"]], PART[g["audio"]], PART[g["save"]], cell(res),
+            st[0], st[1 if en else 2], seen(g, en), fps(g), PART[g["graphics"]], PART[g["audio"]], PART[g["save"]], cell(res),
             "`%s`" % cell(g["build"]) if g["build"] else "—", cell(g["tested_at"] or "—")))
     noted = [g for g in games if g["issues"] or g.get("last_known")]
     if noted:
@@ -197,7 +231,7 @@ def main(argv=None):
             games.append({"name": os.path.splitext(os.path.basename(rom))[0], "title": title, "game_code": code,
                           "region": region, "revision": rev, "build": None, "tested_at": None, "status": "untested",
                           "fps_average": None, "fps_1_percent_low": None, "resolution": None, "overclock": False,
-                          "graphics": None, "audio": None, "save": None, "issues": []})
+                          "graphics": None, "audio": None, "save": None, "issues": [], "depth": None, "how": None, "minutes": None})
             have.add((code, rev))
             print("added %s (%s)" % (title.encode("ascii", "replace").decode(), code))
         games.sort(key=lambda g: g["title"].lower())

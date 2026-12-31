@@ -4,50 +4,52 @@ What each game was seen to do on a Switch, with the build it was played with. Ma
 
 Only the games listed here were tested; nothing is said of the rest of the DS library. A new build makes a game *untested* until it is played again.
 
-🟢 Playable: 39 · 🟡 Minor issues: 1
+The status says how what was seen of a game went; **Seen** says how much that was, and whether somebody played or a recorded run was played by itself, its pictures looked through afterwards. Such a run of a few minutes is no test of the whole game, and does not hear the sound nor load a save unless it says so.
 
-| Game | Code | Status | FPS | Graphics | Audio | Saves | Resolution | Build | Tested |
-|---|---|---|---|---|---|---|---|---|---|
-| Brain Age: Train Your Brain in Minutes a Day! | ANDE USA | 🟢 Playable | 60 (1% low 56.5) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| Castlevania: Dawn of Sorrow | ACVE USA | 🟢 Playable | 60 (1% low 55.8) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
-| Chrono Trigger | YQUE USA | 🟢 Playable | 60 (1% low 57.1) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| Dragon Quest IX: Sentinels of the Starry Skies | YDQE USA | 🟢 Playable | 60 (1% low 54.9) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| Final Fantasy III | AFFE USA | 🟢 Playable | 60 (1% low 49.7) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
-| Final Fantasy IV | YF4E USA | 🟢 Playable | 60 (1% low 51.1) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
-| Fire Emblem: Shadow Dragon | YFEE USA | 🟢 Playable | 60 (1% low 50.7) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| Front Mission | AFOE USA | 🟢 Playable | 60 (1% low 56.6) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| Golden Sun: Dark Dawn | BO5E USA | 🟢 Playable | 60 (1% low 42.6) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| GoldenEye 007 | BJCE USA | 🟢 Playable | 60 (1% low 39.4) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
-| GTA: Chinatown Wars | YGXE USA | 🟢 Playable | 60 (1% low 55.1) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
-| Inazuma Eleven | YEEP EUR | 🟢 Playable | 60 (1% low 56.5) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| Kingdom Hearts Re:coded | BK9E USA | 🟢 Playable | 60 (1% low 53.2) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| Kirby Super Star Ultra | YKWE USA | 🟢 Playable | 60 (1% low 56.3) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| Mario & Luigi: Bowser's Inside Story | CLJE USA | 🟢 Playable | 60 (1% low 54.7) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
-| Mario Kart DS | AMCE USA | 🟢 Playable | 60 (1% low 50.2) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
-| Metal Slug 7 | YM7E USA | 🟢 Playable | 60 (1% low 47.9) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| Metroid Prime Hunters | AMHE USA rev 1 | 🟢 Playable | 60 (1% low 48.2) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| New Super Mario Bros. | A2DE USA | 🟢 Playable | 60 (1% low 55.7) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| Ninja Gaiden Dragon Sword | YNGE USA | 🟢 Playable | 60 (1% low 56.4) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
-| Phoenix Wright: Ace Attorney | AGYE USA | 🟢 Playable | 60 (1% low 56.2) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| Pokémon Black Version 2 | IREO USA/EUR | 🟢 Playable | 60 (1% low 51.5) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| Pokémon Diamond | ADAE USA rev 5 | 🟢 Playable | 60 (1% low 56.8) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| Pokémon HeartGold | IPKE USA | 🟢 Playable | 60 (1% low 53.7) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| Pokémon Pearl | APAE USA rev 13 | 🟢 Playable | 60 (1% low 56.8) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| Pokémon White Version | IRAO USA/EUR | 🟢 Playable | 60 (1% low 53.1) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| Radiant Historia | BRJE USA | 🟢 Playable | 60 (1% low 53) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| Rhythm Heaven | YLZE USA | 🟢 Playable | 60 (1% low 56.1) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
-| Ridge Racer DS | ARRE USA/EUR | 🟢 Playable | 59.97 (1% low 33.5) | — | — | — | handheld (5x) | `v1.0.4, 19924c11a388` | 2026-12-28 |
-| Sonic Rush | ASCE USA | 🟢 Playable | 60 (1% low 56.5) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| Star Fox Command | ASFE USA | 🟢 Playable | 60 (1% low 50.2) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
-| Super Mario 64 DS | ASME USA | 🟢 Playable | 60 (1% low 56.2) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| The Legend of Zelda: Phantom Hourglass | AZEE USA | 🟢 Playable | 60 (1% low 53.3) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| The Legend of Zelda: Spirit Tracks | BKIE USA rev 1 | 🟢 Playable | 60 (1% low 50) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| The World Ends with You | AWLE USA | 🟢 Playable | 60 (1% low 52.1) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
-| WarioWare: Touched! | AZWE USA | 🟢 Playable | 60 (1% low 55.8) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| Xenosaga I & II | AXSJ JPN | 🟢 Playable | 60 (1% low 57.2) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| Yoshi's Island DS | AYWE USA rev 1 | 🟢 Playable | 60.1 (1% low 57.3) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| Ōkamiden | BOOE USA | 🟢 Playable | 59.4 (1% low 21.7) | — | — | — | max, docked (6x) | `v1.0.1, 3e290cc5ba12` | 2026-12-23 |
-| Animal Crossing: Wild World | ADME USA rev 1 | 🟡 Minor issues | 60 (1% low 55.3) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+🟢 Playable: 30 · 🔵 Opens well: 9 · 🟡 Minor issues: 1
+
+| Game | Code | Status | Seen | FPS | Graphics | Audio | Saves | Resolution | Build | Date |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Brain Age: Train Your Brain in Minutes a Day! | ANDE USA | 🟢 Playable | start of the game, 2.5 min, automatic run | 60 (1% low 56.5) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Castlevania: Dawn of Sorrow | ACVE USA | 🟢 Playable | start of the game, 2.6 min, automatic run | 60 (1% low 55.8) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
+| Chrono Trigger | YQUE USA | 🟢 Playable | start of the game, 4.5 min, automatic run | 60 (1% low 57.1) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Dragon Quest IX: Sentinels of the Starry Skies | YDQE USA | 🟢 Playable | start of the game, 4.4 min, automatic run | 60 (1% low 54.9) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Final Fantasy III | AFFE USA | 🟢 Playable | start of the game, 3.7 min, automatic run | 60 (1% low 49.7) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
+| Final Fantasy IV | YF4E USA | 🟢 Playable | start of the game, 4.9 min, automatic run | 60 (1% low 51.1) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
+| Fire Emblem: Shadow Dragon | YFEE USA | 🟢 Playable | start of the game, 2.5 min, automatic run | 60 (1% low 50.7) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| GoldenEye 007 | BJCE USA | 🟢 Playable | start of the game, 1.3 min, automatic run | 60 (1% low 39.4) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
+| GTA: Chinatown Wars | YGXE USA | 🟢 Playable | start of the game, 3.5 min, automatic run | 60 (1% low 55.1) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
+| Inazuma Eleven | YEEP EUR | 🟢 Playable | start of the game, 4.4 min, automatic run | 60 (1% low 56.5) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Kingdom Hearts Re:coded | BK9E USA | 🟢 Playable | start of the game, 3.9 min, automatic run | 60 (1% low 53.2) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Kirby Super Star Ultra | YKWE USA | 🟢 Playable | start of the game, 2.2 min, automatic run | 60 (1% low 56.3) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Mario & Luigi: Bowser's Inside Story | CLJE USA | 🟢 Playable | start of the game, 7.3 min, automatic run | 60 (1% low 54.7) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
+| Mario Kart DS | AMCE USA | 🟢 Playable | start of the game, 1.7 min, automatic run | 60 (1% low 50.2) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
+| Metal Slug 7 | YM7E USA | 🟢 Playable | start of the game, 1.7 min, automatic run | 60 (1% low 47.9) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Metroid Prime Hunters | AMHE USA rev 1 | 🟢 Playable | start of the game, 3.9 min, automatic run | 60 (1% low 48.2) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| New Super Mario Bros. | A2DE USA | 🟢 Playable | start of the game, 4.7 min, automatic run | 60 (1% low 55.7) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Ninja Gaiden Dragon Sword | YNGE USA | 🟢 Playable | start of the game, 19 min, automatic run | 60 (1% low 56.4) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
+| Phoenix Wright: Ace Attorney | AGYE USA | 🟢 Playable | start of the game, 2.5 min, automatic run | 60 (1% low 56.2) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Radiant Historia | BRJE USA | 🟢 Playable | start of the game, 2.9 min, automatic run | 60 (1% low 53) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Rhythm Heaven | YLZE USA | 🟢 Playable | start of the game, 4.5 min, automatic run | 60 (1% low 56.1) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
+| Ridge Racer DS | ARRE USA/EUR | 🟢 Playable | start of the game, 40.7 min, by hand | 59.97 (1% low 33.5) | — | — | — | handheld (5x) | `v1.0.4, 19924c11a388` | 2026-12-28 |
+| Sonic Rush | ASCE USA | 🟢 Playable | start of the game, 2.5 min, automatic run | 60 (1% low 56.5) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Star Fox Command | ASFE USA | 🟢 Playable | start of the game, 3.2 min, automatic run | 60 (1% low 50.2) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
+| Super Mario 64 DS | ASME USA | 🟢 Playable | start of the game, 6.8 min, automatic run | 60 (1% low 56.2) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| The Legend of Zelda: Phantom Hourglass | AZEE USA | 🟢 Playable | start of the game, 1.4 min, automatic run | 60 (1% low 53.3) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| The Legend of Zelda: Spirit Tracks | BKIE USA rev 1 | 🟢 Playable | start of the game, 1.2 min, automatic run | 60 (1% low 50) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| WarioWare: Touched! | AZWE USA | 🟢 Playable | start of the game, 3.9 min, automatic run | 60 (1% low 55.8) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Xenosaga I & II | AXSJ JPN | 🟢 Playable | start of the game, 3.3 min, automatic run | 60 (1% low 57.2) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Yoshi's Island DS | AYWE USA rev 1 | 🟢 Playable | start of the game, 0.8 min, automatic run | 60.1 (1% low 57.3) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Front Mission | AFOE USA | 🔵 Opens well | introduction, 2.5 min, automatic run | 60 (1% low 56.6) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Golden Sun: Dark Dawn | BO5E USA | 🔵 Opens well | introduction, 9.4 min, automatic run | 60 (1% low 42.6) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Pokémon Black Version 2 | IREO USA/EUR | 🔵 Opens well | introduction, 4.4 min, automatic run | 60 (1% low 51.5) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Pokémon Diamond | ADAE USA rev 5 | 🔵 Opens well | introduction, 4.4 min, automatic run | 60 (1% low 56.8) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Pokémon HeartGold | IPKE USA | 🔵 Opens well | introduction, 4.4 min, automatic run | 60 (1% low 53.7) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Pokémon Pearl | APAE USA rev 13 | 🔵 Opens well | introduction, 4.4 min, automatic run | 60 (1% low 56.8) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Pokémon White Version | IRAO USA/EUR | 🔵 Opens well | introduction, 4.4 min, automatic run | 60 (1% low 53.1) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| The World Ends with You | AWLE USA | 🔵 Opens well | introduction, 2.1 min, automatic run | 60 (1% low 52.1) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
+| Ōkamiden | BOOE USA | 🔵 Opens well | introduction, by hand | 59.4 (1% low 21.7) | — | — | — | max, docked (6x) | `v1.0.1, 3e290cc5ba12` | 2026-12-23 |
+| Animal Crossing: Wild World | ADME USA rev 1 | 🟡 Minor issues | start of the game, 13 min, automatic run | 60 (1% low 55.3) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
 
 ## Known issues
 
@@ -78,15 +80,6 @@ Only the games listed here were tested; nothing is said of the rest of the DS li
 **Fire Emblem: Shadow Dragon**
 - An automatic run on the console, 2.5 min: the prologue and the tutorial battles. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
 - One frame of 141 ms; the slowest 10 s average 59.5 FPS.
-
-**Front Mission**
-- An automatic run on the console, 2.5 min: the first dialogues and the tutorial. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
-- The top screen that stays white for a while is the game's own: melonDS shows the same.
-- Seen with an earlier build: v0.5.0, max, docked, Playable: The top screen stays white for a while before its text appears (not yet known whether the DS shows the same).
-
-**Golden Sun: Dark Dawn**
-- An automatic run on the console, 9.4 min: the opening and the first scenes at the house. No crash; 37 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
-- The opening is the heaviest of all games tested: its slowest 10 s average 59.7 FPS, the longest frame is 70 ms.
 
 **GoldenEye 007**
 - An automatic run on the console, 1.3 min: the menu, the opening and the start of the first mission. No crash; 5 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
@@ -137,23 +130,6 @@ Only the games listed here were tested; nothing is said of the rest of the DS li
 **Phoenix Wright: Ace Attorney**
 - An automatic run on the console, 2.5 min: the talks of the first episode and a save. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
 
-**Pokémon Black Version 2**
-- An automatic run on the console, 4.4 min: the professor's introduction and the first scenes in the town. No crash; 17 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
-- One frame of 124 ms; the slowest 10 s average 59.7 FPS.
-
-**Pokémon Diamond**
-- An automatic run on the console, 4.4 min: the introduction and the first room. No crash; 17 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
-
-**Pokémon HeartGold**
-- An automatic run on the console, 4.4 min: the introduction and the first room. No crash; 17 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
-- Seen with an earlier build: FPS drops (Dec 2026).
-
-**Pokémon Pearl**
-- An automatic run on the console, 4.4 min: the introduction and the first room. No crash; 17 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
-
-**Pokémon White Version**
-- An automatic run on the console, 4.4 min: the introduction and the first scenes. No crash; 17 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
-
 **Radiant Historia**
 - An automatic run on the console, 2.9 min: the title, the prologue and the castle. No crash; 11 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
 - Seen with an earlier build: v1.0.4, max, handheld (5x), mixed clocks, Minor issues: 59.4 FPS on average. The player sees FPS drop at the maximum resolution at stock clocks, and finds it smooth with raised clocks. The log, handheld at a fixed 5x: the first 11 s, with stock clocks at their end, average 42.54 FPS. The momentary reading at that end is 34.4 FPS, waiting for the GPU 17.1 ms a frame while the 3D picture is captured. The next 10 s average 38.78; the CPU and the GPU were raised by their end, and the log does not say when. After that every 10 s average about 60, in changing scenes, so the average here is mostly of raised clocks. Which of the two helps was not tried apart. Before that: built with v1.0.3, handheld, Broken: it closed as it started, before the first picture (HOST_EXCEPTION).
@@ -186,10 +162,6 @@ Only the games listed here were tested; nothing is said of the rest of the DS li
 - An automatic run on the console, 1.2 min: the village. No crash; 4 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
 - Seen with an earlier build: Slow intro (Dec 2026).
 
-**The World Ends with You**
-- An automatic run on the console, 2.1 min: the opening, up to the first talk. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
-- Seen with an earlier build: Crashed (Dec 2026).
-
 **WarioWare: Touched!**
 - An automatic run on the console, 3.9 min: the story, microgames and the game over. No crash; 15 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
 
@@ -199,6 +171,36 @@ Only the games listed here were tested; nothing is said of the rest of the DS li
 **Yoshi's Island DS**
 - An automatic run on the console, 0.8 min: the map and the start of 1-1. No crash; 3 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
 - Seen with an earlier build: v1.0.1, max, docked (6x), Playable: 60.1 FPS on average. 60 FPS at the fixed maximum.
+
+**Front Mission**
+- An automatic run on the console, 2.5 min: the first dialogues and the tutorial. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
+- The top screen that stays white for a while is the game's own: melonDS shows the same.
+- Seen with an earlier build: v0.5.0, max, docked, Playable: The top screen stays white for a while before its text appears (not yet known whether the DS shows the same).
+
+**Golden Sun: Dark Dawn**
+- An automatic run on the console, 9.4 min: the opening and the first scenes at the house. No crash; 37 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
+- The opening is the heaviest of all games tested: its slowest 10 s average 59.7 FPS, the longest frame is 70 ms.
+
+**Pokémon Black Version 2**
+- An automatic run on the console, 4.4 min: the professor's introduction and the first scenes in the town. No crash; 17 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
+- One frame of 124 ms; the slowest 10 s average 59.7 FPS.
+
+**Pokémon Diamond**
+- An automatic run on the console, 4.4 min: the introduction and the first room. No crash; 17 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
+
+**Pokémon HeartGold**
+- An automatic run on the console, 4.4 min: the introduction and the first room. No crash; 17 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
+- Seen with an earlier build: FPS drops (Dec 2026).
+
+**Pokémon Pearl**
+- An automatic run on the console, 4.4 min: the introduction and the first room. No crash; 17 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
+
+**Pokémon White Version**
+- An automatic run on the console, 4.4 min: the introduction and the first scenes. No crash; 17 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
+
+**The World Ends with You**
+- An automatic run on the console, 2.1 min: the opening, up to the first talk. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
+- Seen with an earlier build: Crashed (Dec 2026).
 
 **Ōkamiden**
 - Drawing the sun in the opening works and the next scene follows: the crash fixed in 1.0.1 is gone.
@@ -213,7 +215,8 @@ Only the games listed here were tested; nothing is said of the rest of the DS li
 ## Statuses
 
 - 🟢 **Perfect**: played through, no known problem
-- 🟢 **Playable**: played, nothing that stops it
+- 🟢 **Playable**: the game itself was played, as far as "Seen" says, with nothing that stops it
+- 🔵 **Opens well**: its introduction or first scenes ran with no fault; play itself was not reached
 - 🟡 **Minor issues**: small faults in the picture or sound
 - 🟠 **In-game**: it plays, with serious problems
 - 🔴 **Boots**: only its start or menu works
