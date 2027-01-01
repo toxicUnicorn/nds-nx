@@ -117,6 +117,9 @@ void nds_irq_raise(int cpu, int bit);
 void nds_irq_update(int cpu);           // after IME, IE or IF changed
 void nds_halt(ArmContext& c);           // the CPU waits until IE & IF (an interrupt may be taken)
 void nds_spend(ArmContext& c, uint64_t ticks);   // time a BIOS call takes
+// The running CPU's bus is held while held() is true: time, the other CPU and the events go on, and it takes no interrupt
+// until it runs again. Nothing where no CPU runs (an event's DMA).
+void nds_stall(bool (*held)());
 void nds_stop(const char* why);
 void nds_count_vblank();
 uint32_t nds_irq_marker(int cpu);       // the return address an interrupt pushes in the running thread
@@ -234,8 +237,8 @@ bool    vram_sync(int area, uint8_t* dst, uint32_t size, bool all);
 //   word 1: EVA (bits 0-4) and EVB (8-12) of a blend with the 3D; EVY (16-20)
 //           and the 3D's brightness effect (21-22: 2 up, 3 down); the master
 //           brightness (24-25: 1 up, 2 down; 26-30 its factor). With 3 in word 0,
-//           bits 0-17 are which: x (0-7) and y (8-15) in the captured picture, the
-//           host's slot (16), and whether it was of the 3D alone (17)
+//           bits 0-18 are which: x (0-7) and y (8-15) in the captured picture, the
+//           host's slot (16-17), and whether it was of the 3D alone (18)
 struct Gpu2dFrame { uint32_t px[2][192][256][2]; };   // engine A, engine B
 extern Gpu2dFrame g_2d;
 void gpu2d_reset();
@@ -270,7 +273,8 @@ void gpu2d_capture();
 // (a direct-colour background or sprite, or the bank as it is), those pixels say where in it they are (Gpu2dFrame, 3). VRAM
 // itself, and what the game reads of it, are as without. What was written over, blended, turned or stretched is shown
 // from VRAM.
-const int kKeeps = 2;
+// Three: a game may show both screens from captures, and capture a third picture meanwhile.
+const int kKeeps = 3;
 void gpu2d_keeps(bool on);
 int gpu2d_keep();                       // after a frame: the slot for its captured picture, once (-1: none). Not one the frame shows
 void gpu2d_kept(int slot);              // ... it is there: the lines from now on may name it
@@ -301,6 +305,7 @@ void gx_write(uint32_t addr, uint32_t v, int size);     // GXFIFO, the command p
 uint32_t gx_read(uint32_t addr, int size);
 void gx_vblank();                       // a SWAP_BUFFERS waiting: the lists go to the rendering engine
 void gx_render_start();                 // the rendering engine starts a frame: its job is taken (render3d.h)
+bool gx_takes_dma();                    // the geometry FIFO asks for its DMA (mode 7): it is below half full
 void gx_line();                         // the geometry FIFO's interrupt, as each line passes
 void gx_fifo_irq();                     // ... again now (IF acknowledged: its request is a level, back while its cause is)
 // what the geometry engine was given, for the speed report (which reads and clears it): words to its FIFO and

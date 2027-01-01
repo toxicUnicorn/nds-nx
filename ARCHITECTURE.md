@@ -162,10 +162,11 @@ texture and palette slots are read as storage buffers of words instead of buffer
 **Captured pictures.** A DS game that wants 3D on both screens draws them in turn, and shows each the other frame as a
 display capture left it in VRAM: 256x192, corners on whole pixels. Next to a live picture at 5x such a screen jumped at
 every frame. So the 2D engine remembers what a capture of the 3D wrote and where (`gpu2d_keep` in `nds.h`), and the renderer
-keeps that frame's 3D at its own scale, whichever it is, in one of two slots. A direct-colour background, a bitmap sprite or
+keeps that frame's 3D at its own scale, whichever it is, in one of three slots (a game may show both screens from captures and capture a third
+picture meanwhile). A direct-colour background, a bitmap sprite or
 the VRAM display that reads those pixels, unchanged, tells the compositor which pixel of which slot it is. The decision is
 made by the capture's registers and VRAM's contents alone. VRAM and what the game reads of it stay at the DS's size, and
-anything in doubt is shown from VRAM: written over, blended, turned, stretched, or both slots in use. The picture is kept by a change of images,
+anything in doubt is shown from VRAM: written over, blended, turned, stretched, or every slot in use. The picture is kept by a change of images,
 not copied.
 
 A capture needs its frame's 3D at the DS's size, known from line 215 and read at the next line 192. The GPU has one queue, so

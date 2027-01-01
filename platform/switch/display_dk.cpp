@@ -157,7 +157,7 @@ bool desc_dirty;
 struct Kept {
     Block mem;
     DkImage pic[kKeeps], words;                     // words: engine A's of each, one under the other
-    int id[kKeeps] = {IMG_KEPT, IMG_KEPT + 1};      // the pictures' descriptors: each goes with its image (keep_captured)
+    int id[kKeeps] = {IMG_KEPT, IMG_KEPT + 1, IMG_KEPT + 2};    // the pictures' descriptors: each goes with its image (keep_captured)
     int have = 0;                                   // the slots that hold one (a bit each)
 } kept3d;
 const int kImages = 3;                              // three, so that a frame a little late does not wait a whole VBlank
@@ -576,15 +576,16 @@ void draw_polys(DkCmdBuf cmd, Slot& S, const Render3dJob& J, Target& T, uint32_t
         for (const Run& r : runs) {
             if (r.kind != 0 && r.kind != 3) break;
             if (r.kind != 0 || r.eq) continue;
-            bool room = true;                       // (none is farther by a last place of 0: a triangle on the near plane)
             for (uint32_t i = r.first; i + 2 < r.first + r.n; i += 3) {
                 const float *a = vs[i].pos, *b = vs[i + 1].pos, *c = vs[i + 2].pos;
                 area += std::fabs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]));
-                room = room && std::max({a[2], b[2], c[2]}) > 1e-6f;
+                // (none that cannot be a little farther, and would hide itself: on the near plane that is a last place of 0,
+                // and past the far one, where a map or a sky may lie, the GPU takes it back to 1)
+                const float far = std::max({a[2], b[2], c[2]});
+                if (!r.solid || !(J.wbuffer || (far > 1e-6f && far < 1 - 1e-6f))) continue;
+                if (!ahead.empty() && ahead.back().first + ahead.back().second == i) ahead.back().second += 3;
+                else ahead.push_back({i, 3});
             }
-            if (!r.solid || !(room || J.wbuffer)) continue;
-            if (!ahead.empty() && ahead.back().first + ahead.back().second == r.first) ahead.back().second += r.n;
-            else ahead.push_back({r.first, r.n});
         }
         // (nor in very many pieces: the command memory is for the scene's own runs)
         if (area <= 2 * 256 * 192 || ahead.size() > 500) ahead.clear();
@@ -991,8 +992,8 @@ void keep_captured(Slot& S, int pic, const Ask& A) {
         std::swap(pic == T.id_out ? T.out : T.color, kept3d.pic[k]);
         std::swap(pic == T.id_out ? T.id_out : T.id_col, kept3d.id[k]);
     } else if (pic != kept3d.id[k]) {                 // (the 3D of a frame before, still the same, is a slot's already: a copy)
-        static_assert(kKeeps == 2);
-        DkImageView from = view(kept3d.pic[1 - k]), to = view(kept3d.pic[k]);
+        const int of = (int)(std::find(kept3d.id, kept3d.id + kKeeps, pic) - kept3d.id);
+        DkImageView from = view(kept3d.pic[of]), to = view(kept3d.pic[k]);
         const DkImageRect all{0, 0, 0, w, h, 1};
         dkCmdBufCopyImage(S.cmd, &from, &all, &to, &all, 0);
     }
@@ -1572,9 +1573,9 @@ void screens(Slot& S, int pic, const Ask& A) {
     ubo(S.cmd, S, 0x1000, &u, sizeof u, DkStage_Fragment);
     // (a slot with nothing in it is not read: any image stands there)
     auto kept = [&](int i) { return tex(kept3d.have >> i & 1 ? kept3d.id[i] : pic); };
-    DkResHandle hs[] = {tex(IMG_WORDS), tex(pic), tex(kept3d.have ? IMG_KEPT_WORDS : IMG_WORDS), kept(0), kept(1)};
-    static_assert(kKeeps == 2, "the shader's slots");
-    dkCmdBufBindTextures(S.cmd, DkStage_Fragment, 0, hs, 5);
+    DkResHandle hs[] = {tex(IMG_WORDS), tex(pic), tex(kept3d.have ? IMG_KEPT_WORDS : IMG_WORDS), kept(0), kept(1), kept(2)};
+    static_assert(kKeeps == 3, "the shader's slots");
+    dkCmdBufBindTextures(S.cmd, DkStage_Fragment, 0, hs, 6);
     dkCmdBufBindVtxAttribState(S.cmd, nullptr, 0);
     dkCmdBufBindVtxBufferState(S.cmd, nullptr, 0);
     dkCmdBufDraw(S.cmd, DkPrimitive_Triangles, 3, 1, 0, 0);

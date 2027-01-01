@@ -460,6 +460,15 @@ def kinds(n, exe, out):
         less += seen[0][1] < .9 * seen[1][1]
         more += seen[0][1] > seen[1][1]
     n.check("the depth ahead: the pictures without it", same, 80)
+    # flat ones over the picture, all of which is seen: on the far plane (a map, a sky), where nothing is farther, a hair before
+    # it, between, and on the near one; with others before them in the same run, and the clear depth behind all
+    for z in (1, .999999, .5, 0, -.5, -1):
+        for byw in (False, True):
+            ground = [(tuple((x, y, 0x1000, round(z * 0x1000)) for x, y, _ in t), 0x7FFF) for t in rect(0, 0, 256, 192, 0) * 3]
+            path = os.path.join(out, "flat.3d")
+            job_file(path, ground + [(tuple((x, y, 0x1000, -0x1000) for x, y, _ in t), 0x001F) for t in rect(0, 0, 64, 192, 0)], disp=9, wbuffer=byw)
+            px = drawn(exe, [(path, 3)], out)[0]
+            n.check("the depth ahead: flat, at %g of w, by %s" % (z, "W" if byw else "Z"), [tuple(c > 200 for c in px[4 * (288 * 768 + x):][:3]) for x in (400, 700)], [(True,) * 3] * 2)
     n.check("the depth ahead: more worked out for none, a tenth less for a fifth", (more, less >= 16), (0, True))
     # a mask of a shadow, a polygon of which nothing is seen, another mask: the first one's marks are gone
     tri = lambda x0, x1: [((x0, 0, 0x1100), (x1, 0, 0x1100), (x1, 192, 0x1100)), ((x0, 0, 0x1100), (x1, 192, 0x1100), (x0, 192, 0x1100))]      # noqa: E731

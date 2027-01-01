@@ -130,7 +130,8 @@ bool g_keep_own;                                    // ... its words are g_keep_
 uint32_t g_keep_words[192][256][2];
 std::atomic<uint32_t> g_keep_shown{0};              // the slots this frame's lines name (a bit each)
 
-const uint32_t KEPT = 1u << 31, KEPT_3D = 1u << 17;
+const uint32_t KEPT = 1u << 31, KEPT_3D = 1u << 18;      // (the slot: bits 16-17)
+static_assert(kKeeps <= 4);
 // Where in a kept picture the direct-colour pixel c at `off` of an area is; 0: in none.
 inline uint32_t kept_at(int area, uint32_t off, uint16_t c) {
     const VramPage& P = g_vram_map[area][vram_pg(area, off)];
@@ -692,8 +693,8 @@ static void draw_line(int e, const LineJob& job) {
             if (!g_keep_any) continue;
             if (uint32_t k = kept_at(VRAM_LCDC, base + 2 * x, c)) {
                 outw[2 * x] |= 3u << 24;
-                outw[2 * x + 1] |= k & 0x3FFFF;
-                shown |= 1u << (k >> 16 & 1);
+                outw[2 * x + 1] |= k & 0x7FFFF;
+                shown |= 1u << (k >> 16 & 3);
             }
         }
         if (shown) g_keep_shown.fetch_or(shown, std::memory_order_relaxed);
@@ -803,8 +804,8 @@ static void layers(Line& L, int y, uint32_t* outw, uint32_t w1base) {
         if (as_is && (t & PX_KEPT)) {
             const uint32_t k = L.from[tl == 4 ? 2 : tl - 2][x];
             w0 |= 3u << 24;
-            w1 |= k & 0x3FFFF;
-            shown |= 1u << (k >> 16 & 1);
+            w1 |= k & 0x7FFFF;
+            shown |= 1u << (k >> 16 & 3);
         }
         outw[2 * x] = w0;
         outw[2 * x + 1] = w1;

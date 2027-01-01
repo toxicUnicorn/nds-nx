@@ -12,7 +12,8 @@ the size, as comp_fsh.glsl does.
 Held to: a screen does not change while what is on it does not, at any scale; VRAM and the screens at the DS's size are, bit
 for bit, as with nothing kept; a kept picture is shown where VRAM still has it, wherever it is mapped, and nowhere else: not
 where it was written over (the same value too), captured over, blended, turned or stretched. That the first would be seen:
-with nothing kept it fails, at each scale (at 1 by the colours' last bit alone, which the DS has so too).
+with nothing kept it fails, at each scale (at 1 by the colours' last bit alone, which the DS has so too); but where both
+screens are shown from captures it is still then, and was not with two slots for three pictures.
 
 Not checked here: the shader itself, nor the GPU's time."""
 import argparse
@@ -49,8 +50,9 @@ def bitmap_b(s, scroll=0, step=0x100, sprites=True):
     s.w32(B, 0x00010000 | 5 | 0x800 | 0x1000 | 0x20)    # mode 5, BG3, the sprites, their bitmaps 256 wide
 
 
-def in_turn(name, only3d=False, brightness=0):
-    """Both screens 3D, in turn: engine A draws one and captures it, engine B shows the other from bank C or D."""
+def in_turn(name, only3d=False, brightness=0, late=False):
+    """Both screens 3D, in turn: engine A draws one and captures it, engine B shows the other from bank C or D. late: engine A
+    shows the bank as it is while it captures into it, so both screens are of captures, and the new one is a third."""
     s = Captured(name)
     s.w16(0x04000050, 1 | 1 << 13 | 1 << 6)             # BG0 over the backdrop: the 3D's own alpha
     bitmap_b(s)
@@ -62,6 +64,8 @@ def in_turn(name, only3d=False, brightness=0):
         s.w32(port(0x50), 1)
         # the frame that begins shows the picture drawn before: at an odd VBlank the lower one, captured into C
         s.w16(0x04000304, 0x020F if odd else 0x820F)
+        if late:
+            s.w32(0x04000000, 0x000A0108 if odd else 0x000E0108)
         s.w32(0x04000240, 0x84808080 if odd else 0x80848080)
         s.w32(0x04000064, 1 << 31 | 3 << 20 | only3d << 24 | (2 if odd else 3) << 16 | 16)
         s.vblanks(1)
@@ -164,22 +168,24 @@ def cases():
         s.w16(0x04000242, 0x8080)
         s.wait(0x04000064, 1 << 31, 0)
 
-    def a_third(s):
-        s.capture(bank=2)                               # both slots in use, the first one on the screen
+    def one_more(s):
+        s.capture(bank=2)                               # every slot in use, the first one on the screen
+        s.capture(bank=0)
         s.w32(0x04000000, 0x000E0108)
         s.vblanks(1)
         s.capture(only3d=False, bank=1)
 
     def the_2d(s):
-        s.capture(bank=2)                               # both slots in use, then a picture with no 3D in it
+        s.capture(bank=2)                               # every slot in use, then a picture with no 3D in it
+        s.capture(bank=0)
         s.w32(0x04000000, 0x00010000)
         s.capture(only3d=False, bank=1)
     return [
         (one("the bank as it is", as_it_is), ALL, 0),
         (one("ten lines written as they were, by the VBlank's DMA", at_vblank), ALL - 10 * 256, 0),
-        (one("a third captured while one of two is shown", a_third), ALL, 0),
+        (one("a fourth captured while one of three is shown", one_more), ALL, 0),
         (one("captured while another bank is shown", shown_meanwhile), ALL, 0),
-        (one("a capture of the 2D alone, two pictures kept", then(the_2d, as_it_is)), ALL, 0),
+        (one("a capture of the 2D alone, three pictures kept", then(the_2d, as_it_is)), ALL, 0),
         (one("128x128", as_it_is, size=0), 128 * 128, 0),
         # (the second one is in the bank's last 64 lines and its first 128; the lines between are still the first one's)
         (one("from the last quarter of the bank on to its first", then(again(3, 3), as_it_is)), ALL, 0),
@@ -208,7 +214,8 @@ def main():
     jobs = ap.parse_args().jobs
     n = scenes.Count()
     turns = [in_turn("both screens in turn"), in_turn("both screens in turn, the 3D alone captured", only3d=True),
-             in_turn("both screens in turn, the lower engine darker", brightness=2 << 14 | 8)]
+             in_turn("both screens in turn, the lower engine darker", brightness=2 << 14 | 8),
+             in_turn("both screens in turn, each from a capture", late=True)]
     still = cases()
     names = turns + [s for s, _, _ in still] + [written_below()]
     with tempfile.TemporaryDirectory(prefix="nds-nx-keeps-") as out:
@@ -240,9 +247,10 @@ def main():
                     same = [len({f[i] for f in x[j::2]}) == 1 for i in (0, 1) for j in (0, 1)]
                     n.check("%s, %dx, %s: a picture in two the same" % (s.name, k, "nothing kept" if off else "kept"), same, [True] * 4)
                     continue
-                n.check("%s, %dx, %s: the screens stay as they are" % (s.name, k, "nothing kept" if off else "kept"), same, [not off] * 2)
+                # (both from captures: as still with nothing kept, on the DS too)
+                n.check("%s, %dx, %s: the screens stay as they are" % (s.name, k, "nothing kept" if off else "kept"), same, [not off or s is turns[3]] * 2)
             shown = [tuple(map(int, f[2:4])) for f in got[s.name, k, False, "recompiled", 0][16:26]]
-            n.check("%s, %dx: one screen of the two from what is kept" % (s.name, k), sorted(set(shown)), [(0, ALL), (ALL, 0)])
+            n.check("%s, %dx: what is kept of the two screens" % (s.name, k), sorted(set(shown)), [(ALL, ALL)] if s is turns[3] else [(0, ALL), (ALL, 0)])
     for s, upper, lower in still:
         for k in SCALES:
             n.check("%s, %dx: its pixels from what is kept" % (s.name, k), tuple(map(int, got[s.name, k, False, "recompiled", 0][-1][2:4])), (upper, lower))

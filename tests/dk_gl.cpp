@@ -563,14 +563,14 @@ static bool screens(uint32_t seed) {
     auto word = [&](uint32_t& x, uint32_t& y) {
         x = any() & 0x070FFFFF;
         // (what the 2D gives: factors of 0-16, a kept pixel's place, the master brightness in 16ths)
-        const uint32_t v = any(), place = (v & 255) | (v >> 8 & 255) % 192 << 8 | (v >> 16 & 3) << 16;
+        const uint32_t v = any(), place = (v & 255) | (v >> 8 & 255) % 192 << 8 | (v >> 16 & 3) % kKeeps << 16 | (v >> 18 & 1) << 18;
         y = ((x >> 24 & 3) == 3 ? place : (v & 31) % 17 | (v >> 8 & 31) % 17 << 8 | (v >> 16 & 31) % 17 << 16 | (v >> 21 & 3) << 21) | (any() % 3) << 24 | (any() % 17) << 26;
     };
     for (auto& e : g_2d.px) for (auto& row : e) for (auto& p : row) word(p[0], p[1]);
     const auto live = fill(g_described[(uint32_t)t_win->pic]);
     std::vector<uint8_t> kept_px[kKeeps];
     std::vector<uint32_t> kept_w(256 * 192 * kKeeps * 2);
-    const int have = kept3d.mem.mem ? (int)(any() & 3) : 0;
+    const int have = kept3d.mem.mem ? (int)(any() & ((1 << kKeeps) - 1)) : 0;
     if (kept3d.mem.mem) {
         for (int i = 0; i < kKeeps; ++i) kept_px[i] = fill(g_described[(uint32_t)kept3d.id[i]]);
         for (size_t i = 0; i < kept_w.size(); i += 2) word(kept_w[i], kept_w[i + 1]);
@@ -627,11 +627,11 @@ static bool screens(uint32_t seed) {
                 const uint32_t mode = w[0] >> 24 & 3;
                 uint32_t c = w[0] & 0x3FFFF, a3 = 0;
                 if (mode == 3) {
-                    const int slot = (int)(w[1] >> 16 & 1);
+                    const int slot = (int)(w[1] >> 16 & 3);
                     if (have >> slot & 1) {
                         const uint32_t x = w[1] & 255, y = w[1] >> 8 & 255;
                         const uint32_t c3 = pixel(kept_px[slot], (x + dx - (int)dx) / 256, 1 - (y + dy - (int)dy) / 192, a3);
-                        if (w[1] >> 17 & 1) c = a3 ? c3 : c;
+                        if (w[1] >> 18 & 1) c = a3 ? c3 : c;
                         else c = composed(&kept_w[((slot * 192 + y) * 256 + x) * 2], c3, a3);
                     }
                 } else if (e == 0 && mode) {

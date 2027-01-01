@@ -4,10 +4,11 @@
 #version 460
 layout(binding = 0) uniform usampler2D u_words;   // 256x384: the upper screen's words, then the lower's
 layout(binding = 1) uniform sampler2D u_3d;       // engine A's 3D, rows bottom first
-// captured pictures kept at the 3D's own scale (ndskit's nds.h, gpu2d_keep): two slots
-layout(binding = 2) uniform usampler2D u_kept_words;   // 256x384: engine A's words of slot 0, then slot 1's
+// captured pictures kept at the 3D's own scale (ndskit's nds.h, gpu2d_keep): three slots
+layout(binding = 2) uniform usampler2D u_kept_words;   // 256x576: engine A's words of slot 0, then slot 1's, slot 2's
 layout(binding = 3) uniform sampler2D u_kept0;         // the 3D of each, rows bottom first
 layout(binding = 4) uniform sampler2D u_kept1;
+layout(binding = 5) uniform sampler2D u_kept2;
 layout(std140, binding = 0) uniform Params {
     vec4 u_rect[2];                               // upper, lower screen: x, y (top), w, h, in pixels, y down
     float u_height;                               // the target's height (gl_FragCoord.y is up)
@@ -53,13 +54,13 @@ vec3 screen(int scr, vec2 ds) {
     if (mode == 3u) {
         // a captured pixel: the same place in the picture it was captured from, with all its 6 bits a colour. (A capture has
         // 5: a screen shown live and captured in turn would be a step lighter and darker, 30 times a second)
-        uint slot = w.y >> 16 & 1u;
+        uint slot = w.y >> 16 & 3u;
         if ((u_kept >> slot & 1) != 0) {
             ivec2 at = ivec2(w.y & 255u, w.y >> 8 & 255u);
             vec2 in_it = vec2(at) + fract(ds);
             vec2 uv = vec2(in_it.x / 256.0, 1.0 - in_it.y / 192.0);
-            vec4 t = sampled(slot == 0u ? texture(u_kept0, uv) : texture(u_kept1, uv));
-            if ((w.y & 0x20000u) != 0u) c = t.a != 0.0 ? t.rgb : c;    // the 3D alone was captured
+            vec4 t = sampled(slot == 0u ? texture(u_kept0, uv) : slot == 1u ? texture(u_kept1, uv) : texture(u_kept2, uv));
+            if ((w.y & 0x40000u) != 0u) c = t.a != 0.0 ? t.rgb : c;    // the 3D alone was captured
             else c = composed(texelFetch(u_kept_words, at + ivec2(0, int(slot) * 192), 0).rg, t);
         }
     } else if (upper == (u_atop != 0) && mode != 0u) {                 // (engine A's)

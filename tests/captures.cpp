@@ -102,11 +102,11 @@ void host3d_frame(int n) {
                 uint32_t c;
                 if ((w[0] >> 24 & 3) == 3) {
                     const uint32_t f = w[1];
-                    const auto& K = g_kept[f >> 16 & 1];
+                    const auto& K = g_kept[f >> 16 & 3];
                     const int sx = f & 255, sy = f >> 8 & 255;
                     const uint32_t p = K.px[(size_t)(sy * k + y % k) * 256 * k + (size_t)(sx * k + x % k)];
                     uint32_t own[2] = {w[0] & 0x3FFFF, 0};
-                    if (f >> 17 & 1) { if (p >> 18) own[0] = p & 0x3FFFF; }
+                    if (f >> 18 & 1) { if (p >> 18) own[0] = p & 0x3FFFF; }
                     else { own[0] = K.words[(size_t)(sy * 256 + sx) * 2]; own[1] = K.words[(size_t)(sy * 256 + sx) * 2 + 1] & 0xFFFFFF; }
                     const uint32_t rgb = gpu2d_compose(own, p);
                     // (then this screen's own brightness)
