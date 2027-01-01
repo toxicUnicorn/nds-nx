@@ -175,7 +175,7 @@ logs go to `logs/`.
 Saves and settings of earlier versions (`sdmc:/nds-nx/saves/<code>/`, and of the first builds `sdmc:/switch/<game>/`) are
 copied there by themselves on the first start.
 
-The save memory type (EEPROM from 512 bytes to 128 KB, or flash from 256 KB) is found from how the game writes.
+The save memory type (EEPROM from 512 bytes to 128 KB, or flash from 256 KB) is found from how the game writes, and one of 512 bytes from its first read.
 A save reaches the SD card a second after the game finished writing it, not only on exit.
 
 Analysing a game takes a few seconds; the rest is the C++ compiler (`--jobs N` sets the number of cores). Running games

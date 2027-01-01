@@ -17,6 +17,7 @@
 #include <sys/stat.h>
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <thread>
@@ -40,6 +41,8 @@ static bool g_guess;                                // the chip's type is not kn
 static bool g_loaded;                               // there was a file
 static bool g_mirror;                               // the file is one that an earlier version made
 static bool g_save_dirty;
+static std::vector<uint8_t> g_unkept;               // a file of 8 KiB that a smaller save takes the place of, not kept elsewhere yet
+static std::string keep_beside(const std::vector<uint8_t>& save);
 static uint64_t g_save_at;                          // the VBlank of the last write to it
 
 bool cart_open(const std::string& path) {
@@ -151,6 +154,14 @@ void cart_save() {
     if (!g_save_dirty) return;
     std::thread::id was;
     if (!g_saver.compare_exchange_strong(was, std::this_thread::get_id()) && was != std::this_thread::get_id()) return;
+    if (!g_unkept.empty()) {
+        if (keep_beside(g_unkept).empty()) {
+            g_saver = std::thread::id();
+            nds_note("backup memory: %s.8k cannot be written: not saved, so that the save of 8 KiB is not lost", g_save_path.c_str());
+            return;
+        }
+        g_unkept.clear();
+    }
     std::string part = g_save_path + ".part", fresh = g_save_path + ".new";
     FILE* s = std::fopen(part.c_str(), "wb");
     bool ok = s && std::fwrite(g_save.data(), 1, g_save.size(), s) == g_save.size();
@@ -275,7 +286,62 @@ static void guess_type(uint8_t cmd) {
     g_save.resize(size, 0xFF);
     // What was written into a file that was too small wrapped round: the game goes on reading the same.
     if (g_mirror) for (size_t i = was; i < size; ++i) g_save[i] = g_save[i - was];
-    nds_note("backup: a %s of %u KiB, by the game's writes", size >= 0x40000 ? "flash chip" : "chip", (unsigned)(size >> 10));
+    if (size == 512) nds_note("backup: a chip of 512 bytes, by the game's writes");
+    else nds_note("backup: a %s of %u KiB, by the game's writes", size >= 0x40000 ? "flash chip" : "chip", (unsigned)(size >> 10));
+}
+
+// The smallest chip, known by a read before any write: the SDK first reads one byte, and with one byte of address that is two
+// after the command. On any larger chip those two are its address, and the read would take nothing: no game does that.
+// (Until this was looked at, games that read first had what they wrote taken with an address too long, and their own checks
+// failed: "the save data is corrupted".)
+//
+// A file of 8 KiB for such a game. From elsewhere: the chip's 512 bytes and nothing after them, or they again and again;
+// those are taken. From an earlier version: bytes at places that were never theirs; the game begins anew, as it had to.
+// Either way the file is kept beside the save, and stands as it is until the game writes.
+static bool holds_small() {
+    bool blank = true, again = true;
+    for (size_t i = 512; i < g_save.size() && (blank || again); ++i) {
+        blank = blank && (g_save[i] == 0xFF || g_save[i] == 0);
+        again = again && g_save[i] == g_save[i - 512];
+    }
+    return blank || again;
+}
+// The save as it is, in a file of its own beside it: one that is there already is another save, unless it is the same.
+static std::string keep_beside(const std::vector<uint8_t>& save) {
+    std::string at;                                 // the first name that nothing has
+    for (int k = 1; k < 10; ++k) {
+        const std::string name = g_save_path + ".8k" + (k > 1 ? "." + std::to_string(k) : "");
+        struct stat there;
+        if (::stat(name.c_str(), &there)) {
+            if (at.empty() && errno == ENOENT) at = name;
+        } else if (FILE* f = std::fopen(name.c_str(), "rb")) {
+            std::vector<uint8_t> is(save.size() + 1);
+            is.resize(std::fread(is.data(), 1, is.size(), f));
+            std::fclose(f);
+            if (is == save) return name;
+        }
+    }
+    FILE* f = at.empty() ? nullptr : std::fopen(at.c_str(), "wb");
+    if (!f) return {};
+    const bool ok = std::fwrite(save.data(), 1, save.size(), f) == save.size();
+    if (std::fclose(f) == 0 && ok) return at;
+    std::remove(at.c_str());                        // (this one's own, begun just now)
+    return {};
+}
+static void guess_small() {
+    if (g_save.size() != 8192 || g_save_dirty) return;
+    std::vector<uint8_t> small(512, 0xFF);
+    if (g_loaded) {
+        const std::string kept = keep_beside(g_save);
+        if (kept.empty()) g_unkept = g_save;        // (tried again before the save is written: cart_save)
+        const bool taken = holds_small();
+        if (taken) std::copy(g_save.begin(), g_save.begin() + 512, small.begin());
+        nds_note("backup: a file of 8 KiB for a chip of 512 bytes: %s; the file %s%s", taken ? "its first 512 are taken" : "the game begins with none",
+                 kept.empty() ? "cannot be kept beside it, and nothing is saved until it can" : "is kept as ", kept.c_str());
+    }
+    g_save = std::move(small);
+    g_guess = g_mirror = false;
+    nds_note("backup: a chip of 512 bytes, by the game's first read");
 }
 
 static void backup_write(uint8_t cmd) {
@@ -329,6 +395,9 @@ static uint8_t backup_xfer(uint8_t v) {
             if (ab == 1 && (g_bk_cmd & 8)) g_bk_addr = 0x100;
             break;
         }
+        // (the second byte of the address, or the first one read of the smallest chip, which answers then: guess_small. A larger
+        // one says nothing yet, and no game looks)
+        if (ab == 2 && g_bk_n == 2 && g_guess && g_loaded && g_save.size() == 8192 && holds_small()) out = g_save[g_bk_addr & 0xFF];
         if (g_bk_n <= (uint32_t)ab) { g_bk_addr = g_bk_addr << 8 | v; if (ab == 1) g_bk_addr |= (g_bk_cmd & 8) << 5; break; }
         uint32_t a = g_bk_addr % g_save.size();
         out = g_save[a];
@@ -342,6 +411,7 @@ static uint8_t backup_xfer(uint8_t v) {
 }
 
 static void backup_deselect() {
+    if (g_bk_sel && g_guess && g_bk_cmd == 0x03 && g_bk_n == 2) guess_small();
     if (g_bk_sel && (g_bk_cmd == 0x02 || g_bk_cmd == 0x0A || g_bk_cmd == 0xDB || g_bk_cmd == 0xD8 || g_bk_cmd == 0x20)) {
         if (g_bk_status & 2) backup_write(g_bk_cmd);
         g_bk_status &= ~2;                          // a write ends: the latch clears
