@@ -62,7 +62,7 @@ Performance and stability. The evidence is in the [review](REVIEW.md), the limit
 
 ## v1.1.1 · Compatibility and accuracy, not released
 
-Faults that the 48 games of 31 December 2026 and the nine of 1 January 2027 showed. All but KAN-545 are mended, by the DS's mechanism and none by the game ([review](REVIEW.md)).
+Faults that the 48 games of 31 December 2026 and the nine of 1 January 2027 showed. All are mended, by the DS's mechanism and none by the game ([review](REVIEW.md)).
 
 | Issue | Task | Status |
 |---|---|---|
@@ -73,7 +73,7 @@ Faults that the 48 games of 31 December 2026 and the nine of 1 January 2027 show
 | KAN-542 | Polygons on the far plane | Seen on the Switch |
 | KAN-543 | Both screens shown from captures | Measured on the Switch |
 | KAN-544 | The save chip's busy bit is only read | Seen on the Switch |
-| KAN-545 | Computed jumps into a function are interpreted | Open |
+| KAN-545 | Jumps through a register and a table of addresses are translated | Seen on the Switch |
 
 ## GNU/Linux · Graphical client and installation
 

@@ -385,8 +385,16 @@ Done on 1 January 2027 on the local branch `kan-537-542`, after 1.1.0. Each faul
 
 | Issue | Game | What was seen |
 |---|---|---|
-| KAN-544 | Dementium II | A white screen at 60 FPS. It writes FFFFh to AUXSPICNT and waits for the busy bit to go, which the runtime kept as written. Mended in `3f51552` (`tests/backup.py`); on the Switch it now reaches its first room |
-| KAN-545 | C.O.P.: The Recruit | 60 FPS in play, 40 to 59 while it loads and in its films: two places that it jumps to inside of a function are interpreted. Open |
+| KAN-544 | Dementium II | A white screen at 60 FPS. It writes FFFFh to AUXSPICNT and waits for the busy bit to go, which the runtime kept as written. Mended in `3f51552` (`tests/backup.py`); on the Switch it now reaches its first room, 60.00 FPS |
+| KAN-545 | C.O.P.: The Recruit | 60 FPS in play, 40 to 59 while it loads and in its films, where the interpreter took up to 14 ms a frame. Mended (below) |
+
+**KAN-545.** The recompiler lost three kinds of jump, and the interpreter went on from there, through a whole unpacker:
+
+- a Thumb leaf that returns by `mov pc, lr` was not known for a function, so a `bl` to it was taken for a long branch;
+- `adr r3, a; beq go; adr r3, b; go: adds r3, #1; bx r3`: of the addresses that come to one jump by several paths only one was kept. The paths are now followed back from the jump, through copies and constants added, 512 places at most;
+- `add lr, pc, #0; ldr pc, [lr, r0, lsl #2]`: a table of addresses was taken for a call that returns to the table. It is a switch now.
+
+Checks: unit tests in `discover.rs` and the cartridge `known_jumps`, which fails on the code before. Of 96 cartridges converted before and after, the code of two changes: C.O.P. and Contra 4, which has such tables. Contra 4 has the same pictures and memory as before on the PC, and averaged 59.98 FPS with no fault seen on the Switch. On the Switch the same run as before: from its opening films to the first task in the city: 59.99 FPS for 54.41, each window of ten seconds at 59.9 or more, its 1% low 44.3 for 15.0, and its eight screenshots show no fault. What is still interpreted there is code that the game writes over, at most 2.5 ms a frame on average in ten seconds.
 
 *Remaining.* A save loaded was seen in Dora alone. Wolverine has not been run for longer than 3.1 minutes. Above 1x a thin line of the next tile shows at the top of some tiles of Civilization's map in the PC's picture; it was there before and its cause is not looked for yet.
 

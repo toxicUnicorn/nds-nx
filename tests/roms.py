@@ -67,7 +67,9 @@ fail at the case it names, and passes only then.
   gx_fifo_full    the GXFIFO full behind a swap: the CPU waits for room, its DMA too, one in the FIFO's mode goes in parts
   wramcnt_refused the shared WRAM given to the ARM9, which the runtime cannot do: it stops at once and says so
   long_branch     Thumb: a function that goes on, by a bl, in a tail of its own past its end, which returns for it
-                  after a call and a branch over 30 instructions; and calls by bl to a leaf of the same size"""
+                  after a call and a branch over 30 instructions; and calls by bl to a leaf of the same size
+  known_jumps     a jump through a register that got its address on one of three paths, calls by bl to a leaf that
+                  returns by mov pc, lr, and a jump through a table of addresses found from lr: nothing interpreted"""
 import argparse
 import collections
 import concurrent.futures
@@ -1038,10 +1040,60 @@ def long_branch():
     return a, idle7()
 
 
+def known_jumps():
+    a = Prog(BASE9)
+
+    def adr(rd, to):                                    # adr rd, to
+        a.half(lambda L, pc: 0xA000 | rd << 8 | L[to] - (pc + 4 & ~3) >> 2)
+    for reg, f, thumb in ((4, "F", True), (5, "T", False)):
+        a.dp("mov", reg, 0, imm=0)
+        for k in range(3):
+            a.dp("mov", 0, 0, imm=k)
+            a.blx_imm(f) if thumb else call(a, f)
+            a.dp("add", reg, 0, rm=reg, shift="lsl", amount=8)   # reg = reg << 8 | r0
+    a.finish([(4, 0x0B152B, "eq"), (5, 0x010203, "eq")])
+    a.label("F")
+    a.t_push([4], lr=True)
+    for name, k in (("one", 0), ("two", 1)):
+        adr(3, name)
+        a.t_cmpi(0, k)
+        a.t_b("go", EQ)
+    adr(3, "three")
+    a.label("go")
+    a.t_addi(3, 1)
+    a.t_bx(3)
+    for name, v in (("one", 10), ("two", 20), ("three", 42)):
+        a.align(4)
+        a.label(name)
+        a.t_movi(0, v)
+        a.t_bl("leaf")
+        a.t_pop([4], pc=True)
+    a.label("leaf")                                     # r0 + 1, a path each for odd and even
+    a.t_shift("lsl", 1, 0, 31)
+    a.t_b("odd", NE)
+    a.t_addi(0, 1)
+    a.half(0x46F7)                                      # mov pc, lr
+    a.label("odd")
+    a.t_addi(0, 2)
+    a.half(0x46F7)
+    a.align(4)
+    a.label("T")
+    a.push([14])
+    a.word(0xE28FE000)                                  # add lr, pc, #0: the table, no return address
+    a.word(0xE79EF100)                                  # ldr pc, [lr, r0, lsl #2]
+    for k in range(3):
+        a.word(lambda L, pc, k=k: L["case%d" % k])
+    for k in range(3):
+        a.label("case%d" % k)
+        a.dp("mov", 0, 0, imm=k + 1)
+        a.pop([15])
+    return a, idle7(), {"log_not": r"interpreted \(lr|not known beforehand"}
+
+
 TESTS = {f.__name__: f for f in (literal_write, unaligned, code_copy, dma_code, code_moved, moved_changed, moved_within, cache_flush, timer_irq, intr_wait,
                                  ipc_sync, ipc_fifo, shared_ram, dma_vblank, timer_cascade, gx_matrix, dma_display,
                                  mmem_capture, card_dma, card_dma_other, card_owner, vcount_write, vcount_irq,
-                                 timer_dma_fifo, thread_reuse, long_branch, roms_threads.own_switch, roms_threads.own_context,
+                                 timer_dma_fifo, thread_reuse, long_branch, known_jumps, roms_threads.own_switch, roms_threads.own_context,
                                  roms_threads.own_mode, roms_threads.own_escape, roms_threads.near_save,
                                  roms_threads.own_itcm, roms_threads.own_nowhere, roms_threads.own_many, roms_threads.far_jump, roms_threads.own_tasks, roms_threads.own_ring, roms_threads.own_blocks,
                                  roms_memory.memory_map, roms_memory.mmio_width, roms_memory.vram_banks, roms_memory.maths,

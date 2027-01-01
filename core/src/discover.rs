@@ -220,6 +220,12 @@ fn is_return(i: &Insn) -> bool {
     i.cond == AL && (i.op == Op::Bx && i.rm == Some(14) || i.op == Op::Ldm && i.rn == Some(13) && i.reglist & 0x8000 != 0)
 }
 
+/// ARM's `ldr pc, [rT, rI, lsl #2]`: a jump through a table of addresses.
+fn through_table(i: &Insn) -> bool {
+    !i.thumb && i.op == Op::Ldr && i.rd == Some(15) && i.rm.is_some() && i.rs.is_none() && i.imm.is_none()
+        && i.shift == Shift::Lsl && i.shift_imm == 2 && i.pre && i.add && !i.writeback
+}
+
 /// Code does not run on after it: a transfer with no condition that is not a call.
 fn ends(i: &Insn) -> bool {
     i.cond == AL && !i.is_call() && i.writes_pc()
@@ -535,6 +541,7 @@ impl<'a> Program<'a> {
         let mut targets: Set<u32> = [entry].into_iter().collect();
         let mut ruled: Vec<u32> = Vec::new();
         let mut own: Set<u32> = Set::default(); // the bytes this descent loads as literals
+        let mut through_reg: Vec<(u32, bool)> = Vec::new(); // jumps through a register, and whether they come back
         let (bit, ahead) = if thumb { (HALF, 4) } else { (WORD, 8) };
         while let Some((mut pc, mut regs)) = todo.pop() {
             // the condition of the last conditional transfer while the flags hold, and the addresses passed since
@@ -607,7 +614,9 @@ impl<'a> Program<'a> {
                 let (lr_before, top_before) = (regs.value[14], regs.top);
                 self.step(&mut regs, &i);
                 let from_pc = i.op == Op::Mov && i.rm == Some(15) || matches!(i.op, Op::Add | Op::Sub) && i.rn == Some(15);
-                if let (Some(14), false, AL, Some(lr), true) = (i.rd, thumb, i.cond, regs.value[14], from_pc) {
+                // (not the address of a table that the next one jumps through)
+                let table = || self.mem.insn(pc.wrapping_add(4), thumb).is_some_and(|n| through_table(&n) && n.rn == Some(14));
+                if let (Some(14), false, AL, Some(lr), true) = (i.rd, thumb, i.cond, regs.value[14], from_pc && !table()) {
                     // a return address of its own: code that runs when a local subroutine returns
                     todo.push((lr, Regs::default()));
                     targets.insert(lr);
@@ -711,7 +720,7 @@ impl<'a> Program<'a> {
                 {
                     f.sites.insert(pc, Site { kind: Kind::Return, target: None, back: None });
                 } else if let Some(cases) = self.switch(thumb, &i, &regs, commit, t) {
-                    let lr = self.lr_set(pc, thumb, AL);
+                    let lr = self.lr_set(pc, thumb, AL).filter(|_| !(through_table(&i) && i.rn == Some(14)));
                     f.sites.insert(pc, Site { kind: Kind::Switch, target: None, back: lr.map(|lr| lr | thumb as u32) });
                     todo.extend(cases.iter().map(|&c| (c, Regs::default())));
                     targets.extend(cases);
@@ -731,8 +740,14 @@ impl<'a> Program<'a> {
                     if lr.is_none() {
                         lr = lr_before.filter(|lr| self.mem.inside(lr & !1, 1)); // set further back in the line
                     }
+                    if through_table(&i) && i.rn == Some(14) {
+                        lr = None; // a table's address, one whose words say nothing here
+                    }
                     let kind = if lr.is_some() { Kind::Call } else { Kind::Jump };
                     f.sites.insert(pc, Site { kind, target, back: lr });
+                    if through {
+                        through_reg.push((pc, lr.is_some()));
+                    }
                     let goes = if lr.is_some() { &mut calls } else { &mut tails };
                     if let Some(to) = target {
                         goes.insert((to & !1, to & 1 != 0));
@@ -765,6 +780,9 @@ impl<'a> Program<'a> {
                 pc = next;
             }
         }
+        for (at, entry) in self.met_from_several(&through_reg, thumb, &seen) {
+            if at { &mut calls } else { &mut tails }.insert(entry);
+        }
         if !commit {
             // a trial descent marks no data, so its own literals are checked here: code that loads its own
             // instructions is data read as code (a string whose address is odd, taken for a Thumb entry)
@@ -777,6 +795,84 @@ impl<'a> Program<'a> {
         f.run_into = sorted(&run_into);
         ruled.retain(|a| targets.contains(a));
         (f, ruled.into_iter().collect())
+    }
+
+    /// Where the jumps through a register go by every path that leads to them: a path follows its own registers only,
+    /// and where two meet the second stops, so that the address it brought was lost (`adr r3, a; cmp r0, #0; beq go;
+    /// adr r3, b; go: adds r3, #1; bx r3`). Each is looked for backwards, through copies and constants added, to
+    /// where the register got an address known here; where it got another value, that path says nothing.
+    fn met_from_several(&self, jumps: &[(u32, bool)], thumb: bool, seen: &Set<u32>) -> Vec<(bool, Place)> {
+        const MOST: usize = 512; // places looked at for one jump
+        let mut out = Vec::new();
+        if jumps.is_empty() {
+            return out;
+        }
+        let mut before: Map<u32, Vec<u32>> = Map::default();
+        for a in sorted(seen) {
+            let Some(i) = self.mem.insn(a, thumb) else { continue };
+            let long = self.far_bl.contains(&a);
+            if let (true, Some(to)) = (i.op == Op::B || long, i.target) {
+                before.entry(to).or_default().push(a);
+            }
+            if !long && (i.cond != AL || i.is_call() || !i.writes_pc()) {
+                before.entry(a.wrapping_add(i.size as u32)).or_default().push(a);
+            }
+        }
+        for &(jump, back) in jumps {
+            let Some((i, rm)) = self.mem.insn(jump, thumb).and_then(|i| Some((i, i.rm?))) else { continue };
+            // (the last: the condition of an assignment the path went by without it; one with the opposite condition
+            // before it was then made, if the flags were the same)
+            let mut todo = vec![(jump, rm, 0u32, AL)];
+            let mut met: Set<(u32, u8, u32, u8)> = Set::default();
+            while let Some(state) = todo.pop() {
+                if met.len() >= MOST {
+                    break;
+                }
+                if !met.insert(state) {
+                    continue;
+                }
+                let (at, reg, more, without) = state;
+                for p in before.get(&at).into_iter().flatten().filter_map(|&a| self.mem.insn(a, thumb)) {
+                    let flags = p.s || compares(&p) || p.is_call() || matches!(p.op, Op::Msr | Op::Swi);
+                    let without = if flags { AL } else { without };
+                    if clobbers(&p) >> reg & 1 == 0 {
+                        todo.push((p.pc, reg, more, without));
+                        continue;
+                    }
+                    if p.cond != AL && (without == AL || p.cond != without ^ 1) {
+                        todo.push((p.pc, reg, more, p.cond));
+                    }
+                    if p.rd != Some(reg) || p.writeback {
+                        continue;
+                    }
+                    let plain = p.shift == Shift::None && p.rs.is_none();
+                    let value = match (p.op, p.rn, p.rm, p.imm) {
+                        (Op::Ldr, Some(15), ..) => p.target.filter(|at| at & 3 == 0).and_then(|at| self.mem.u32(at)),
+                        (Op::Add | Op::Sub, Some(15), ..) => p.target,
+                        (Op::Add, Some(rn), None, Some(v)) => {
+                            todo.push((p.pc, rn, more.wrapping_add(v), without));
+                            None
+                        }
+                        (Op::Sub, Some(rn), None, Some(v)) => {
+                            todo.push((p.pc, rn, more.wrapping_sub(v), without));
+                            None
+                        }
+                        (Op::Mov, _, Some(rm), None) if plain && rm != 15 => {
+                            todo.push((p.pc, rm, more, without));
+                            None
+                        }
+                        _ => None,
+                    };
+                    let Some(to) = value.map(|v| v.wrapping_add(more)) else { continue };
+                    let place = (to & !1, if i.op == Op::Bx { to & 1 != 0 } else { thumb });
+                    let holds = place.1 || to & 3 == 0; // (an ARM address)
+                    if holds && (self.mem.inside(place.0, 1) || self.elsewhere(place.0)) {
+                        out.push((back, place));
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// Thumb's return through a register: `pop {rX}; [add sp, #k;] bx rX`.
@@ -836,6 +932,19 @@ impl<'a> Program<'a> {
             return None;
         }
         let some = |v: Vec<u32>| (!v.is_empty()).then_some(v);
+        // a table of addresses: add rT, pc, #n (or its address loaded); ldr pc, [rT, rI, lsl #2]; or the table right
+        // behind (ldrls pc, [pc, rI, lsl #2]; b default)
+        if through_table(i) {
+            let table = if i.rn == Some(15) { i.pc + 8 } else { regs.get(i.rn)? };
+            let most = self.bound(i.pc, rm, false, i.cond == 10).map_or(1024, |n| n.saturating_add(1).min(1024));
+            let targets = some(self.address_table(table, most))?;
+            if commit {
+                let n = 4 * targets.len() as u32;
+                t.data.push((table, n));
+                self.mark(table, n);
+            }
+            return Some(targets);
+        }
         let to_pc = i.rd == Some(15);
         let on_pc = to_pc && i.rn == Some(15);
         let shifted = |n| i.shift == Shift::Lsl && i.shift_imm == n;
@@ -1036,6 +1145,30 @@ impl<'a> Program<'a> {
         (targets, words)
     }
 
+    /// Up to `most` words that are addresses of ARM code outside the table, read while each is one and before the first
+    /// target that follows the table.
+    fn address_table(&self, table: u32, most: u32) -> Vec<u32> {
+        let (mut targets, mut limit) = (Vec::new(), u32::MAX);
+        for k in 0..most {
+            let at = table.wrapping_add(4 * k);
+            if at >= limit || at & 3 != 0 {
+                break;
+            }
+            let Some(to) = self.mem.u32(at) else { break };
+            if to & 3 != 0 || !self.mem.inside(to, 4) || self.mem.crosses(table, to) || table <= to && to < at + 4 {
+                break;
+            }
+            if self.mem.insn(to, false).is_none_or(|i| i.op == Op::Undefined) {
+                break;
+            }
+            targets.push(to);
+            if to > table {
+                limit = limit.min(to);
+            }
+        }
+        targets
+    }
+
     /// The ARM instructions from `first` to the first that does not run on, that one included.
     fn run_from(&self, first: u32, t: &mut Trace) -> Vec<u32> {
         let mut out = Vec::new();
@@ -1148,7 +1281,7 @@ impl<'a> Program<'a> {
                         todo.push(to);
                     }
                     _ if i.writes_pc() && !i.is_call() => {
-                        function |= i.op == Op::Bx && i.rm == Some(14);
+                        function |= matches!(i.op, Op::Bx | Op::Mov) && i.rm == Some(14) && i.imm.is_none();
                         break;
                     }
                     _ => {}
@@ -1845,11 +1978,12 @@ mod tests {
     fn a_bl_to_a_function_is_a_call_whatever_its_shape() {
         // each callee returns to its caller: a leaf with branches, one that takes its frame on one path only, one
         // with a literal that reads as a pop, one that adds nothing to sp
-        let callees: [&[u16]; 4] = [
+        let callees: [&[u16]; 5] = [
             &[0x2800, 0xD001, 0x3001, 0x4770, 0x3801, 0x4770],
             &[0x2800, 0xD001, 0xB510, 0xBD10, 0x4770, 0x46C0],
             &[0x4800, 0x4770, 0xBD10, 0xB002],
             &[0xB000, 0x3001, 0x4770, 0x46C0],
+            &[0x2800, 0xD001, 0x3001, 0x46F7, 0x3801, 0x46F7], // (mov pc, lr)
         ];
         for body in callees {
             let mut h = vec![0xB510, 0, 0, 0xBD10, 0x46C0, 0x46C0];
@@ -1860,6 +1994,80 @@ mod tests {
             assert!(!f.sites.contains_key(&0x0200_000A), "{body:04X?}");
             assert!(p.functions().iter().any(|f| f.entry == 0x0200_0014 && f.thumb), "{body:04X?}: {:?}", found(&p));
         }
+    }
+
+    #[test]
+    fn a_jump_goes_where_each_path_to_it_says() {
+        // 08: adr r3, one (1C); cmp r0, #0; beq go; adr r3, two (20); cmp r0, #9; beq go; adr r3, three (24);
+        // 16: go: adds r3, #1; bx r3; 1A: nop; the three: movs r0, #n; bx lr
+        let h = [0xA304, 0x2800, 0xD003, 0xA304, 0x2809, 0xD000, 0xA303, 0x3301, 0x4718, 0x46C0,
+                 0x2001, 0x4770, 0x2002, 0x4770, 0x2003, 0x4770];
+        let entries = |h: &[u16]| -> Vec<u32> {
+            let p = run(&thumb(h));
+            let mut v: Vec<u32> = p.functions().iter().filter(|f| f.thumb && f.entry >= 0x0200_001C).map(|f| f.entry & 0xFF).collect();
+            v.sort();
+            v
+        };
+        assert_eq!(entries(&h), [0x1C, 0x20, 0x24]);
+        // on one path the register comes from memory: the two others are still known
+        let mut one = h;
+        one[3] = 0x680B; // ldr r3, [r1]
+        assert_eq!(entries(&one), [0x1C, 0x24]);
+        // ldr r3, [r1] where they meet: none of them is where it goes
+        let mut none = h;
+        none[7] = 0x680B;
+        assert_eq!(entries(&none), [0u32; 0]);
+        // ARM: adr r3, 18; cmp r0, #0; adreq r3, 20; adrne r3, 28; bx r3; nop; three functions: the first address is
+        // always written over
+        let p = run(&[0xE28F_3010, 0xE350_0000, 0x028F_3010, 0x128F_3014, 0xE12F_FF13, NOP,
+                      mov(0, 1), BX_LR, mov(0, 2), BX_LR, mov(0, 3), BX_LR]);
+        let mut v: Vec<u32> = p.functions().iter().map(|f| f.entry & 0xFF).collect();
+        v.sort();
+        assert_eq!(v, [0, 0x20, 0x28]);
+        // the same with cmp r1, #0 between the two: the first address may stay
+        let p = run(&[0xE28F_3014, 0xE350_0000, 0x028F_3014, 0xE351_0000, 0x128F_3014, 0xE12F_FF13, NOP,
+                      mov(0, 1), BX_LR, mov(0, 2), BX_LR, mov(0, 3), BX_LR]);
+        let mut v: Vec<u32> = p.functions().iter().map(|f| f.entry & 0xFF).collect();
+        v.sort();
+        assert_eq!(v, [0, 0x1C, 0x24, 0x2C]);
+        // through a copy: mov r3, r2 where they meet, and the addresses in r2
+        let mut copy = h;
+        (copy[0], copy[3], copy[6], copy[7]) = (0xA204, 0xA204, 0xA203, 0x1C53); // adr r2...; adds r3, r2, #1
+        assert_eq!(entries(&copy), [0x1C, 0x20, 0x24]);
+    }
+
+    #[test]
+    fn a_table_of_addresses_is_a_switch() {
+        // 00: push {lr}; add rT, pc, #0; ldr pc, [rT, r0, lsl #2]; 0C: three addresses; 18: mov r0, #1; pop {pc};
+        // mov r0, #2; pop {pc}; mov r0, #3; pop {pc}
+        let of = |rt: u32| vec![
+            PUSH, 0xE28F_0000 | rt << 12, 0xE790_F100 | rt << 16, AT + 0x18, AT + 0x20, AT + 0x28,
+            mov(0, 1), POP, mov(0, 2), POP, mov(0, 3), POP,
+        ];
+        for rt in [2, 7, 14] {
+            let p = run(&of(rt)); // (r14: the table's address is no return address)
+            assert_eq!(targets(&p, 8), Some(vec![0x18, 0x20, 0x28]), "r{rt}");
+            assert_eq!(site(&p, 0, 8).map(|s| (s.kind, s.back)), Some((Kind::Switch, None)), "r{rt}");
+            same(&p, &[(0, &[(0, 0x0C), (0x18, 0x30)])]);
+        }
+        // its address loaded: 04: ldr lr, [pc, #0x24] (the word at 30)
+        let mut w = of(14);
+        w[1] = 0xE59F_E024;
+        w.push(AT + 0x0C);
+        let p = run(&w);
+        assert_eq!(targets(&p, 8), Some(vec![0x18, 0x20, 0x28]));
+        assert_eq!(site(&p, 0, 8).map(|s| (s.kind, s.back)), Some((Kind::Switch, None)));
+        // its first word is Thumb's: no switch, and no call that comes back to the table either
+        let mut w = of(14);
+        w[3] |= 1;
+        assert_eq!(site(&run(&w), 0, 8).map(|s| (s.kind, s.back)), Some((Kind::Jump, None)));
+        // the table's address not known: no switch
+        let mut w = of(2);
+        w[1] = 0xE591_2000; // ldr r2, [r1]
+        assert_eq!(targets(&run(&w), 8), None);
+        // cmp r0, #1; ldrls pc, [pc, r0, lsl #2]; b 1C; two addresses, and a third word that reads as one; four returns
+        let w = [0xE350_0001, 0x979F_F100, go(B, 8, 0x1C), AT + 0x18, AT + 0x1C, AT + 0x20, BX_LR, BX_LR, BX_LR];
+        assert_eq!(targets(&run(&w), 4), Some(vec![0x18, 0x1C]), "as many as the compare says");
     }
 
     #[test]
