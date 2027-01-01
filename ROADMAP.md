@@ -2,7 +2,7 @@
 
 ## Technical plan behind the Jira issues
 
-**Status.** The latest release is v1.1.0 (`cb7ccad`); its number is not that of the Lua plan's "v1.1" below. Before it came v1.0.4, v1.0.3 (`e1e50c7`), v1.0.2 (`306aa3b`) and v1.0.1 (`f6d2a84`). None of v1.0.4, v1.0.3 and v1.0.2 has been checked on the Switch. 17 games have been played on the Switch with the code of v1.0.1. The other games are pending. The analysis of the example in 8.1 is finished. The Lua implementation has not been started. Stages 8 and 9 are not part of the v1.0 completion percentage. Versions v1.1 and v1.2 are tentative.
+**Status.** The latest release is v1.1.1 (`896f442`), after v1.1.0 (`cb7ccad`); their number is not that of the Lua plan's "v1.1" below. Before them came v1.0.4, v1.0.3 (`e1e50c7`), v1.0.2 (`306aa3b`) and v1.0.1 (`f6d2a84`). None of v1.0.4, v1.0.3 and v1.0.2 has been checked on the Switch. 17 games have been played on the Switch with the code of v1.0.1. The other games are pending. The analysis of the example in 8.1 is finished. The Lua implementation has not been started. Stages 8 and 9 are not part of the v1.0 completion percentage. Versions v1.1 and v1.2 are tentative.
 
 **Retesting games.** The owner played 17 games on the Switch on 23 December 2026, in builds of `a6f9d53`, whose code is that of v1.0.1. The [compatibility page](COMPATIBILITY.md) has the results. For the games not played yet, use automated tests and input recordings. If needed, reproduce only a specific regression. Keep the earlier reports with the numbers of their builds.
 
@@ -60,7 +60,9 @@ Performance and stability. The evidence is in the [review](REVIEW.md), the limit
 | KAN-532, KAN-533 | Faults on any thread, little memory, stacks that grow | Seen on the Switch in 11 games and ten faults put in. Ninja Gaiden's reported crash is not confirmed as mended |
 | Production build | The installer, the players' program and the game it makes | Checked on the PC, the installer by its twin with another application id. That game ran and ended normally on the Switch |
 
-## v1.1.1 · Compatibility and accuracy, not released
+## v1.1.1 · Released on 1 January 2027
+
+Compatibility and accuracy.
 
 Faults that the 48 games of 31 December 2026 and the nine of 1 January 2027 showed. All are mended, by the DS's mechanism and none by the game ([review](REVIEW.md)).
 
