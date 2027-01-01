@@ -67,7 +67,7 @@ Faults that the 48 games of 31 December 2026 showed. All are mended by the DS's 
 | Issue | Task | Status |
 |---|---|---|
 | KAN-537 | The 3D's command queue has a limit, as on the DS | Seen on the Switch |
-| KAN-538 | A save chip of 512 bytes is known by the first read | Seen on the Switch in three games of seven, but for loading a save |
+| KAN-538 | A save chip of 512 bytes is known by the first read | Seen on the Switch in three games of seven, a save loaded in one |
 | KAN-539 | A return put together by an interrupt handler | Seen on the Switch |
 | KAN-540, KAN-541 | A game's own coroutines | On the PC only |
 | KAN-542 | Polygons on the far plane | On the PC only |
