@@ -193,20 +193,48 @@ fn params_by_mark(code: &Code) -> Option<usize> {
 
 fn params9(rom: &[u8], code: &mut Code) -> Result<Option<Params>> {
     let foot = code.offset + code.data.len();
-    let at = match (u32_at(rom, foot), u32_at(rom, foot + 4), u32_at(rom, foot + 8)) {
-        (Ok(MARK), Ok(at), Ok(_)) => Some(at as usize),
-        _ => params_by_mark(code),
+    let (at, found) = match (u32_at(rom, foot), u32_at(rom, foot + 4), u32_at(rom, foot + 8)) {
+        (Ok(MARK), Ok(at), Ok(_)) => (Some(at as usize), "the footer after the program"),
+        _ => (params_by_mark(code), "its mark"),
     };
-    let Some(at) = at.filter(|at| at + 0x24 <= code.data.len()) else {
+    let Some(at) = at.filter(|at| at.saturating_add(0x24) <= code.data.len()) else {
         return Ok(None);
     };
     let end = u32_at(&code.data, at + 0x14)?;
     if end != 0 {
-        let cut = end.wrapping_sub(code.ram) as usize;
-        let packed = part(&code.data, 0, cut, "the program's compressed part")?;
-        code.plain = [&blz(packed)?, &code.data[cut..]].concat();
+        let (cut, size) = (end.wrapping_sub(code.ram) as usize, code.data.len());
+        // refused, and never taken as it lies: that it does not unpack is no proof that it is unpacked already
+        let refuse = |what: String| Error(format!(
+            "the ARM9 program (0x{size:X} bytes at {:08X}) {what}. Its parameters, at 0x{at:X} by {found}, say that the compressed part ends at \
+             {end:08X}{}. This cartridge was changed, or is damaged. If a patch was applied: see that it is meant for this \
+             version of the game, and apply it to a clean copy again",
+            code.ram,
+            if fits_as_it_is(code, at) { ", yet their other addresses fit the program as it lies: it may be unpacked already, with this one left as it was" } else { "" },
+        ));
+        if cut > size {
+            let place = if end < code.ram { "below the program".to_string() } else { format!("0x{:X} bytes past the program's end", cut - size) };
+            return Err(refuse(format!("cannot be unpacked: the end of its compressed part lies {place}")));
+        }
+        let plain = blz(&code.data[..cut]).map_err(|_| refuse("does not unpack: what lies there is no compressed program".into()))?;
+        code.plain = [&plain, &code.data[cut..]].concat();
     }
     params(code, at).map(Some)
+}
+
+/// The parameters' other addresses (the list of autoloads, what they copy, their sizes together) lie in the program as it
+/// is in the file, in their order.
+fn fits_as_it_is(code: &Code, at: usize) -> bool {
+    let w = |n: usize| u32_at(&code.data, at + 4 * n).unwrap_or(0);
+    let (list, stop, start, end) = (w(0), w(1), w(2), code.ram as u64 + code.data.len() as u64);
+    if !(code.ram <= start && start <= list && list < stop && stop as u64 <= end && stop - list <= 16 * 16) {
+        return false;
+    }
+    let entry = if w(6) >> 24 >= 5 && (stop - list) % 16 == 0 { 16 } else { 12 };
+    if (stop - list) % entry != 0 {
+        return false;
+    }
+    let sizes = (list..stop).step_by(entry as usize).map(|a| u32_at(&code.data, (a - code.ram) as usize + 4).unwrap_or(u32::MAX) as u64);
+    start as u64 + sizes.sum::<u64>() == list as u64
 }
 
 /// The ARM7's block has no footer: by its mark, or by its shape (its list of autoloads ends the program).
@@ -418,6 +446,39 @@ pub(crate) mod tests {
         d.extend(le(&[0xDEC0_0621, 0x20, 0]));
         d.resize(0x4200, 0);
         d
+    }
+
+    /// A program whose compressed part cannot be as its parameters say is refused, each time with what is wrong.
+    #[test]
+    fn a_changed_program_is_refused_with_its_reason() {
+        let why = |end: u32, more: &dyn Fn(&mut Vec<u8>)| {
+            let mut d = cartridge();
+            d[0x4034..0x4038].copy_from_slice(&end.to_le_bytes());
+            more(&mut d);
+            Rom::new(d).err().map(|e| e.0)
+        };
+        let has = |e: Option<String>, parts: &[&str], not: &[&str]| {
+            let e = e.expect("taken");
+            assert!(parts.iter().all(|p| e.contains(p)) && !not.iter().any(|p| e.contains(p)), "{e}");
+        };
+        let nothing = |_: &mut Vec<u8>| {};
+        let unpacked = "may be unpacked already";
+        has(why(0x0200_1000, &nothing), &["(0x58 bytes at 02000000)", "lies 0xFA8 bytes past the program's end", "ends at 02001000", "at 0x20 by the footer", unpacked, "patch"], &["below"]);
+        has(why(0x01FF_FFFC, &nothing), &["lies below the program", "ends at 01FFFFFC", unpacked], &["past"]);
+        // 0x40 bytes that say they are compressed, all 0xFFFFFF of them
+        let nonsense = |d: &mut Vec<u8>| d[0x4038..0x4040].copy_from_slice(&le(&[0x08FF_FFFF, 0x100]));
+        has(why(0x0200_0040, &nonsense), &["does not unpack", "ends at 02000040"], &["lies below", "past"]);
+        // the other addresses do not fit either: nothing is said of it being unpacked
+        for (at, v) in [(0x4020, 0x0210_0000u32), (0x4024, 0x0200_0054), (0x4028, 0x0200_0040), (0x4050, 12)] {
+            has(why(0x0200_1000, &|d| d[at..at + 4].copy_from_slice(&v.to_le_bytes())), &["past the program's end"], &[unpacked]);
+        }
+        // found by the mark, with no footer
+        let marked = |d: &mut Vec<u8>| {
+            d[0x4058..0x405C].fill(0);
+            d[0x403C..0x4044].copy_from_slice(&le(&[MARK, MARK.swap_bytes()]));
+        };
+        has(why(0x0200_1000, &marked), &["at 0x20 by its mark"], &["footer"]);
+        assert_eq!(why(0, &nothing), None);
     }
 
     #[test]

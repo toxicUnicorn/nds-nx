@@ -9,6 +9,8 @@ What each version changed, newest first. How each game plays: [COMPATIBILITY.md]
 - More of a game's code is known ahead of time: the routines of threaded code, each of which ends by going on to the next
   along a list. The sound mixer of The Sims 2 is such code: the interpreter had 45% of the emulation's time in the game's
   streets and has 1.6% now; a frame takes 7.8 ms instead of 11.4 on the Switch. Of 96 cartridges the code of no other changes.
+- A cartridge changed by a patch or damaged, whose ARM9 program says of itself what cannot be, is refused with the reason,
+  the numbers and what to do, instead of "lies outside the cartridge". Which cartridges are taken has not changed.
 - The log counts the time that the interpreter runs changed code as the interpreter's: it was given to the ARM9.
 - `tools/switch_logs.py missed` says from the logs which code the recompiler missed, why, and what it cost.
 
