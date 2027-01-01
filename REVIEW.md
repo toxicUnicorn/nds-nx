@@ -379,9 +379,16 @@ Done on 1 January 2027 on the local branch `kan-537-542`, after 1.1.0. Each faul
 
 **On the PC.** KAN-542's black squares were drawn again there, by the Switch's own renderer from the recorded frame, and are gone with the change. The exchange changes the code of nine games of 86: the five of them that had run to their end before (Planes, both Devil Survivors, Fire Emblem, Metal Slug 7) and Kirby as a control have the same pictures, memory and saves before and after.
 
-**On the Switch.** Automatic runs, handheld, 5x, stock clocks. With the code of `fe1b447`: NFS Most Wanted 59.98 FPS and no hang, Dora 59.99. With the code before the last corrections to the DMA and the save files: Diddy Kong Racing DS 59.97, Contra 4 59.98, Big Hero 6 59.98. All from a clean start. Dora with the save of an earlier run goes past its opening at once, on the Switch as on the PC: the save is loaded. In one still scene of Big Hero 6, 88.4% of the lower screen's pixels differed between two screenshots before KAN-543 and 0.2% after.
+**On the Switch.** Automatic runs of about three minutes, handheld, 5x, stock clocks, the code of `fe1b447`, from a clean start: NFS Most Wanted, Dora, Captain America, Mobilized, Star Wars, Wolverine, Contra 4, Big Hero 6, Diddy Kong Racing DS, Final Fantasy Tactics A2 and Civilization Revolution averaged 59.95 to 59.99 FPS, and none crashed or hung. By their screenshots each reaches play, but for Final Fantasy Tactics A2, where the made-up input stays at the name entry. Civilization's map is whole. Dora with the save of an earlier run goes past its opening at once, as on the PC: the save is loaded. In one still scene of Big Hero 6, 88.4% of the lower screen's pixels differed between two screenshots before KAN-543 and 0.2% after.
 
-*Remaining.* KAN-540, KAN-541 and KAN-542 have not been seen on the Switch, nor have Captain America, Mobilized and Star Wars: the card had no room; nor was there any to run Diddy Kong Racing DS, Contra 4 and Big Hero 6 again with the final code. A save loaded was seen in Dora alone. Above 1x a thin line of the next tile shows at the top of some tiles of Civilization's map in the PC's picture; it was there before and its cause is not looked for yet.
+**Nine more games, 1 January 2027.** All were built and run the same way. Rayman Raving Rabbids, Puyo Puyo 20th Anniversary, Pokemon Mystery Dungeon (a demo), Sega Superstars Tennis, Sonic & Sega All-Stars Racing, Puyo Pop Fever and Professor Layton and Pandora's Box: 59.96 to 60.00 FPS, no fault seen. Two showed something:
+
+| Issue | Game | What was seen |
+|---|---|---|
+| KAN-544 | Dementium II | A white screen at 60 FPS. It writes FFFFh to AUXSPICNT and waits for the busy bit to go, which the runtime kept as written. Mended in `3f51552` (`tests/backup.py`); on the Switch it now reaches its first room |
+| KAN-545 | C.O.P.: The Recruit | 60 FPS in play, 40 to 59 while it loads and in its films: two places that it jumps to inside of a function are interpreted. Open |
+
+*Remaining.* A save loaded was seen in Dora alone. Wolverine has not been run for longer than three minutes. Above 1x a thin line of the next tile shows at the top of some tiles of Civilization's map in the PC's picture; it was there before and its cause is not looked for yet.
 
 ## OPS-01 · Coordination and the Lua plan
 
