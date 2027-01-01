@@ -388,7 +388,7 @@ Done on 1 January 2027 on the local branch `kan-537-542`, after 1.1.0. Each faul
 | KAN-544 | Dementium II | A white screen at 60 FPS. It writes FFFFh to AUXSPICNT and waits for the busy bit to go, which the runtime kept as written. Mended in `3f51552` (`tests/backup.py`); on the Switch it now reaches its first room |
 | KAN-545 | C.O.P.: The Recruit | 60 FPS in play, 40 to 59 while it loads and in its films: two places that it jumps to inside of a function are interpreted. Open |
 
-*Remaining.* A save loaded was seen in Dora alone. Wolverine has not been run for longer than three minutes. Above 1x a thin line of the next tile shows at the top of some tiles of Civilization's map in the PC's picture; it was there before and its cause is not looked for yet.
+*Remaining.* A save loaded was seen in Dora alone. Wolverine has not been run for longer than 3.1 minutes. Above 1x a thin line of the next tile shows at the top of some tiles of Civilization's map in the PC's picture; it was there before and its cause is not looked for yet.
 
 ## OPS-01 · Coordination and the Lua plan
 

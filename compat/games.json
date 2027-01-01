@@ -1147,8 +1147,8 @@
     "game_code": "C62E",
     "region": "USA",
     "revision": 0,
-    "build": "v1.1.0, 642f735",
-    "tested_at": "2026-12-31",
+    "build": "fe1b447 (unreleased)",
+    "tested_at": "2027-01-01",
     "status": "playable",
     "fps_average": 60.0,
     "fps_1_percent_low": null,
@@ -1158,18 +1158,16 @@
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 2.7 min: the menu and the start of the first level. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.",
-      "The game has a 512-byte save chip, which the runtime does not recognise at once: the first reads of the save fail and the game goes on by itself. That a save loads afterwards was not checked."
+      "An automatic run on the console, 2.7 min: the menu and the start of the first level. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 2.7 хв: меню й початок першого рівня. Без вильотів; переглянуто знімків: 16, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри.",
-      "У гри мікросхема збереження на 512 байтів, яку середовище виконання розпізнає не одразу: перші читання збереження не вдаються, а гра йде далі сама. Чи завантажується збереження потім, не перевіряли."
+      "Автоматичний прогін на консолі, 2,7 хв: меню й початок першого рівня. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
     "minutes": 2.7,
     "depth": "start",
-    "save_note": "512-byte chip recognised late; loading not checked",
-    "save_note_uk": "мікросхему на 512 байтів розпізнано не одразу; завантаження не перевіряли"
+    "last_known": "v1.1.0, Playable: its 512-byte save chip was recognised late, and the first reads of the save failed.",
+    "last_known_uk": "v1.1.0, Можна грати: мікросхему збережень на 512 байтів було розпізнано не одразу, і перші читання збереження не вдавалися."
   },
   {
     "name": "call-of-duty-modern-warfare-3-defian",
@@ -1751,10 +1749,10 @@
     "game_code": "YSTP",
     "region": "EUR",
     "revision": 0,
-    "build": "v1.1.0, 642f735",
-    "tested_at": "2026-12-31",
+    "build": "fe1b447 (unreleased)",
+    "tested_at": "2027-01-01",
     "status": "playable",
-    "fps_average": 59.8,
+    "fps_average": 60.0,
     "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
     "overclock": false,
@@ -1762,22 +1760,16 @@
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 3.1 min: the opening and the start of the first level. No crash; 9 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.",
-      "The game has a 512-byte save chip, which the runtime does not recognise at once: the first reads of the save fail and the game goes on by itself. That a save loads afterwards was not checked.",
-      "On the Switch it was run with an empty 512-byte save; without one it was run on the PC only, and went on.",
-      "The longest single frame took 0.45 s."
+      "An automatic run on the console, 3.1 min: the opening and the start of the first level. No crash; 9 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 3.1 хв: вступ і початок першого рівня. Без вильотів; переглянуто знімків: 9, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри.",
-      "У гри мікросхема збереження на 512 байтів, яку середовище виконання розпізнає не одразу: перші читання збереження не вдаються, а гра йде далі сама. Чи завантажується збереження потім, не перевіряли.",
-      "На Switch гру запускали з порожнім збереженням на 512 байтів; без нього — лише на ПК, і там вона йшла далі.",
-      "Найдовший окремий кадр тривав 0,45 с."
+      "Автоматичний прогін на консолі, 3,1 хв: вступ і початок першого рівня. Без вильотів; переглянуто знімків: 9, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
     "minutes": 3.1,
     "depth": "start",
-    "save_note": "played with an empty 512-byte save put there by hand",
-    "save_note_uk": "грали з порожнім збереженням на 512 байтів, покладеним вручну"
+    "last_known": "v1.1.0, Playable: its 512-byte save chip was recognised late, and the first reads of the save failed.",
+    "last_known_uk": "v1.1.0, Можна грати: мікросхему збережень на 512 байтів було розпізнано не одразу, і перші читання збереження не вдавалися."
   },
   {
     "name": "theme-park",
@@ -2073,8 +2065,8 @@
     "game_code": "YCTE",
     "region": "USA",
     "revision": 0,
-    "build": "v1.1.0, 642f735",
-    "tested_at": "2026-12-31",
+    "build": "fe1b447 (unreleased)",
+    "tested_at": "2027-01-01",
     "status": "playable",
     "fps_average": 60.0,
     "fps_1_percent_low": null,
@@ -2084,20 +2076,16 @@
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 2.7 min: the menu and the first level. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.",
-      "The game has a 512-byte save chip, which the runtime does not recognise at once: the first reads of the save fail and the game goes on by itself. That a save loads afterwards was not checked.",
-      "The level was played on the Switch with an empty 512-byte save; without one the run there showed the opening and the extras of the menu, with no fault."
+      "An automatic run on the console, 2.7 min: the menu and the first level. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 2.7 хв: меню й перший рівень. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри.",
-      "У гри мікросхема збереження на 512 байтів, яку середовище виконання розпізнає не одразу: перші читання збереження не вдаються, а гра йде далі сама. Чи завантажується збереження потім, не перевіряли.",
-      "Рівень на Switch грали з порожнім збереженням на 512 байтів; без нього прогін показав там вступ і додаткові матеріали з меню, вад не було."
+      "Автоматичний прогін на консолі, 2,7 хв: меню й перший рівень. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
     "minutes": 2.7,
     "depth": "start",
-    "save_note": "played with an empty 512-byte save put there by hand",
-    "save_note_uk": "грали з порожнім збереженням на 512 байтів, покладеним вручну"
+    "last_known": "v1.1.0, Playable: its 512-byte save chip was recognised late, and the first reads of the save failed.",
+    "last_known_uk": "v1.1.0, Можна грати: мікросхему збережень на 512 байтів було розпізнано не одразу, і перші читання збереження не вдавалися."
   },
   {
     "name": "digimon-story-jp",
@@ -2133,31 +2121,27 @@
     "game_code": "B4DY",
     "region": "EUR",
     "revision": 0,
-    "build": "v1.1.0, 642f735",
-    "tested_at": "2026-12-31",
-    "status": "boots",
+    "build": "fe1b447 (unreleased)",
+    "tested_at": "2027-01-01",
+    "status": "playable",
     "fps_average": 60.0,
     "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
-    "save": "bad",
-    "save_note": "stops without an empty 512-byte save put there by hand",
-    "save_note_uk": "без покладеного вручну порожнього збереження на 512 байтів не йде далі",
+    "save": "ok",
     "issues": [
-      "An automatic run on the console, 2.7 min: it says that its save data cannot be used and goes no further.",
-      "Its save chip has 512 bytes, and the runtime does not recognise it until the game's first write.",
-      "With an empty 512-byte save (all bytes FF) put there beforehand it went on, on the Switch: the first scenes of play, 2.7 min at 60 FPS, no crash and no fault seen in 8 screenshots. Whether its own saves are written and load was not checked."
+      "An automatic run on the console, 2.7 min: the menu and the first scenes of play. No crash; 16 screenshots looked through, no fault seen. This run was made with the save of an earlier one, and the game loaded it. Sound and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 2,7 хв: гра каже, що не може скористатися збереженням, і далі не йде.",
-      "Мікросхема збереження тут на 512 байтів, а середовище виконання не розпізнає її до першого запису гри.",
-      "З порожнім збереженням на 512 байтів (усі байти FF), покладеним заздалегідь, на Switch гра пішла далі: перші сцени гри, 2,7 хв, 60 FPS, без вильотів, переглянуто знімків: 8, вад не видно. Чи записуються й завантажуються її власні збереження, не перевіряли."
+      "Автоматичний прогін на консолі, 2,7 хв: меню й перші сцени гри. Без вильотів; переглянуто знімків: 16, вад не видно. Прогін зроблено зі збереженням від попереднього прогону, і гра його завантажила. Звук і режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
     "minutes": 2.7,
-    "depth": "none"
+    "depth": "start",
+    "last_known": "v1.1.0, Boots: it said that its save data cannot be used and went no further without an empty 512-byte save put there by hand.",
+    "last_known_uk": "v1.1.0, Завантажується: казала, що не може скористатися збереженням, і не йшла далі без порожнього збереження на 512 байтів, покладеного вручну."
   },
   {
     "name": "captain-america-super-soldier",
@@ -2165,31 +2149,27 @@
     "game_code": "BQNP",
     "region": "EUR",
     "revision": 0,
-    "build": "v1.1.0, 642f735",
-    "tested_at": "2026-12-31",
-    "status": "boots",
+    "build": "fe1b447 (unreleased)",
+    "tested_at": "2027-01-01",
+    "status": "playable",
     "fps_average": 60.0,
     "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
-    "save": "bad",
-    "save_note": "stops without an empty 512-byte save put there by hand",
-    "save_note_uk": "без покладеного вручну порожнього збереження на 512 байтів не йде далі",
+    "save": null,
     "issues": [
-      "An automatic run on the console, 2.7 min: it says that its save data cannot be used and goes no further.",
-      "Its save chip has 512 bytes, and the runtime does not recognise it until the game's first write.",
-      "With an empty 512-byte save (all bytes FF) put there beforehand it went on, on the Switch: the first level, 2.7 min at 60 FPS, no crash and no fault seen in 8 screenshots. Whether its own saves are written and load was not checked."
+      "An automatic run on the console, 2.7 min: the opening and the first level. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 2,7 хв: гра каже, що не може скористатися збереженням, і далі не йде.",
-      "Мікросхема збереження тут на 512 байтів, а середовище виконання не розпізнає її до першого запису гри.",
-      "З порожнім збереженням на 512 байтів (усі байти FF), покладеним заздалегідь, на Switch гра пішла далі: перший рівень, 2,7 хв, 60 FPS, без вильотів, переглянуто знімків: 8, вад не видно. Чи записуються й завантажуються її власні збереження, не перевіряли."
+      "Автоматичний прогін на консолі, 2,7 хв: вступ і перший рівень. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
     "minutes": 2.7,
-    "depth": "none"
+    "depth": "start",
+    "last_known": "v1.1.0, Boots: it said that its save data cannot be used and went no further without an empty 512-byte save put there by hand.",
+    "last_known_uk": "v1.1.0, Завантажується: казала, що не може скористатися збереженням, і не йшла далі без порожнього збереження на 512 байтів, покладеного вручну."
   },
   {
     "name": "disney-big-hero-6-battle-in-the-bay",
@@ -2197,31 +2177,27 @@
     "game_code": "TB6X",
     "region": "EUR",
     "revision": 0,
-    "build": "v1.1.0, 642f735",
-    "tested_at": "2026-12-31",
-    "status": "boots",
+    "build": "fe1b447 (unreleased)",
+    "tested_at": "2027-01-01",
+    "status": "playable",
     "fps_average": 60.0,
     "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
-    "save": "bad",
-    "save_note": "stops without an empty 512-byte save put there by hand",
-    "save_note_uk": "без покладеного вручну порожнього збереження на 512 байтів не йде далі",
+    "save": null,
     "issues": [
-      "An automatic run on the console, 2.7 min: it says that its save data cannot be used and goes no further.",
-      "Its save chip has 512 bytes, and the runtime does not recognise it until the game's first write.",
-      "With an empty 512-byte save (all bytes FF) put there beforehand it went on, on the Switch: the first level, 2.7 min at 60 FPS, no crash and no fault seen in 8 screenshots. Whether its own saves are written and load was not checked."
+      "An automatic run on the console, 2.7 min: the first level. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 2,7 хв: гра каже, що не може скористатися збереженням, і далі не йде.",
-      "Мікросхема збереження тут на 512 байтів, а середовище виконання не розпізнає її до першого запису гри.",
-      "З порожнім збереженням на 512 байтів (усі байти FF), покладеним заздалегідь, на Switch гра пішла далі: перший рівень, 2,7 хв, 60 FPS, без вильотів, переглянуто знімків: 8, вад не видно. Чи записуються й завантажуються її власні збереження, не перевіряли."
+      "Автоматичний прогін на консолі, 2,7 хв: перший рівень. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
     "minutes": 2.7,
-    "depth": "none"
+    "depth": "start",
+    "last_known": "v1.1.0, Boots: it said that its save data cannot be used and went no further without an empty 512-byte save put there by hand. In play the lower screen shook.",
+    "last_known_uk": "v1.1.0, Завантажується: казала, що не може скористатися збереженням, і не йшла далі без порожнього збереження на 512 байтів, покладеного вручну. Під час гри нижній екран тремтів."
   },
   {
     "name": "x-men-origins-wolverine",
@@ -2229,33 +2205,29 @@
     "game_code": "CWUE",
     "region": "USA",
     "revision": 0,
-    "build": "v1.1.0, 642f735",
-    "tested_at": "2026-12-31",
-    "status": "boots",
+    "build": "fe1b447 (unreleased)",
+    "tested_at": "2027-01-01",
+    "status": "playable",
     "fps_average": 60.0,
     "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
-    "save_note": "run on the Switch only with an empty 512-byte save put there by hand; without one it stops (seen on the PC)",
-    "save_note_uk": "на Switch запускали лише з порожнім збереженням на 512 байтів, покладеним вручну; без нього зупиняється (бачили на ПК)",
     "issues": [
-      "Without a save it stops at its save data; this was seen on the PC only, and the Switch was given a save at once.",
-      "Its save chip has 512 bytes, and the runtime does not recognise it until the game's first write.",
-      "With an empty 512-byte save (all bytes FF) put there beforehand it went on, on the Switch: the first level, 3.1 min at 60 FPS, no crash and no fault seen in 9 screenshots. Whether its own saves are written and load was not checked.",
-      "On the PC the run with the save ended in a stack overflow after some two minutes of play. It did not come on the Switch in 3.1 min; a longer run was not made."
+      "An automatic run on the console, 3.1 min: the first level and its fights. No crash; 9 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.",
+      "A run longer than that was not made."
     ],
     "issues_uk": [
-      "Без збереження гра зупиняється на перевірці даних; це бачили лише на ПК, на Switch її одразу запускали зі збереженням.",
-      "Мікросхема збереження тут на 512 байтів, а середовище виконання не розпізнає її до першого запису гри.",
-      "З порожнім збереженням на 512 байтів (усі байти FF), покладеним заздалегідь, на Switch гра пішла далі: перший рівень, 3,1 хв, 60 FPS, без вильотів, переглянуто знімків: 9, вад не видно. Чи записуються й завантажуються її власні збереження, не перевіряли.",
-      "На ПК прогін зі збереженням закінчився переповненням стека приблизно через дві хвилини. На Switch за 3,1 хв цього не сталося, довше не перевіряли."
+      "Автоматичний прогін на консолі, 3,1 хв: перший рівень і бої. Без вильотів; переглянуто знімків: 9, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри.",
+      "Довшого прогону не робили."
     ],
     "how": "automatic",
     "minutes": 3.1,
-    "depth": "start"
+    "depth": "start",
+    "last_known": "v1.1.0, Boots: on the PC it stopped at its save data, and with an empty save put there by hand it ended in a stack overflow after some two minutes.",
+    "last_known_uk": "v1.1.0, Завантажується: на ПК зупинялася на перевірці збереження, а з порожнім збереженням, покладеним вручну, приблизно через дві хвилини вилітала через переповнення стека."
   },
   {
     "name": "diddy-kong-racing-ds",
@@ -2263,25 +2235,27 @@
     "game_code": "AWDE",
     "region": "USA",
     "revision": 0,
-    "build": "v1.1.0, 642f735",
-    "tested_at": "2026-12-31",
-    "status": "crashes",
-    "fps_average": null,
+    "build": "fe1b447 (unreleased)",
+    "tested_at": "2027-01-01",
+    "status": "opens",
+    "fps_average": 60.0,
     "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "It ends with a fault at its very start (VBlank 1), before the first picture; the console goes back to the menu. The same on the PC. An interrupt's return is misread by the recompiler."
+      "An automatic run on the console, 2.7 min: the opening and the first steps on the island, no race yet. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Вилітає на самому старті (VBlank 1), до першої картинки; консоль повертається в меню. На ПК так само. Рекомпілятор хибно розуміє повернення з переривання."
+      "Автоматичний прогін на консолі, 2,7 хв: вступ і перші кроки на острові, до перегонів не дійшло. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
-    "minutes": null,
-    "depth": "none"
+    "minutes": 2.7,
+    "depth": "opening",
+    "last_known": "v1.1.0, Crashes: it ended at its very start, before the first picture.",
+    "last_known_uk": "v1.1.0, Вилітає: завершувалася на самому старті, до першої картинки."
   },
   {
     "name": "final-fantasy-tactics-a2-grimoire-of",
@@ -2289,25 +2263,27 @@
     "game_code": "A6FE",
     "region": "USA",
     "revision": 0,
-    "build": "v1.1.0, 642f735",
-    "tested_at": "2026-12-31",
-    "status": "crashes",
-    "fps_average": null,
+    "build": "fe1b447 (unreleased)",
+    "tested_at": "2027-01-01",
+    "status": "opens",
+    "fps_average": 60.0,
     "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "It ends with a fault after 20 s (VBlank 1195), before its title; the console goes back to the menu. The same on the PC. The game switches its tasks in a way of its own that the recompiler does not follow."
+      "An automatic run on the console, 2.7 min: the opening, up to the entry of a name, where the made-up input stays. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Вилітає через 20 с (VBlank 1195), до заставки; консоль повертається в меню. На ПК так само. Гра перемикає свої завдання власним способом, за яким рекомпілятор не встежує."
+      "Автоматичний прогін на консолі, 2,7 хв: вступ до введення імені, де автоматичні натискання й застрягли. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
-    "minutes": 0.3,
-    "depth": "none"
+    "minutes": 2.7,
+    "depth": "opening",
+    "last_known": "v1.1.0, Crashes: it ended after 20 s, before its title.",
+    "last_known_uk": "v1.1.0, Вилітає: завершувалася через 20 с, до заставки."
   },
   {
     "name": "need-for-speed-most-wanted",
@@ -2315,25 +2291,27 @@
     "game_code": "ANWE",
     "region": "USA",
     "revision": 0,
-    "build": "v1.1.0, 642f735",
-    "tested_at": "2026-12-31",
-    "status": "crashes",
-    "fps_average": null,
+    "build": "fe1b447 (unreleased)",
+    "tested_at": "2027-01-01",
+    "status": "playable",
+    "fps_average": 60.0,
     "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "It hung in an automatic run and took the console with it: a restart was needed. How long it had run is not known, a hang leaves no log. On the PC it hangs in a race: the queue of 3D commands grows without end."
+      "An automatic run on the console, 2.7 min: the menus and the start of several races. No crash; 8 screenshots looked through, no fault seen. The screenshots are of an earlier run of the same day. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Зависла під час автоматичного прогону разом із консоллю, довелося перезапускати. Скільки вона йшла, невідомо: після зависання логу немає. На ПК зависає в перегонах: черга 3D-команд росте без меж."
+      "Автоматичний прогін на консолі, 2,7 хв: меню й початок кількох перегонів. Без вильотів; переглянуто знімків: 8, вад не видно. Знімки зроблено в ранішому прогоні того самого дня. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
-    "minutes": null,
-    "depth": null
+    "minutes": 2.7,
+    "depth": "start",
+    "last_known": "v1.1.0, Crashes: it hung and took the console with it.",
+    "last_known_uk": "v1.1.0, Вилітає: зависала разом із консоллю."
   },
   {
     "name": "sid-meiers-civilization-revolution",
@@ -2341,25 +2319,27 @@
     "game_code": "YS6E",
     "region": "USA",
     "revision": 0,
-    "build": "v1.1.0, 642f735",
-    "tested_at": "2026-12-31",
-    "status": "minor",
+    "build": "fe1b447 (unreleased)",
+    "tested_at": "2027-01-01",
+    "status": "playable",
     "fps_average": 60.0,
     "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": "minor",
+    "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 2.7 min: the choice of a leader and the first turns. No crash, but black squares on the map: some of its textures are missing. The reference renderer on the PC draws the same scene whole. Why is not known yet. Sound, loading a save and docked mode were not checked."
+      "An automatic run on the console, 2.7 min: the choice of a leader and the first turns; the map is whole. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 2,7 хв: вибір правителя й перші ходи. Без вильотів, але на мапі чорні квадрати: бракує частини текстур. Еталонний рендерер на ПК малює ту саму сцену цілою. Причини поки не встановлено. Звук, завантаження збереження й режим у доці не перевіряли."
+      "Автоматичний прогін на консолі, 2,7 хв: вибір правителя й перші ходи; мапа ціла. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
     "minutes": 2.7,
-    "depth": "start"
+    "depth": "start",
+    "last_known": "v1.1.0, Minor issues: black squares on the map.",
+    "last_known_uk": "v1.1.0, Дрібні вади: чорні квадрати на мапі."
   },
   {
     "name": "guitar-hero-on-tour",
@@ -2412,5 +2392,241 @@
     "how": "automatic",
     "minutes": 2.7,
     "depth": "none"
+  },
+  {
+    "name": "rayman-raving-rabbids",
+    "title": "Rayman Raving Rabbids",
+    "game_code": "AR5E",
+    "region": "USA",
+    "revision": 0,
+    "build": "fe1b447 (unreleased)",
+    "tested_at": "2027-01-01",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: the first level. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2,7 хв: перший рівень. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "start"
+  },
+  {
+    "name": "puyo-puyo-puyopuyo-20th-anniversary",
+    "title": "Puyo Puyo!! 20th Anniversary",
+    "game_code": "TP4J",
+    "region": "JPN",
+    "revision": 0,
+    "build": "fe1b447 (unreleased)",
+    "tested_at": "2027-01-01",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: the story and a match. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2,7 хв: сюжет і бій. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "start"
+  },
+  {
+    "name": "pokemon-mystery-dungeon-blue-rescue",
+    "title": "Pokémon Mystery Dungeon: Blue Rescue Team (demo)",
+    "game_code": "A57P",
+    "region": "EUR",
+    "revision": 0,
+    "build": "fe1b447 (unreleased)",
+    "tested_at": "2027-01-01",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: the first dungeon of the kiosk demo. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2,7 хв: перше підземелля демоверсії для кіосків. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "start"
+  },
+  {
+    "name": "sega-superstars-tennis",
+    "title": "SEGA Superstars Tennis",
+    "game_code": "YT7E",
+    "region": "USA",
+    "revision": 0,
+    "build": "fe1b447 (unreleased)",
+    "tested_at": "2027-01-01",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: a match. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2,7 хв: матч. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "start"
+  },
+  {
+    "name": "sonic-sega-all-stars-racing",
+    "title": "Sonic & SEGA All-Stars Racing",
+    "game_code": "CS3E",
+    "region": "USA",
+    "revision": 0,
+    "build": "fe1b447 (unreleased)",
+    "tested_at": "2027-01-01",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: a race. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2,7 хв: перегони. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "start"
+  },
+  {
+    "name": "puyo-pop-fever",
+    "title": "Puyo Pop Fever",
+    "game_code": "APYE",
+    "region": "USA",
+    "revision": 0,
+    "build": "fe1b447 (unreleased)",
+    "tested_at": "2027-01-01",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: matches. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2,7 хв: бої. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "start"
+  },
+  {
+    "name": "c-o-p-the-recruit",
+    "title": "C.O.P.: The Recruit",
+    "game_code": "BDUE",
+    "region": "USA",
+    "revision": 0,
+    "build": "fe1b447 (unreleased)",
+    "tested_at": "2027-01-01",
+    "status": "playable",
+    "fps_average": 54.4,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.9 min: the opening films and the first task in the city. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.",
+      "60 FPS in play, 40 to 59 while it loads and in its films: a part of its code is interpreted there."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2,9 хв: вступні ролики й перше завдання в місті. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри.",
+      "У самій грі 60 FPS, під час завантажень і в роликах 40–59: частину її коду там виконує інтерпретатор."
+    ],
+    "how": "automatic",
+    "minutes": 2.9,
+    "depth": "start"
+  },
+  {
+    "name": "dementium-ii",
+    "title": "Dementium II",
+    "game_code": "BDEE",
+    "region": "USA",
+    "revision": 0,
+    "build": "3f51552 (unreleased)",
+    "tested_at": "2027-01-01",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: the opening and the first room. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2,7 хв: вступ і перша кімната. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "start"
+  },
+  {
+    "name": "professor-layton-and-pandoras-box",
+    "title": "Professor Layton and Pandora's Box",
+    "game_code": "YLTP",
+    "region": "EUR",
+    "revision": 0,
+    "build": "fe1b447 (unreleased)",
+    "tested_at": "2027-01-01",
+    "status": "opens",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: the opening talks and the list of mysteries, no puzzle yet. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2,7 хв: вступні розмови й список таємниць, до головоломок не дійшло. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "opening"
   }
 ]
