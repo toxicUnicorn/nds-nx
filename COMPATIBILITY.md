@@ -6,18 +6,18 @@ Only the games listed here were tested; nothing is said of the rest of the DS li
 
 The status says how what was seen of a game went; **Seen** says how much that was, and whether somebody played or a recorded run was played by itself, its pictures looked through afterwards. Such a run of a few minutes is no test of the whole game, and does not hear the sound nor load a save unless it says so.
 
-🟢 Playable: 56 · 🔵 Opens well: 21 · 🟡 Minor issues: 1
+🟢 Playable: 56 · 🔵 Opens well: 21 · 🟡 Minor issues: 2 · 🟤 Boots: 4 · 🔴 Crashes: 3 · 🟣 Requires accessory: 1 · ⚪ Inconclusive: 1
 
 | Game | Code | Status | Seen | FPS | Graphics | Audio | Saves | Resolution | Build | Date |
 |---|---|---|---|---|---|---|---|---|---|---|
 | Brain Age: Train Your Brain in Minutes a Day! | ANDE USA | 🟢 Playable | start of the game, 2.5 min, automatic run | 60 (1% low 56.5) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
 | Call of Duty: Black Ops | BDYE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 59.9 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 | Call of Duty: Modern Warfare 3: Defiance | B5BE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
-| Call of Duty: Modern Warfare: Mobilized | C62E USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Call of Duty: Modern Warfare: Mobilized | C62E USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 60 | ✅ | — | — 512-byte chip recognised late; loading not checked | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 | Cars | ACZE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 59.9 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 | Castlevania: Dawn of Sorrow | ACVE USA | 🟢 Playable | start of the game, 2.6 min, automatic run | 60 (1% low 55.8) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
 | Chrono Trigger | YQUE USA | 🟢 Playable | start of the game, 4.5 min, automatic run | 60 (1% low 58.9) | ✅ | — | — | handheld (5x) | `c04b064 (unreleased)` | 2026-12-31 |
-| Contra 4 | YCTE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Contra 4 | YCTE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 60 | ✅ | — | — played with an empty 512-byte save put there by hand | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 | Disney Planes | TPDE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 59.6 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 | Dragon Ball DS | CG7K KOR | 🟢 Playable | start of the game, 3.6 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 | Dragon Ball: Origins 2 | BDBE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 59.9 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
@@ -57,7 +57,7 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 | Sonic Classic Collection | VSOE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 | Sonic Rush | ASCE USA | 🟢 Playable | start of the game, 2.5 min, automatic run | 60 (1% low 56.5) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
 | Star Fox Command | ASFE USA | 🟢 Playable | start of the game, 3.2 min, automatic run | 60 (1% low 50.2) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
-| Star Wars: The Force Unleashed | YSTP EUR | 🟢 Playable | start of the game, 3.1 min, automatic run | 59.8 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Star Wars: The Force Unleashed | YSTP EUR | 🟢 Playable | start of the game, 3.1 min, automatic run | 59.8 | ✅ | — | — played with an empty 512-byte save put there by hand | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 | Super Mario 64 DS | ASME USA | 🟢 Playable | start of the game, 6.8 min, automatic run | 60 (1% low 56.2) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
 | Tetris DS | ATRE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 | The Legend of Zelda: Phantom Hourglass | AZEE USA | 🟢 Playable | start of the game, 1.4 min, automatic run | 60 (1% low 54.9) | ✅ | — | — | handheld (5x) | `c04b064 (unreleased)` | 2026-12-31 |
@@ -88,6 +88,16 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 | Theme Park | A8QE USA | 🔵 Opens well | introduction, 3.1 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 | Ōkamiden | BOOE USA | 🔵 Opens well | introduction, by hand | 59.4 (1% low 21.7) | — | — | — | max, docked (6x) | `v1.0.1, 3e290cc5ba12` | 2026-12-23 |
 | Animal Crossing: Wild World | ADME USA rev 1 | 🟡 Minor issues | start of the game, 13 min, automatic run | 60 (1% low 55.3) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Sid Meier's Civilization Revolution | YS6E USA | 🟡 Minor issues | start of the game, 2.7 min, automatic run | 60 | ⚠️ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Captain America: Super Soldier | BQNP EUR | 🟤 Boots | the game itself was not reached, 2.7 min, automatic run | 60 | — | — | ❌ stops without an empty 512-byte save put there by hand | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Disney Big Hero 6: Battle in the Bay | TB6X EUR | 🟤 Boots | the game itself was not reached, 2.7 min, automatic run | 60 | — | — | ❌ stops without an empty 512-byte save put there by hand | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Dora's Big Birthday Adventure | B4DY EUR | 🟤 Boots | the game itself was not reached, 2.7 min, automatic run | 60 | — | — | ❌ stops without an empty 512-byte save put there by hand | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| X-Men Origins: Wolverine | CWUE USA | 🟤 Boots | start of the game, 3.1 min, automatic run | 60 | — | — | — run on the Switch only with an empty 512-byte save put there by hand; without one it stops (seen on the PC) | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Diddy Kong Racing DS | AWDE USA | 🔴 Crashes | the game itself was not reached, automatic run | — | — | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Final Fantasy Tactics A2: Grimoire of the Rift | A6FE USA | 🔴 Crashes | the game itself was not reached, 0.3 min, automatic run | — | — | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Need for Speed: Most Wanted | ANWE USA | 🔴 Crashes | how much is not known, automatic run | — | — | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Guitar Hero: On Tour | YGHX EUR | 🟣 Requires accessory | the game itself was not reached, 2.7 min, automatic run | 60 | — | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Double Pack: Cradle of Rome + Cradle of Egypt | BY7P EUR | ⚪ Inconclusive | the game itself was not reached, 2.7 min, automatic run | 59.7 | — | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 
 ## Known issues
 
@@ -372,6 +382,45 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 - The counter shows 60 FPS, but the game itself makes about 20 to 48 new pictures a second. A player found it slow with v1.0.1, and nobody has played this build by hand yet.
 - Seen with an earlier build: v1.0.1, handheld (4x → 2x), mixed clocks, Minor issues: 59.8 FPS on average. The counter shows 60 FPS, but to the player it feels like 30 or less. The log counts about 41 changed pictures a second (a change of the 2D picture or of the 3D data). That does not prove that the other frames repeat, and the cause is not known yet. The logged session was handheld. 18 of its 21 samples were at 1020 MHz, the last 3 with the CPU at 1963 MHz: the count stayed about the same. Before that: v0.5.0, max, docked (6x → 4x), Minor issues: About 60 FPS shown, yet the game feels slow: frame pacing and the 2D threads' waits to check. Before that: Slower, uneven frame pacing (Dec 2026).
 
+**Sid Meier's Civilization Revolution**
+- An automatic run on the console, 2.7 min: the choice of a leader and the first turns. No crash, but black squares on the map: some of its textures are missing. The reference renderer on the PC draws the same scene whole. Why is not known yet. Sound, loading a save and docked mode were not checked.
+
+**Captain America: Super Soldier**
+- An automatic run on the console, 2.7 min: it says that its save data cannot be used and goes no further.
+- Its save chip has 512 bytes, and the runtime does not recognise it until the game's first write.
+- With an empty 512-byte save (all bytes FF) put there beforehand it went on, on the Switch: the first level, 2.7 min at 60 FPS, no crash and no fault seen in 8 screenshots. Whether its own saves are written and load was not checked.
+
+**Disney Big Hero 6: Battle in the Bay**
+- An automatic run on the console, 2.7 min: it says that its save data cannot be used and goes no further.
+- Its save chip has 512 bytes, and the runtime does not recognise it until the game's first write.
+- With an empty 512-byte save (all bytes FF) put there beforehand it went on, on the Switch: the first level, 2.7 min at 60 FPS, no crash and no fault seen in 8 screenshots. Whether its own saves are written and load was not checked.
+
+**Dora's Big Birthday Adventure**
+- An automatic run on the console, 2.7 min: it says that its save data cannot be used and goes no further.
+- Its save chip has 512 bytes, and the runtime does not recognise it until the game's first write.
+- With an empty 512-byte save (all bytes FF) put there beforehand it went on, on the Switch: the first scenes of play, 2.7 min at 60 FPS, no crash and no fault seen in 8 screenshots. Whether its own saves are written and load was not checked.
+
+**X-Men Origins: Wolverine**
+- Without a save it stops at its save data; this was seen on the PC only, and the Switch was given a save at once.
+- Its save chip has 512 bytes, and the runtime does not recognise it until the game's first write.
+- With an empty 512-byte save (all bytes FF) put there beforehand it went on, on the Switch: the first level, 3.1 min at 60 FPS, no crash and no fault seen in 9 screenshots. Whether its own saves are written and load was not checked.
+- On the PC the run with the save ended in a stack overflow after some two minutes of play. It did not come on the Switch in 3.1 min; a longer run was not made.
+
+**Diddy Kong Racing DS**
+- It ends with a fault at its very start (VBlank 1), before the first picture; the console goes back to the menu. The same on the PC. An interrupt's return is misread by the recompiler.
+
+**Final Fantasy Tactics A2: Grimoire of the Rift**
+- It ends with a fault after 20 s (VBlank 1195), before its title; the console goes back to the menu. The same on the PC. The game switches its tasks in a way of its own that the recompiler does not follow.
+
+**Need for Speed: Most Wanted**
+- It hung in an automatic run and took the console with it: a restart was needed. How long it had run is not known, a hang leaves no log. On the PC it hangs in a race: the queue of 3D commands grows without end.
+
+**Guitar Hero: On Tour**
+- It asks for its Guitar Grip, which goes into the DS's second slot, and goes no further. melonDS stops there too.
+
+**Double Pack: Cradle of Rome + Cradle of Egypt**
+- An automatic run on the console, 2.7 min, got no further than the choice of a language. No crash and no fault seen; the game itself was not tried. Sound, loading a save and docked mode were not checked.
+
 
 ## Statuses
 
@@ -380,8 +429,11 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 - 🔵 **Opens well**: its introduction or first scenes ran with no fault; play itself was not reached
 - 🟡 **Minor issues**: small faults in the picture or sound
 - 🟠 **In-game**: it plays, with serious problems
-- 🔴 **Boots**: only its start or menu works
+- 🟤 **Boots**: only its start or menu works
+- 🔴 **Crashes**: a fault ends it, or it hangs
 - ⚫ **Broken**: it does not start
-- ⚪ **Untested**: not played with this build
+- 🟣 **Requires accessory**: it asks for an accessory of its own and goes no further without it
+- ⚪ **Inconclusive**: it was run, and too little of it was seen to say
+- ⬜ **Untested**: not played with this build
 
-Graphics, audio, saves: ✅ fine, ⚠️ small faults, ❌ broken, — not seen. Resolution: the one it was played at (OC: CPU overclocked); in brackets, the scale the log shows (lowered by the runtime when the GPU is late).
+Graphics, audio, saves: ✅ fine, ⚠️ small faults, ❌ broken, — not checked; the words beside it say how the game was got past a fault of its saves. Resolution: the one it was played at (OC: CPU overclocked); in brackets, the scale the log shows (lowered by the runtime when the GPU is late).

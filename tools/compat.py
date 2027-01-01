@@ -25,12 +25,15 @@ STATUS = {
     "opens": ("🔵", "Opens well", "Починається добре", "its introduction or first scenes ran with no fault; play itself was not reached", "вступ або перші сцени йдуть без вад; до самої гри перевірка не дійшла"),
     "minor": ("🟡", "Minor issues", "Дрібні вади", "small faults in the picture or sound", "невеликі вади графіки чи звуку"),
     "ingame": ("🟠", "In-game", "У грі", "it plays, with serious problems", "гра йде, але з суттєвими проблемами"),
-    "boots": ("🔴", "Boots", "Завантажується", "only its start or menu works", "працює лише початкове завантаження або меню"),
+    "boots": ("🟤", "Boots", "Завантажується", "only its start or menu works", "працює лише початкове завантаження або меню"),
+    "crashes": ("🔴", "Crashes", "Вилітає", "a fault ends it, or it hangs", "гра вилітає або зависає"),
     "broken": ("⚫", "Broken", "Не працює", "it does not start", "не запускається"),
-    "untested": ("⚪", "Untested", "Не перевірено", "not played with this build", "з цією збіркою не перевірено"),
+    "accessory": ("🟣", "Requires accessory", "Потрібен аксесуар", "it asks for an accessory of its own and goes no further without it", "гра просить власний аксесуар і без нього далі не йде"),
+    "inconclusive": ("⚪", "Inconclusive", "Недостатньо даних", "it was run, and too little of it was seen to say", "гру запускали, але побачили замало для висновку"),
+    "untested": ("⬜", "Untested", "Не перевірено", "not played with this build", "з цією збіркою не перевірено"),
 }
 # how much of the game was seen, and by whom: apart from the status, which says only how that much went
-DEPTH = {"opening": ("introduction", "вступ"), "start": ("start of the game", "початок гри"), "part": ("a good part", "значна частина"), "all": ("to the end", "до кінця")}
+DEPTH = {"none": ("the game itself was not reached", "до самої гри не дійшло"), "opening": ("introduction", "вступ"), "start": ("start of the game", "початок гри"), "part": ("a good part", "значна частина"), "all": ("to the end", "до кінця")}
 HOW = {"automatic": ("automatic run", "автоматичний прогін"), "manual": ("by hand", "вручну"), "both": ("automatic run, by hand", "автоматично і вручну")}
 LEAST = {"perfect": ("all",), "playable": ("start", "part", "all")}            # a status that says so much needs as much seen
 PART = {None: "—", "ok": "✅", "minor": "⚠️", "bad": "❌"}          # graphics, audio, save
@@ -41,7 +44,8 @@ FIELDS = {"title": str, "game_code": str, "region": str, "revision": int, "build
           "fps_1_percent_low": (int, float, type(None)), "resolution": (str, type(None)), "overclock": bool,
           "graphics": (str, type(None)), "audio": (str, type(None)), "save": (str, type(None)), "issues": list}
 OPTIONAL = {"name": str, "last_known": (str, type(None)), "issues_uk": list, "last_known_uk": (str, type(None)),
-            "depth": (str, type(None)), "how": (str, type(None)), "minutes": (int, float, type(None))}
+            "depth": (str, type(None)), "how": (str, type(None)), "minutes": (int, float, type(None)),
+            "save_note": str, "save_note_uk": str}              # what the table says of its saves, beside the mark
 
 
 def load():
@@ -88,6 +92,8 @@ def problems(games):
             out.append(at + ": an empty issue or note")
         if bool(g.get("last_known")) != bool(g.get("last_known_uk")):
             out.append(at + ": last_known and last_known_uk go together")
+        if ("save_note" in g) != ("save_note_uk" in g) or blank(g.get("save_note")) or blank(g.get("save_note_uk")):
+            out.append(at + ": save_note and save_note_uk go together, and say something")
         if g.get("issues") and "issues_uk" not in g:
             out.append(at + ": issues with no issues_uk (both pages show them)")
         if g.get("status") != "untested" and not (g.get("build") and g.get("tested_at")):
@@ -101,7 +107,7 @@ def problems(games):
                 out.append("%s: %s, and only %s of it was seen" % (at, g["status"], g.get("depth") or "an unknown part"))
             if g.get("minutes") is not None and not 0 < g["minutes"] < 100000:
                 out.append("%s: %r minutes" % (at, g["minutes"]))
-            if g.get("how") == "automatic" and g.get("minutes") is None:
+            if g.get("how") == "automatic" and g.get("minutes") is None and g["status"] != "crashes":   # (a hang leaves no log)
                 out.append(at + ": an automatic run, and not how long")
         if "game_code" not in bad and "revision" not in bad:
             key = (g["game_code"], g["revision"])
@@ -167,9 +173,11 @@ def page(games, lang):
     for g in games:
         st = STATUS[g["status"]]
         res = (g["resolution"] or "—") + (" OC" if g["overclock"] else "")
+        note = g.get("save_note" if en else "save_note_uk")
+        saves = PART[g["save"]] + (" " + cell(note) if note else "")
         L.append("| %s | %s %s%s | %s %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
             cell(g["title"]), cell(g["game_code"]), cell(g["region"]), " rev %d" % g["revision"] if g["revision"] else "",
-            st[0], st[1 if en else 2], seen(g, en), fps(g), PART[g["graphics"]], PART[g["audio"]], PART[g["save"]], cell(res),
+            st[0], st[1 if en else 2], seen(g, en), fps(g), PART[g["graphics"]], PART[g["audio"]], saves, cell(res),
             "`%s`" % cell(g["build"]) if g["build"] else "—", cell(g["tested_at"] or "—")))
     noted = [g for g in games if g["issues"] or g.get("last_known")]
     if noted:
@@ -183,10 +191,10 @@ def page(games, lang):
             L.append("")
     L += ["", "## Statuses" if en else "## Статуси", ""]
     L += ["- %s **%s**: %s" % (v[0], v[1 if en else 2], v[3 if en else 4]) for v in STATUS.values()]
-    L += ["", ("Graphics, audio, saves: ✅ fine, ⚠️ small faults, ❌ broken, — not seen. Resolution: the one it was "
+    L += ["", ("Graphics, audio, saves: ✅ fine, ⚠️ small faults, ❌ broken, — not checked; the words beside it say how the game was got past a fault of its saves. Resolution: the one it was "
                "played at (OC: CPU overclocked); in brackets, the scale the log shows (lowered by the runtime when the "
                "GPU is late).") if en else
-          ("Графіка, звук, збереження: ✅ гаразд, ⚠️ дрібні вади, ❌ не працює, — не перевірено. Роздільна здатність: та, "
+          ("Графіка, звук, збереження: ✅ гаразд, ⚠️ дрібні вади, ❌ не працює, — не перевірено; слова поруч кажуть, як обійшли ваду збережень. Роздільна здатність: та, "
            "з якою грали (OC: розгін CPU); у дужках — масштаб за логом (рантайм знижує його, коли GPU не встигає)."), ""]
     return "\n".join(L)
 

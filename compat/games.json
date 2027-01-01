@@ -1167,7 +1167,9 @@
     ],
     "how": "automatic",
     "minutes": 2.7,
-    "depth": "start"
+    "depth": "start",
+    "save_note": "512-byte chip recognised late; loading not checked",
+    "save_note_uk": "мікросхему на 512 байтів розпізнано не одразу; завантаження не перевіряли"
   },
   {
     "name": "call-of-duty-modern-warfare-3-defian",
@@ -1773,7 +1775,9 @@
     ],
     "how": "automatic",
     "minutes": 3.1,
-    "depth": "start"
+    "depth": "start",
+    "save_note": "played with an empty 512-byte save put there by hand",
+    "save_note_uk": "грали з порожнім збереженням на 512 байтів, покладеним вручну"
   },
   {
     "name": "theme-park",
@@ -2091,7 +2095,9 @@
     ],
     "how": "automatic",
     "minutes": 2.7,
-    "depth": "start"
+    "depth": "start",
+    "save_note": "played with an empty 512-byte save put there by hand",
+    "save_note_uk": "грали з порожнім збереженням на 512 байтів, покладеним вручну"
   },
   {
     "name": "digimon-story-jp",
@@ -2120,5 +2126,291 @@
     "how": "automatic",
     "minutes": 3.9,
     "depth": "opening"
+  },
+  {
+    "name": "doras-big-birthday-adventure",
+    "title": "Dora's Big Birthday Adventure",
+    "game_code": "B4DY",
+    "region": "EUR",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "boots",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": null,
+    "audio": null,
+    "save": "bad",
+    "save_note": "stops without an empty 512-byte save put there by hand",
+    "save_note_uk": "без покладеного вручну порожнього збереження на 512 байтів не йде далі",
+    "issues": [
+      "An automatic run on the console, 2.7 min: it says that its save data cannot be used and goes no further.",
+      "Its save chip has 512 bytes, and the runtime does not recognise it until the game's first write.",
+      "With an empty 512-byte save (all bytes FF) put there beforehand it went on, on the Switch: the first scenes of play, 2.7 min at 60 FPS, no crash and no fault seen in 8 screenshots. Whether its own saves are written and load was not checked."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2,7 хв: гра каже, що не може скористатися збереженням, і далі не йде.",
+      "Мікросхема збереження тут на 512 байтів, а середовище виконання не розпізнає її до першого запису гри.",
+      "З порожнім збереженням на 512 байтів (усі байти FF), покладеним заздалегідь, на Switch гра пішла далі: перші сцени гри, 2,7 хв, 60 FPS, без вильотів, переглянуто знімків: 8, вад не видно. Чи записуються й завантажуються її власні збереження, не перевіряли."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "none"
+  },
+  {
+    "name": "captain-america-super-soldier",
+    "title": "Captain America: Super Soldier",
+    "game_code": "BQNP",
+    "region": "EUR",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "boots",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": null,
+    "audio": null,
+    "save": "bad",
+    "save_note": "stops without an empty 512-byte save put there by hand",
+    "save_note_uk": "без покладеного вручну порожнього збереження на 512 байтів не йде далі",
+    "issues": [
+      "An automatic run on the console, 2.7 min: it says that its save data cannot be used and goes no further.",
+      "Its save chip has 512 bytes, and the runtime does not recognise it until the game's first write.",
+      "With an empty 512-byte save (all bytes FF) put there beforehand it went on, on the Switch: the first level, 2.7 min at 60 FPS, no crash and no fault seen in 8 screenshots. Whether its own saves are written and load was not checked."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2,7 хв: гра каже, що не може скористатися збереженням, і далі не йде.",
+      "Мікросхема збереження тут на 512 байтів, а середовище виконання не розпізнає її до першого запису гри.",
+      "З порожнім збереженням на 512 байтів (усі байти FF), покладеним заздалегідь, на Switch гра пішла далі: перший рівень, 2,7 хв, 60 FPS, без вильотів, переглянуто знімків: 8, вад не видно. Чи записуються й завантажуються її власні збереження, не перевіряли."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "none"
+  },
+  {
+    "name": "disney-big-hero-6-battle-in-the-bay",
+    "title": "Disney Big Hero 6: Battle in the Bay",
+    "game_code": "TB6X",
+    "region": "EUR",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "boots",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": null,
+    "audio": null,
+    "save": "bad",
+    "save_note": "stops without an empty 512-byte save put there by hand",
+    "save_note_uk": "без покладеного вручну порожнього збереження на 512 байтів не йде далі",
+    "issues": [
+      "An automatic run on the console, 2.7 min: it says that its save data cannot be used and goes no further.",
+      "Its save chip has 512 bytes, and the runtime does not recognise it until the game's first write.",
+      "With an empty 512-byte save (all bytes FF) put there beforehand it went on, on the Switch: the first level, 2.7 min at 60 FPS, no crash and no fault seen in 8 screenshots. Whether its own saves are written and load was not checked."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2,7 хв: гра каже, що не може скористатися збереженням, і далі не йде.",
+      "Мікросхема збереження тут на 512 байтів, а середовище виконання не розпізнає її до першого запису гри.",
+      "З порожнім збереженням на 512 байтів (усі байти FF), покладеним заздалегідь, на Switch гра пішла далі: перший рівень, 2,7 хв, 60 FPS, без вильотів, переглянуто знімків: 8, вад не видно. Чи записуються й завантажуються її власні збереження, не перевіряли."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "none"
+  },
+  {
+    "name": "x-men-origins-wolverine",
+    "title": "X-Men Origins: Wolverine",
+    "game_code": "CWUE",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "boots",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": null,
+    "audio": null,
+    "save": null,
+    "save_note": "run on the Switch only with an empty 512-byte save put there by hand; without one it stops (seen on the PC)",
+    "save_note_uk": "на Switch запускали лише з порожнім збереженням на 512 байтів, покладеним вручну; без нього зупиняється (бачили на ПК)",
+    "issues": [
+      "Without a save it stops at its save data; this was seen on the PC only, and the Switch was given a save at once.",
+      "Its save chip has 512 bytes, and the runtime does not recognise it until the game's first write.",
+      "With an empty 512-byte save (all bytes FF) put there beforehand it went on, on the Switch: the first level, 3.1 min at 60 FPS, no crash and no fault seen in 9 screenshots. Whether its own saves are written and load was not checked.",
+      "On the PC the run with the save ended in a stack overflow after some two minutes of play. It did not come on the Switch in 3.1 min; a longer run was not made."
+    ],
+    "issues_uk": [
+      "Без збереження гра зупиняється на перевірці даних; це бачили лише на ПК, на Switch її одразу запускали зі збереженням.",
+      "Мікросхема збереження тут на 512 байтів, а середовище виконання не розпізнає її до першого запису гри.",
+      "З порожнім збереженням на 512 байтів (усі байти FF), покладеним заздалегідь, на Switch гра пішла далі: перший рівень, 3,1 хв, 60 FPS, без вильотів, переглянуто знімків: 9, вад не видно. Чи записуються й завантажуються її власні збереження, не перевіряли.",
+      "На ПК прогін зі збереженням закінчився переповненням стека приблизно через дві хвилини. На Switch за 3,1 хв цього не сталося, довше не перевіряли."
+    ],
+    "how": "automatic",
+    "minutes": 3.1,
+    "depth": "start"
+  },
+  {
+    "name": "diddy-kong-racing-ds",
+    "title": "Diddy Kong Racing DS",
+    "game_code": "AWDE",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "crashes",
+    "fps_average": null,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": null,
+    "audio": null,
+    "save": null,
+    "issues": [
+      "It ends with a fault at its very start (VBlank 1), before the first picture; the console goes back to the menu. The same on the PC. An interrupt's return is misread by the recompiler."
+    ],
+    "issues_uk": [
+      "Вилітає на самому старті (VBlank 1), до першої картинки; консоль повертається в меню. На ПК так само. Рекомпілятор хибно розуміє повернення з переривання."
+    ],
+    "how": "automatic",
+    "minutes": null,
+    "depth": "none"
+  },
+  {
+    "name": "final-fantasy-tactics-a2-grimoire-of",
+    "title": "Final Fantasy Tactics A2: Grimoire of the Rift",
+    "game_code": "A6FE",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "crashes",
+    "fps_average": null,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": null,
+    "audio": null,
+    "save": null,
+    "issues": [
+      "It ends with a fault after 20 s (VBlank 1195), before its title; the console goes back to the menu. The same on the PC. The game switches its tasks in a way of its own that the recompiler does not follow."
+    ],
+    "issues_uk": [
+      "Вилітає через 20 с (VBlank 1195), до заставки; консоль повертається в меню. На ПК так само. Гра перемикає свої завдання власним способом, за яким рекомпілятор не встежує."
+    ],
+    "how": "automatic",
+    "minutes": 0.3,
+    "depth": "none"
+  },
+  {
+    "name": "need-for-speed-most-wanted",
+    "title": "Need for Speed: Most Wanted",
+    "game_code": "ANWE",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "crashes",
+    "fps_average": null,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": null,
+    "audio": null,
+    "save": null,
+    "issues": [
+      "It hung in an automatic run and took the console with it: a restart was needed. How long it had run is not known, a hang leaves no log. On the PC it hangs in a race: the queue of 3D commands grows without end."
+    ],
+    "issues_uk": [
+      "Зависла під час автоматичного прогону разом із консоллю, довелося перезапускати. Скільки вона йшла, невідомо: після зависання логу немає. На ПК зависає в перегонах: черга 3D-команд росте без меж."
+    ],
+    "how": "automatic",
+    "minutes": null,
+    "depth": null
+  },
+  {
+    "name": "sid-meiers-civilization-revolution",
+    "title": "Sid Meier's Civilization Revolution",
+    "game_code": "YS6E",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "minor",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "minor",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: the choice of a leader and the first turns. No crash, but black squares on the map: some of its textures are missing. The reference renderer on the PC draws the same scene whole. Why is not known yet. Sound, loading a save and docked mode were not checked."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2,7 хв: вибір правителя й перші ходи. Без вильотів, але на мапі чорні квадрати: бракує частини текстур. Еталонний рендерер на ПК малює ту саму сцену цілою. Причини поки не встановлено. Звук, завантаження збереження й режим у доці не перевіряли."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "start"
+  },
+  {
+    "name": "guitar-hero-on-tour",
+    "title": "Guitar Hero: On Tour",
+    "game_code": "YGHX",
+    "region": "EUR",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "accessory",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": null,
+    "audio": null,
+    "save": null,
+    "issues": [
+      "It asks for its Guitar Grip, which goes into the DS's second slot, and goes no further. melonDS stops there too."
+    ],
+    "issues_uk": [
+      "Просить свій аксесуар Guitar Grip для другого слота DS і далі не йде. melonDS зупиняється там само."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "none"
+  },
+  {
+    "name": "double-pack-cradle-of-rome-cradle-of",
+    "title": "Double Pack: Cradle of Rome + Cradle of Egypt",
+    "game_code": "BY7P",
+    "region": "EUR",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "inconclusive",
+    "fps_average": 59.7,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": null,
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min, got no further than the choice of a language. No crash and no fault seen; the game itself was not tried. Sound, loading a save and docked mode were not checked."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2,7 хв, не пішов далі вибору мови. Без вильотів, вад не видно; саму гру не перевіряли. Звук, завантаження збереження й режим у доці не перевіряли."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "none"
   }
 ]
