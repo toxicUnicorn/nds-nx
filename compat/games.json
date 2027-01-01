@@ -1114,5 +1114,1011 @@
     "how": "manual",
     "minutes": null,
     "depth": "opening"
+  },
+  {
+    "name": "call-of-duty-black-ops",
+    "title": "Call of Duty: Black Ops",
+    "game_code": "BDYE",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 59.9,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: the menu and the start of the training ground. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2.7 хв: меню й початок навчального полігону. Без вильотів; переглянуто знімків: 16, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "start"
+  },
+  {
+    "name": "call-of-duty-modern-warfare-mobilize",
+    "title": "Call of Duty: Modern Warfare: Mobilized",
+    "game_code": "C62E",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: the menu and the start of the first level. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.",
+      "The game has a 512-byte save chip, which the runtime does not recognise at once: the first reads of the save fail and the game goes on by itself. That a save loads afterwards was not checked."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2.7 хв: меню й початок першого рівня. Без вильотів; переглянуто знімків: 16, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри.",
+      "У гри мікросхема збереження на 512 байтів, яку середовище виконання розпізнає не одразу: перші читання збереження не вдаються, а гра йде далі сама. Чи завантажується збереження потім, не перевіряли."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "start"
+  },
+  {
+    "name": "call-of-duty-modern-warfare-3-defian",
+    "title": "Call of Duty: Modern Warfare 3: Defiance",
+    "game_code": "B5BE",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: the menu and the start of the campaign. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2.7 хв: меню й початок кампанії. Без вильотів; переглянуто знімків: 16, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "start"
+  },
+  {
+    "name": "cars",
+    "title": "Cars",
+    "game_code": "ACZE",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 59.9,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: the title and a drive with the first tasks. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2.7 хв: заставка й поїздка з першими завданнями. Без вильотів; переглянуто знімків: 16, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "start"
+  },
+  {
+    "name": "tetris-ds",
+    "title": "Tetris DS",
+    "game_code": "ATRE",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: the menu and games of Marathon. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2.7 хв: меню й партії в режимі Marathon. Без вильотів; переглянуто знімків: 16, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "start"
+  },
+  {
+    "name": "fifa-11",
+    "title": "FIFA 11",
+    "game_code": "VELV",
+    "region": "EUR",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: the choice of teams and the start of matches. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2.7 хв: вибір команд і початок матчів. Без вильотів; переглянуто знімків: 16, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "start"
+  },
+  {
+    "name": "fifa-street-3",
+    "title": "FIFA Street 3",
+    "game_code": "YF3E",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: matches with goals. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2.7 хв: матчі з голами. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "start"
+  },
+  {
+    "name": "disney-planes",
+    "title": "Disney Planes",
+    "game_code": "TPDE",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 59.6,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: the first flights of the training. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2.7 хв: перші навчальні польоти. Без вильотів; переглянуто знімків: 16, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "start"
+  },
+  {
+    "name": "dragon-ball-origins-2",
+    "title": "Dragon Ball: Origins 2",
+    "game_code": "BDBE",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 59.9,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: the opening, the menu and the first steps in the forest. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2.7 хв: вступ, меню й перші кроки в лісі. Без вильотів; переглянуто знімків: 16, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "start"
+  },
+  {
+    "name": "dragon-ball-ds",
+    "title": "Dragon Ball DS",
+    "game_code": "CG7K",
+    "region": "KOR",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 3.6 min: the name entry, the opening and the first area. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 3.6 хв: введення імені, вступ і перша місцевість. Без вильотів; переглянуто знімків: 10, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 3.6,
+    "depth": "start"
+  },
+  {
+    "name": "dragon-quest-monsters-joker-jp",
+    "title": "Dragon Quest Monsters: Joker",
+    "game_code": "AJRJ",
+    "region": "JPN",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 59.9,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: the name entry, the opening and walking in the first building. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2.7 хв: введення імені, вступ і ходіння першою будівлею. Без вильотів; переглянуто знімків: 16, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "start"
+  },
+  {
+    "name": "dragon-quest-v-hand-of-the-heavenly",
+    "title": "Dragon Quest V: Hand of the Heavenly Bride",
+    "game_code": "YV5E",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 59.9,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: the opening and walking on the ship. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2.7 хв: вступ і ходіння кораблем. Без вильотів; переглянуто знімків: 16, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "start"
+  },
+  {
+    "name": "dragon-quest-vi-realms-of-revelation",
+    "title": "Dragon Quest VI: Realms of Revelation",
+    "game_code": "YVIE",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: the name entry and walking at the first camp. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2.7 хв: введення імені й ходіння першим табором. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "start"
+  },
+  {
+    "name": "final-fantasy-the-4-heroes-of-light",
+    "title": "Final Fantasy: The 4 Heroes of Light",
+    "game_code": "BFXE",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: the name entry, the opening and walking in the first house. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2.7 хв: введення імені, вступ і ходіння першим будинком. Без вильотів; переглянуто знімків: 16, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "start"
+  },
+  {
+    "name": "final-fantasy-crystal-chronicles-ech",
+    "title": "Final Fantasy Crystal Chronicles: Echoes of Time",
+    "game_code": "CFIE",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: the making of a hero, the opening and walking in the village. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2.7 хв: створення героя, вступ і ходіння селом. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "start"
+  },
+  {
+    "name": "guilty-gear-dust-strikers",
+    "title": "Guilty Gear: Dust Strikers",
+    "game_code": "AG2E",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: the choice of a fighter, a fight and the settings. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2.7 хв: вибір бійця, бій і налаштування. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "start"
+  },
+  {
+    "name": "marvel-super-hero-squad",
+    "title": "Marvel Super Hero Squad",
+    "game_code": "BMUE",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 59.9,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: the training room. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2.7 хв: тренувальна кімната. Без вильотів; переглянуто знімків: 16, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "start"
+  },
+  {
+    "name": "rayman-ds",
+    "title": "Rayman DS",
+    "game_code": "ARYE",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: the opening and the start of the first level. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2.7 хв: вступ і початок першого рівня. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "start"
+  },
+  {
+    "name": "rune-factory-a-fantasy-harvest-moon",
+    "title": "Rune Factory: A Fantasy Harvest Moon",
+    "game_code": "ARFE",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 59.9,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 3.9 min: the opening and walking in the first area. No crash; 11 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.",
+      "The longest single frame took 0.52 s."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 3.9 хв: вступ і ходіння першою місцевістю. Без вильотів; переглянуто знімків: 11, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри.",
+      "Найдовший окремий кадр тривав 0,52 с."
+    ],
+    "how": "automatic",
+    "minutes": 3.9,
+    "depth": "start"
+  },
+  {
+    "name": "sonic-classic-collection",
+    "title": "Sonic Classic Collection",
+    "game_code": "VSOE",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: Sonic the Hedgehog, the first act of Green Hill. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2.7 хв: Sonic the Hedgehog, перший акт Green Hill. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "start"
+  },
+  {
+    "name": "tony-hawks-american-sk8land",
+    "title": "Tony Hawk's American Sk8land",
+    "game_code": "AH9E",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 59.8,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: the opening and skating in the first area. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2.7 хв: вступ і катання першою місцевістю. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "start"
+  },
+  {
+    "name": "mario-vs-donkey-kong-2-march-of-the",
+    "title": "Mario vs. Donkey Kong 2: March of the Minis",
+    "game_code": "AMQE",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 3.1 min: the first rooms of floor 1. No crash; 9 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 3.1 хв: перші кімнати поверху 1. Без вильотів; переглянуто знімків: 9, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 3.1,
+    "depth": "start"
+  },
+  {
+    "name": "simcity-ds",
+    "title": "SimCity DS",
+    "game_code": "AC3E",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 5.4 min: the choice of an adviser and a city on the map. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 5.4 хв: вибір радника й місто на мапі. Без вильотів; переглянуто знімків: 16, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 5.4,
+    "depth": "start"
+  },
+  {
+    "name": "simcity-ds-the-ultimate-city-simu-jp",
+    "title": "SimCity DS",
+    "game_code": "AC3J",
+    "region": "JPN",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 6.2 min: the choice of an adviser and the tutorial in the city. No crash; 18 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 6.2 хв: вибір радника й навчання в місті. Без вильотів; переглянуто знімків: 18, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 6.2,
+    "depth": "start"
+  },
+  {
+    "name": "star-wars-the-force-unleashed",
+    "title": "Star Wars: The Force Unleashed",
+    "game_code": "YSTP",
+    "region": "EUR",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 59.8,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 3.1 min: the opening and the start of the first level. No crash; 9 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.",
+      "The game has a 512-byte save chip, which the runtime does not recognise at once: the first reads of the save fail and the game goes on by itself. That a save loads afterwards was not checked.",
+      "On the Switch it was run with an empty 512-byte save; without one it was run on the PC only, and went on.",
+      "The longest single frame took 0.45 s."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 3.1 хв: вступ і початок першого рівня. Без вильотів; переглянуто знімків: 9, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри.",
+      "У гри мікросхема збереження на 512 байтів, яку середовище виконання розпізнає не одразу: перші читання збереження не вдаються, а гра йде далі сама. Чи завантажується збереження потім, не перевіряли.",
+      "На Switch гру запускали з порожнім збереженням на 512 байтів; без нього — лише на ПК, і там вона йшла далі.",
+      "Найдовший окремий кадр тривав 0,45 с."
+    ],
+    "how": "automatic",
+    "minutes": 3.1,
+    "depth": "start"
+  },
+  {
+    "name": "theme-park",
+    "title": "Theme Park",
+    "game_code": "A8QE",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "opens",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 3.1 min: the introduction and the guide's first words in the park. No crash; 9 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 3.1 хв: вступ і перші слова провідника в парку. Без вильотів; переглянуто знімків: 9, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 3.1,
+    "depth": "opening"
+  },
+  {
+    "name": "sims-2-the",
+    "title": "The Sims 2",
+    "game_code": "ASJE",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "opens",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 3.3 min: the making of a character and the first talk in the town. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 3.3 хв: створення персонажа й перша розмова в містечку. Без вильотів; переглянуто знімків: 10, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 3.3,
+    "depth": "opening"
+  },
+  {
+    "name": "blue-dragon-plus",
+    "title": "Blue Dragon Plus",
+    "game_code": "YYBE",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "opens",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 3.6 min: the scenes of the opening. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 3.6 хв: сцени вступу. Без вильотів; переглянуто знімків: 10, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 3.6,
+    "depth": "opening"
+  },
+  {
+    "name": "dragon-quest-monsters-joker-2",
+    "title": "Dragon Quest Monsters: Joker 2",
+    "game_code": "CJRP",
+    "region": "EUR",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "opens",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: the name entry and the scenes of the opening. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2.7 хв: введення імені й сцени вступу. Без вильотів; переглянуто знімків: 16, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "opening"
+  },
+  {
+    "name": "rune-factory-2-a-fantasy-harvest-moo",
+    "title": "Rune Factory 2: A Fantasy Harvest Moon",
+    "game_code": "A6NE",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "opens",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: the talks of the opening. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2.7 хв: розмови вступу. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "opening"
+  },
+  {
+    "name": "rune-factory-3-a-fantasy-harvest-moo",
+    "title": "Rune Factory 3: A Fantasy Harvest Moon",
+    "game_code": "BRFE",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "opens",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: the talks of the opening and the name entry. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2.7 хв: розмови вступу й введення імені. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "opening"
+  },
+  {
+    "name": "rune-factory-3-jp",
+    "title": "Rune Factory 3",
+    "game_code": "BRFJ",
+    "region": "JPN",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "opens",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: the talks of the opening and the name entry. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2.7 хв: розмови вступу й введення імені. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "opening"
+  },
+  {
+    "name": "shin-megami-tensei-devil-survivor",
+    "title": "Shin Megami Tensei: Devil Survivor",
+    "game_code": "CVIE",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "opens",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: the opening and the name entry. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2.7 хв: вступ і введення імені. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "opening"
+  },
+  {
+    "name": "shin-megami-tensei-devil-survivor-2",
+    "title": "Shin Megami Tensei: Devil Survivor 2",
+    "game_code": "TDVE",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "opens",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 5.3 min: the talks of the opening. No crash; 15 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 5.3 хв: розмови вступу. Без вильотів; переглянуто знімків: 15, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 5.3,
+    "depth": "opening"
+  },
+  {
+    "name": "shin-megami-tensei-strange-journey",
+    "title": "Shin Megami Tensei: Strange Journey",
+    "game_code": "BMTE",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "opens",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 6.1 min: the scenes of the opening. No crash; 18 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 6.1 хв: сцени вступу. Без вильотів; переглянуто знімків: 18, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+    ],
+    "how": "automatic",
+    "minutes": 6.1,
+    "depth": "opening"
+  },
+  {
+    "name": "need-for-speed-carbon-own-the-city",
+    "title": "Need for Speed Carbon: Own the City",
+    "game_code": "AN7E",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "opens",
+    "fps_average": 59.8,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 3.3 min: the profile's name and the start of a race, where the car stood. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.",
+      "The longest single frame took 0.36 s."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 3.3 хв: ім'я профілю й старт перегонів, де машина стояла. Без вильотів; переглянуто знімків: 10, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри.",
+      "Найдовший окремий кадр тривав 0,36 с."
+    ],
+    "how": "automatic",
+    "minutes": 3.3,
+    "depth": "opening"
+  },
+  {
+    "name": "contra-4",
+    "title": "Contra 4",
+    "game_code": "YCTE",
+    "region": "USA",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 2.7 min: the menu and the first level. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.",
+      "The game has a 512-byte save chip, which the runtime does not recognise at once: the first reads of the save fail and the game goes on by itself. That a save loads afterwards was not checked.",
+      "The level was played on the Switch with an empty 512-byte save; without one the run there showed the opening and the extras of the menu, with no fault."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 2.7 хв: меню й перший рівень. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри.",
+      "У гри мікросхема збереження на 512 байтів, яку середовище виконання розпізнає не одразу: перші читання збереження не вдаються, а гра йде далі сама. Чи завантажується збереження потім, не перевіряли.",
+      "Рівень на Switch грали з порожнім збереженням на 512 байтів; без нього прогін показав там вступ і додаткові матеріали з меню, вад не було."
+    ],
+    "how": "automatic",
+    "minutes": 2.7,
+    "depth": "start"
+  },
+  {
+    "name": "digimon-story-jp",
+    "title": "Digimon Story",
+    "game_code": "ADNJ",
+    "region": "JPN",
+    "revision": 0,
+    "build": "v1.1.0, 642f735",
+    "tested_at": "2026-12-31",
+    "status": "opens",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
+    "overclock": false,
+    "graphics": "ok",
+    "audio": null,
+    "save": null,
+    "issues": [
+      "An automatic run on the console, 3.9 min: the opening up to the first talk in the digital world. No crash; 11 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.",
+      "The Nintendo Wi-Fi settings screen does not go on: there is no wireless."
+    ],
+    "issues_uk": [
+      "Автоматичний прогін на консолі, 3.9 хв: вступ до першої розмови в цифровому світі. Без вильотів; переглянуто знімків: 11, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри.",
+      "Екран налаштувань Nintendo Wi-Fi далі не йде: бездротового зв'язку немає."
+    ],
+    "how": "automatic",
+    "minutes": 3.9,
+    "depth": "opening"
   }
 ]

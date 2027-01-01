@@ -6,48 +6,86 @@ Only the games listed here were tested; nothing is said of the rest of the DS li
 
 The status says how what was seen of a game went; **Seen** says how much that was, and whether somebody played or a recorded run was played by itself, its pictures looked through afterwards. Such a run of a few minutes is no test of the whole game, and does not hear the sound nor load a save unless it says so.
 
-🟢 Playable: 30 · 🔵 Opens well: 9 · 🟡 Minor issues: 1
+🟢 Playable: 56 · 🔵 Opens well: 21 · 🟡 Minor issues: 1
 
 | Game | Code | Status | Seen | FPS | Graphics | Audio | Saves | Resolution | Build | Date |
 |---|---|---|---|---|---|---|---|---|---|---|
 | Brain Age: Train Your Brain in Minutes a Day! | ANDE USA | 🟢 Playable | start of the game, 2.5 min, automatic run | 60 (1% low 56.5) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Call of Duty: Black Ops | BDYE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 59.9 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Call of Duty: Modern Warfare 3: Defiance | B5BE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Call of Duty: Modern Warfare: Mobilized | C62E USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Cars | ACZE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 59.9 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 | Castlevania: Dawn of Sorrow | ACVE USA | 🟢 Playable | start of the game, 2.6 min, automatic run | 60 (1% low 55.8) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
 | Chrono Trigger | YQUE USA | 🟢 Playable | start of the game, 4.5 min, automatic run | 60 (1% low 58.9) | ✅ | — | — | handheld (5x) | `c04b064 (unreleased)` | 2026-12-31 |
+| Contra 4 | YCTE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Disney Planes | TPDE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 59.6 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Dragon Ball DS | CG7K KOR | 🟢 Playable | start of the game, 3.6 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Dragon Ball: Origins 2 | BDBE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 59.9 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 | Dragon Quest IX: Sentinels of the Starry Skies | YDQE USA | 🟢 Playable | start of the game, 4.4 min, automatic run | 60 (1% low 54.9) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Dragon Quest Monsters: Joker | AJRJ JPN | 🟢 Playable | start of the game, 2.7 min, automatic run | 59.9 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Dragon Quest V: Hand of the Heavenly Bride | YV5E USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 59.9 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Dragon Quest VI: Realms of Revelation | YVIE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| FIFA 11 | VELV EUR | 🟢 Playable | start of the game, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| FIFA Street 3 | YF3E USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Final Fantasy Crystal Chronicles: Echoes of Time | CFIE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 | Final Fantasy III | AFFE USA | 🟢 Playable | start of the game, 3.7 min, automatic run | 60 (1% low 49.7) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
 | Final Fantasy IV | YF4E USA | 🟢 Playable | start of the game, 4.9 min, automatic run | 60 (1% low 51.1) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
+| Final Fantasy: The 4 Heroes of Light | BFXE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 | Fire Emblem: Shadow Dragon | YFEE USA | 🟢 Playable | start of the game, 2.5 min, automatic run | 60 (1% low 56.6) | ✅ | — | — | handheld (5x) | `c04b064 (unreleased)` | 2026-12-31 |
 | GoldenEye 007 | BJCE USA | 🟢 Playable | start of the game, 1.3 min, automatic run | 60 (1% low 39.4) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
 | GTA: Chinatown Wars | YGXE USA | 🟢 Playable | start of the game, 3.5 min, automatic run | 60 (1% low 58.1) | ✅ | — | — | handheld (5x) | `c04b064 (unreleased)` | 2026-12-31 |
+| Guilty Gear: Dust Strikers | AG2E USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 | Inazuma Eleven | YEEP EUR | 🟢 Playable | start of the game, 4.4 min, automatic run | 60 (1% low 56.5) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
 | Kingdom Hearts Re:coded | BK9E USA | 🟢 Playable | start of the game, 3.9 min, automatic run | 60 (1% low 53.2) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
 | Kirby Super Star Ultra | YKWE USA | 🟢 Playable | start of the game, 2.2 min, automatic run | 60 (1% low 57.8) | ✅ | — | ✅ | handheld (5x) | `770d13c (unreleased)` | 2026-12-31 |
 | Mario & Luigi: Bowser's Inside Story | CLJE USA | 🟢 Playable | start of the game, 7.3 min, automatic run | 60 (1% low 54.7) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
 | Mario Kart DS | AMCE USA | 🟢 Playable | start of the game, 1.7 min, automatic run | 60 (1% low 53.4) | ✅ | — | — | handheld (5x) | `c04b064 (unreleased)` | 2026-12-31 |
+| Mario vs. Donkey Kong 2: March of the Minis | AMQE USA | 🟢 Playable | start of the game, 3.1 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Marvel Super Hero Squad | BMUE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 59.9 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 | Metal Slug 7 | YM7E USA | 🟢 Playable | start of the game, 33 min, automatic run | 60 (1% low 52.4) | ✅ | — | — | handheld (5x) | `770d13c (unreleased)` | 2026-12-31 |
 | Metroid Prime Hunters | AMHE USA rev 1 | 🟢 Playable | start of the game, 3.9 min, automatic run | 60 (1% low 48.2) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
 | New Super Mario Bros. | A2DE USA | 🟢 Playable | start of the game, 4.7 min, automatic run | 60 (1% low 55.7) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
 | Ninja Gaiden Dragon Sword | YNGE USA | 🟢 Playable | start of the game, 19.4 min, automatic run | 60 (1% low 58.7) | ✅ | — | — | handheld (5x) | `770d13c (unreleased)` | 2026-12-31 |
 | Phoenix Wright: Ace Attorney | AGYE USA | 🟢 Playable | start of the game, 2.5 min, automatic run | 60 (1% low 58.3) | ✅ | — | ✅ | handheld (5x) | `c04b064 (unreleased)` | 2026-12-31 |
 | Radiant Historia | BRJE USA | 🟢 Playable | start of the game, 2.9 min, automatic run | 60 (1% low 53) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Rayman DS | ARYE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 | Rhythm Heaven | YLZE USA | 🟢 Playable | start of the game, 4.5 min, automatic run | 60 (1% low 56.1) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
 | Ridge Racer DS | ARRE USA/EUR | 🟢 Playable | start of the game, 40.7 min, by hand | 59.97 (1% low 33.5) | — | — | — | handheld (5x) | `v1.0.4, 19924c11a388` | 2026-12-28 |
+| Rune Factory: A Fantasy Harvest Moon | ARFE USA | 🟢 Playable | start of the game, 3.9 min, automatic run | 59.9 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| SimCity DS | AC3E USA | 🟢 Playable | start of the game, 5.4 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| SimCity DS | AC3J JPN | 🟢 Playable | start of the game, 6.2 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Sonic Classic Collection | VSOE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 | Sonic Rush | ASCE USA | 🟢 Playable | start of the game, 2.5 min, automatic run | 60 (1% low 56.5) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
 | Star Fox Command | ASFE USA | 🟢 Playable | start of the game, 3.2 min, automatic run | 60 (1% low 50.2) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
+| Star Wars: The Force Unleashed | YSTP EUR | 🟢 Playable | start of the game, 3.1 min, automatic run | 59.8 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 | Super Mario 64 DS | ASME USA | 🟢 Playable | start of the game, 6.8 min, automatic run | 60 (1% low 56.2) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Tetris DS | ATRE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 | The Legend of Zelda: Phantom Hourglass | AZEE USA | 🟢 Playable | start of the game, 1.4 min, automatic run | 60 (1% low 54.9) | ✅ | — | — | handheld (5x) | `c04b064 (unreleased)` | 2026-12-31 |
 | The Legend of Zelda: Spirit Tracks | BKIE USA rev 1 | 🟢 Playable | start of the game, 1.2 min, automatic run | 60 (1% low 50) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Tony Hawk's American Sk8land | AH9E USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 59.8 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 | WarioWare: Touched! | AZWE USA | 🟢 Playable | start of the game, 3.9 min, automatic run | 60 (1% low 57.6) | ✅ | — | ✅ | handheld (5x) | `c04b064 (unreleased)` | 2026-12-31 |
 | Xenosaga I & II | AXSJ JPN | 🟢 Playable | start of the game, 3.3 min, automatic run | 60 (1% low 57.2) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
 | Yoshi's Island DS | AYWE USA rev 1 | 🟢 Playable | start of the game, 0.8 min, automatic run | 60.1 (1% low 57.3) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Blue Dragon Plus | YYBE USA | 🔵 Opens well | introduction, 3.6 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Digimon Story | ADNJ JPN | 🔵 Opens well | introduction, 3.9 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Dragon Quest Monsters: Joker 2 | CJRP EUR | 🔵 Opens well | introduction, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 | Front Mission | AFOE USA | 🔵 Opens well | introduction, 2.5 min, automatic run | 60 (1% low 56.6) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
 | Golden Sun: Dark Dawn | BO5E USA | 🔵 Opens well | introduction, 9.4 min, automatic run | 60 (1% low 42.7) | ✅ | — | — | handheld (5x) | `770d13c (unreleased)` | 2026-12-31 |
+| Need for Speed Carbon: Own the City | AN7E USA | 🔵 Opens well | introduction, 3.3 min, automatic run | 59.8 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 | Pokémon Black Version 2 | IREO USA/EUR | 🔵 Opens well | introduction, 4.4 min, automatic run | 60 (1% low 51.5) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
 | Pokémon Diamond | ADAE USA rev 5 | 🔵 Opens well | introduction, 4.4 min, automatic run | 60 (1% low 56.8) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
 | Pokémon HeartGold | IPKE USA | 🔵 Opens well | introduction, 4.4 min, automatic run | 60 (1% low 53.7) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
 | Pokémon Pearl | APAE USA rev 13 | 🔵 Opens well | introduction, 4.4 min, automatic run | 60 (1% low 56.8) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
 | Pokémon White Version | IRAO USA/EUR | 🔵 Opens well | introduction, 4.4 min, automatic run | 60 (1% low 53.1) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
+| Rune Factory 2: A Fantasy Harvest Moon | A6NE USA | 🔵 Opens well | introduction, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Rune Factory 3 | BRFJ JPN | 🔵 Opens well | introduction, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Rune Factory 3: A Fantasy Harvest Moon | BRFE USA | 🔵 Opens well | introduction, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Shin Megami Tensei: Devil Survivor | CVIE USA | 🔵 Opens well | introduction, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Shin Megami Tensei: Devil Survivor 2 | TDVE USA | 🔵 Opens well | introduction, 5.3 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Shin Megami Tensei: Strange Journey | BMTE USA | 🔵 Opens well | introduction, 6.1 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| The Sims 2 | ASJE USA | 🔵 Opens well | introduction, 3.3 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 | The World Ends with You | AWLE USA | 🔵 Opens well | introduction, 2.1 min, automatic run | 60 (1% low 52.1) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
+| Theme Park | A8QE USA | 🔵 Opens well | introduction, 3.1 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 | Ōkamiden | BOOE USA | 🔵 Opens well | introduction, by hand | 59.4 (1% low 21.7) | — | — | — | max, docked (6x) | `v1.0.1, 3e290cc5ba12` | 2026-12-23 |
 | Animal Crossing: Wild World | ADME USA rev 1 | 🟡 Minor issues | start of the game, 13 min, automatic run | 60 (1% low 55.3) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
 
@@ -55,6 +93,19 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 
 **Brain Age: Train Your Brain in Minutes a Day!**
 - An automatic run on the console, 2.5 min: the menus, how the training is explained and a brain age check. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
+
+**Call of Duty: Black Ops**
+- An automatic run on the console, 2.7 min: the menu and the start of the training ground. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+
+**Call of Duty: Modern Warfare 3: Defiance**
+- An automatic run on the console, 2.7 min: the menu and the start of the campaign. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+
+**Call of Duty: Modern Warfare: Mobilized**
+- An automatic run on the console, 2.7 min: the menu and the start of the first level. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+- The game has a 512-byte save chip, which the runtime does not recognise at once: the first reads of the save fail and the game goes on by itself. That a save loads afterwards was not checked.
+
+**Cars**
+- An automatic run on the console, 2.7 min: the title and a drive with the first tasks. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
 
 **Castlevania: Dawn of Sorrow**
 - An automatic run on the console, 2.6 min: the title, the opening film and the first fights, up to the talk after them. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
@@ -64,10 +115,42 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 - An automatic run on the console, 4.5 min: the opening film, the world map and the hero's home. No crash; 17 screenshots of the same run on e84abba looked through, no fault seen. Sound, loading a save and docked mode were not checked.
 - Seen with an earlier build: v1.0.1, handheld (4x), Playable: 60 FPS on average. Plays well handheld and docked. The logged session was handheld with the CPU at 1963 MHz; the docked one is the player's word. Before that: v0.5.0, max, docked, Playable: About 10 minutes played, docked, 60 FPS, no crash.
 
+**Contra 4**
+- An automatic run on the console, 2.7 min: the menu and the first level. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+- The game has a 512-byte save chip, which the runtime does not recognise at once: the first reads of the save fail and the game goes on by itself. That a save loads afterwards was not checked.
+- The level was played on the Switch with an empty 512-byte save; without one the run there showed the opening and the extras of the menu, with no fault.
+
+**Disney Planes**
+- An automatic run on the console, 2.7 min: the first flights of the training. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+
+**Dragon Ball DS**
+- An automatic run on the console, 3.6 min: the name entry, the opening and the first area. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+
+**Dragon Ball: Origins 2**
+- An automatic run on the console, 2.7 min: the opening, the menu and the first steps in the forest. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+
 **Dragon Quest IX: Sentinels of the Starry Skies**
 - An automatic run on the console, 4.4 min: making a character, the opening and the first battle. No crash; 238 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
 - The messages over the 3D picture have their boxes and all their letters: the older fault is gone.
 - Seen with an earlier build: v1.0.1, max, docked (6x → 3x), Minor issues: 59.9 FPS on average. Playable except for the messages over the 3D picture: they have no box behind them, and parts of their letters are missing. 60 FPS, no crash. Before that: v0.5.0, max, docked, Playable: Docked, 60 FPS, no crash.
+
+**Dragon Quest Monsters: Joker**
+- An automatic run on the console, 2.7 min: the name entry, the opening and walking in the first building. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+
+**Dragon Quest V: Hand of the Heavenly Bride**
+- An automatic run on the console, 2.7 min: the opening and walking on the ship. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+
+**Dragon Quest VI: Realms of Revelation**
+- An automatic run on the console, 2.7 min: the name entry and walking at the first camp. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+
+**FIFA 11**
+- An automatic run on the console, 2.7 min: the choice of teams and the start of matches. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+
+**FIFA Street 3**
+- An automatic run on the console, 2.7 min: matches with goals. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+
+**Final Fantasy Crystal Chronicles: Echoes of Time**
+- An automatic run on the console, 2.7 min: the making of a hero, the opening and walking in the village. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
 
 **Final Fantasy III**
 - An automatic run on the console, 3.7 min: the opening and the first cave with its battles. No crash; 14 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
@@ -76,6 +159,9 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 **Final Fantasy IV**
 - An automatic run on the console, 4.9 min: the opening, the battle on the airship and the castle. No crash; 19 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
 - Seen with an earlier build: v1.0.1, max, docked (6x), Playable: 60 FPS on average. 60 FPS in play. Before that: 60 FPS at 4x (21 Dec 2026).
+
+**Final Fantasy: The 4 Heroes of Light**
+- An automatic run on the console, 2.7 min: the name entry, the opening and walking in the first house. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
 
 **Fire Emblem: Shadow Dragon**
 - An automatic run on the console, 2.5 min: the prologue and the tutorial battles. No crash; 10 screenshots of the same run on e84abba looked through, no fault seen. Sound, loading a save and docked mode were not checked.
@@ -89,6 +175,9 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 **GTA: Chinatown Wars**
 - An automatic run on the console, 3.5 min: the opening, the escape from the sunk car and driving through the city. No crash; 14 screenshots of the same run on e84abba looked through, no fault seen. Sound, loading a save and docked mode were not checked.
 - Seen with an earlier build: v1.0.1, max, docked (6x → 4x), Minor issues: 57.3 FPS on average. FPS drops at the maximum: down to 34 FPS at 6x in the log. With automatic lowering of the resolution, 60. A slight dip in the first cutscene. Whether automatic lowering was on then is not known.
+
+**Guilty Gear: Dust Strikers**
+- An automatic run on the console, 2.7 min: the choice of a fighter, a fight and the settings. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
 
 **Inazuma Eleven**
 - An automatic run on the console, 4.4 min: entering a name, the first scenes and walking. No crash; 17 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
@@ -110,6 +199,12 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 - An automatic run on the console, 1.7 min: the menus and a race into its second lap. No crash; 6 screenshots of the same run on e84abba looked through, no fault seen. Sound, loading a save and docked mode were not checked.
 - The change to the next track of a Grand Prix is not in this run.
 - Seen with an earlier build: v1.0.1, max, docked (6x → 4x), Minor issues: 57.4 FPS on average. Courses were completed, no crash. FPS drops at the fixed maximum: down to 38 FPS at 6x in the log. With automatic lowering of the resolution races run at 60, but the course preview still dips. Before that: v0.5.0, max, docked (5x), In-game: Crashes going on to the next track of a Grand Prix (the log ends as the ARM7 runs 0600C180, in VRAM, interpreted). Before that: At 4x: drops to about 30 at a race's start; transparent karts (fixed since), then artifacts and an FPS drop in the course flyover with dual-screen capture (fix not yet seen on the console) (Dec 2026).
+
+**Mario vs. Donkey Kong 2: March of the Minis**
+- An automatic run on the console, 3.1 min: the first rooms of floor 1. No crash; 9 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+
+**Marvel Super Hero Squad**
+- An automatic run on the console, 2.7 min: the training room. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
 
 **Metal Slug 7**
 - An automatic run on the console, 33 min: the first mission's fights again and again, as far as its cave. No crash; 6 screenshots of another run, of 1.7 min on e84abba, looked through, no fault seen. Sound, loading a save and docked mode were not checked.
@@ -134,6 +229,9 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 - An automatic run on the console, 2.9 min: the title, the prologue and the castle. No crash; 11 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
 - Seen with an earlier build: v1.0.4, max, handheld (5x), mixed clocks, Minor issues: 59.4 FPS on average. The player sees FPS drop at the maximum resolution at stock clocks, and finds it smooth with raised clocks. The log, handheld at a fixed 5x: the first 11 s, with stock clocks at their end, average 42.54 FPS. The momentary reading at that end is 34.4 FPS, waiting for the GPU 17.1 ms a frame while the 3D picture is captured. The next 10 s average 38.78; the CPU and the GPU were raised by their end, and the log does not say when. After that every 10 s average about 60, in changing scenes, so the average here is mostly of raised clocks. Which of the two helps was not tried apart. Before that: built with v1.0.3, handheld, Broken: it closed as it started, before the first picture (HOST_EXCEPTION).
 
+**Rayman DS**
+- An automatic run on the console, 2.7 min: the opening and the start of the first level. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+
 **Rhythm Heaven**
 - An automatic run on the console, 4.5 min: the menus, making a save file and the practice of the first game. No crash; 17 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
 
@@ -142,6 +240,19 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 - The figures in the table are from the player's log received on 28 December 2026, of cartridge revision 0 and a build at -O2: one handheld session of 146559 frames in 2443.7 s (40 min 44 s) that ended by a normal exit, 59.97 FPS on average, 1% low 33.5. All 242 performance samples are at 5x and stock clocks (1020/307/1331 MHz).
 - An earlier log of the same build (post #24), handheld at 2x: the mean of its 118 samples of 10 s is 59.98 FPS, at the same stock clocks. The game wrote its save 4 times in that log; whether it loads after a restart is not shown there.
 
+**Rune Factory: A Fantasy Harvest Moon**
+- An automatic run on the console, 3.9 min: the opening and walking in the first area. No crash; 11 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+- The longest single frame took 0.52 s.
+
+**SimCity DS**
+- An automatic run on the console, 5.4 min: the choice of an adviser and a city on the map. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+
+**SimCity DS**
+- An automatic run on the console, 6.2 min: the choice of an adviser and the tutorial in the city. No crash; 18 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+
+**Sonic Classic Collection**
+- An automatic run on the console, 2.7 min: Sonic the Hedgehog, the first act of Green Hill. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+
 **Sonic Rush**
 - An automatic run on the console, 2.5 min: the first zone. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
 - Seen with an earlier build: 60 FPS at 4x (21 Dec 2026).
@@ -149,9 +260,18 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 **Star Fox Command**
 - An automatic run on the console, 3.2 min: the opening, the map of the first mission and flying. No crash; 12 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
 
+**Star Wars: The Force Unleashed**
+- An automatic run on the console, 3.1 min: the opening and the start of the first level. No crash; 9 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+- The game has a 512-byte save chip, which the runtime does not recognise at once: the first reads of the save fail and the game goes on by itself. That a save loads afterwards was not checked.
+- On the Switch it was run with an empty 512-byte save; without one it was run on the PC only, and went on.
+- The longest single frame took 0.45 s.
+
 **Super Mario 64 DS**
 - An automatic run on the console, 6.8 min: the opening, the castle's garden, the castle and the start of Bob-omb Battlefield. No crash; 27 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
 - Seen with an earlier build: v1.0.1, max, docked (6x → 4x → 3x), Minor issues: 58.3 FPS on average. FPS drops at the fixed maximum: down to 44 FPS at 6x in the log, waiting for the GPU. With automatic lowering of the resolution, 60. Not tried with raised clocks. Before that: 60 FPS at stock clocks, occasional drops in the intro (21 Dec 2026).
+
+**Tetris DS**
+- An automatic run on the console, 2.7 min: the menu and games of Marathon. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
 
 **The Legend of Zelda: Phantom Hourglass**
 - An automatic run on the console, 1.4 min: the title, the opening and the first island. No crash; 158 screenshots of the same run on e84abba looked through, no fault seen. Sound, loading a save and docked mode were not checked.
@@ -161,6 +281,9 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 **The Legend of Zelda: Spirit Tracks**
 - An automatic run on the console, 1.2 min: the village. No crash; 4 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
 - Seen with an earlier build: Slow intro (Dec 2026).
+
+**Tony Hawk's American Sk8land**
+- An automatic run on the console, 2.7 min: the opening and skating in the first area. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
 
 **WarioWare: Touched!**
 - An automatic run on the console, 3.9 min: the story, microgames and the game over. No crash; 15 screenshots of the same run on e84abba looked through, no fault seen. A save was written and loaded in a second run. Sound and docked mode were not checked.
@@ -172,6 +295,16 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 - An automatic run on the console, 0.8 min: the map and the start of 1-1. No crash; 3 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
 - Seen with an earlier build: v1.0.1, max, docked (6x), Playable: 60.1 FPS on average. 60 FPS at the fixed maximum.
 
+**Blue Dragon Plus**
+- An automatic run on the console, 3.6 min: the scenes of the opening. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+
+**Digimon Story**
+- An automatic run on the console, 3.9 min: the opening up to the first talk in the digital world. No crash; 11 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+- The Nintendo Wi-Fi settings screen does not go on: there is no wireless.
+
+**Dragon Quest Monsters: Joker 2**
+- An automatic run on the console, 2.7 min: the name entry and the scenes of the opening. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+
 **Front Mission**
 - An automatic run on the console, 2.5 min: the first dialogues and the tutorial. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
 - The top screen that stays white for a while is the game's own: melonDS shows the same.
@@ -180,6 +313,10 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 **Golden Sun: Dark Dawn**
 - An automatic run on the console, 9.4 min: the opening and the first scenes at the house. No crash; 37 screenshots of the same run on e84abba looked through, no fault seen. Sound, loading a save and docked mode were not checked.
 - The opening is the heaviest of all games tested: its slowest 10 s average 59.7 FPS, the longest frame is 70 ms.
+
+**Need for Speed Carbon: Own the City**
+- An automatic run on the console, 3.3 min: the profile's name and the start of a race, where the car stood. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+- The longest single frame took 0.36 s.
 
 **Pokémon Black Version 2**
 - An automatic run on the console, 4.4 min: the professor's introduction and the first scenes in the town. No crash; 17 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
@@ -198,9 +335,33 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 **Pokémon White Version**
 - An automatic run on the console, 4.4 min: the introduction and the first scenes. No crash; 17 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
 
+**Rune Factory 2: A Fantasy Harvest Moon**
+- An automatic run on the console, 2.7 min: the talks of the opening. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+
+**Rune Factory 3**
+- An automatic run on the console, 2.7 min: the talks of the opening and the name entry. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+
+**Rune Factory 3: A Fantasy Harvest Moon**
+- An automatic run on the console, 2.7 min: the talks of the opening and the name entry. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+
+**Shin Megami Tensei: Devil Survivor**
+- An automatic run on the console, 2.7 min: the opening and the name entry. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+
+**Shin Megami Tensei: Devil Survivor 2**
+- An automatic run on the console, 5.3 min: the talks of the opening. No crash; 15 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+
+**Shin Megami Tensei: Strange Journey**
+- An automatic run on the console, 6.1 min: the scenes of the opening. No crash; 18 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+
+**The Sims 2**
+- An automatic run on the console, 3.3 min: the making of a character and the first talk in the town. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+
 **The World Ends with You**
 - An automatic run on the console, 2.1 min: the opening, up to the first talk. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
 - Seen with an earlier build: Crashed (Dec 2026).
+
+**Theme Park**
+- An automatic run on the console, 3.1 min: the introduction and the guide's first words in the park. No crash; 9 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
 
 **Ōkamiden**
 - Drawing the sun in the opening works and the next scene follows: the crash fixed in 1.0.1 is gone.
