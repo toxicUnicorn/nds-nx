@@ -364,6 +364,25 @@ The window's buttons were not pressed: the build was started by the command the 
 
 *Remaining.* No game is built on that clean Windows (KAN-535).
 
+## KAN-537 to KAN-543 · What 48 more games showed
+
+Done on 1 January 2027 on the local branch `kan-537-542`, after 1.1.0. Each fault was found in a game and mended in the DS's mechanism; the code knows no game. Each has a check with a cartridge or a scene of our own, which fails on the code before it.
+
+| Issue | Cause | Change | The check that sees it |
+|---|---|---|---|
+| KAN-537 | While a swap waits for the VBlank, commands for the 3D were queued without end (1,094 MB in a race) | The queue holds 256 entries and the 4 ahead of them. The CPU that writes more waits, and a DMA in the FIFO's mode gives 112 words when it is below half | `gx_fifo_full` |
+| KAN-538 | A chip of 512 bytes takes one address byte, which was known only from the first write | Known by the first read: a command, an address and two bytes of data. An 8 KiB file made before is kept as `.sav.8k` | `tests/backup.py` |
+| KAN-539 | A handler loads its return address by a condition, and the jump back was taken for one to an unknown place | A return elsewhere goes on by the interpreter, as in any other function | `irq_own_way` |
+| KAN-540, KAN-541 | A coroutine exchange (`stm` of r4-r11, sp and lr into one block, `ldm` from another) left its calls on the host's stack, or ended the game | The recompiler knows the exchange and each block has a host stack of its own. One cause for both, proven by one mechanism mending both | `own_blocks` |
+| KAN-542 | The depth of opaque polygons is drawn before them, a little farther than they are. On the far plane nothing is farther: the GPU takes it back to 1 and the polygon fails against itself | A triangle with no room behind it has no depth drawn ahead. Decided by triangle, no longer by run | `tests/render.py`, flat polygons |
+| KAN-543 | A game shows both screens from captures and captures a third picture meanwhile, and there were two slots: every second frame was at the DS's size. **KAN-433 brought this in**; with nothing kept the screens are still | Three slots | `tests/keeps.py`, each from a capture |
+
+**On the PC.** KAN-542's black squares were drawn again there, by the Switch's own renderer from the recorded frame, and are gone with the change. The exchange changes the code of nine games of 86: the five of them that had run to their end before (Planes, both Devil Survivors, Fire Emblem, Metal Slug 7) and Kirby as a control have the same pictures, memory and saves before and after.
+
+**On the Switch.** Automatic runs, handheld, 5x, stock clocks. NFS Most Wanted 60.00 FPS and no hang, Diddy Kong Racing DS 59.97, Dora 59.98, Contra 4 59.98, Big Hero 6 59.98, all from a clean start. In one still scene of Big Hero 6, 88.4% of the lower screen's pixels differed between two screenshots before KAN-543 and 0.2% after.
+
+*Remaining.* KAN-540, KAN-541 and KAN-542 have not been seen on the Switch, nor have Captain America, Mobilized and Star Wars: the card had no room. That a save loads there was not checked. Above 1x a thin line of the next tile shows at the top of some tiles of Civilization's map in the PC's picture; it was there before and its cause is not looked for yet.
+
 ## OPS-01 · Coordination and the Lua plan
 
 Claude Code reviewed the plan, and Codex checked the proposals against the code at `8ade6bd`. The corrections concern documentation only.

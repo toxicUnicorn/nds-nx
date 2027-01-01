@@ -4,6 +4,20 @@
 
 What each version changed, newest first. How each game plays: [COMPATIBILITY.md](COMPATIBILITY.md).
 
+## Not released yet
+
+To have these, build your games again with the version that will carry them.
+
+- A game that gives the 3D more commands than the DS's queue holds now waits for room, as on the DS. Need for Speed: Most
+  Wanted hung, and the console with it.
+- A save chip of 512 bytes is recognised by the game's first read, not its first write: Dora's Big Birthday Adventure, Big
+  Hero 6, Captain America and Modern Warfare: Mobilized said that their save could not be used.
+- An interrupt handler that puts its return address together in a way of its own no longer ends the game: Diddy Kong Racing DS.
+- Games with a scheduler of their own written in assembly no longer end with a fault or fill the stack: Final Fantasy
+  Tactics A2, X-Men Origins: Wolverine.
+- Polygons on the far plane, such as a flat map, are no longer missing above 1x: Civilization Revolution had black squares.
+- A game that shows both screens from captured pictures no longer shakes above 1x: Big Hero 6.
+
 ## 1.1.0 (31 December 2026)
 
 **Performance & Stability Update.** Install 1.1.0 and **build your games again**: updating nds-nx alone changes nothing in a

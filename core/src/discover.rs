@@ -18,6 +18,47 @@ pub enum Kind {
     Switch,
 }
 
+/// What a function does that changes from one of the game's own tasks (coroutines) to another.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Coroutines {
+    /// The store that keeps the one left: its address, the register with its block, and where in that sp goes. None: the one
+    /// left is over.
+    pub kept: Option<(u32, u8, u8)>,
+}
+
+/// A game's own change of coroutines, all of it in one function: r4-r11, sp and lr go to one block of memory and come from
+/// another, and it returns to where the other one was, or begins it (`stmia r0!, {r4-r11, sp, lr}; ldmia r1!, {r4-r11, sp,
+/// lr}; bx lr`; or pc is kept too, a place in the function itself, and loaded with the rest); or nothing is kept, where one
+/// ends. Each such task gets a host stack of its own in the runtime (arm_exchange), as the SDK's threads do. Without it the
+/// one gone back to was found nowhere on the stack, or ran inside of the one it was left for, deeper with each change. (The C library's longjmp looks as an end does; the runtime knows a
+/// coroutine by its sp and lr, and a place setjmp kept is none.)
+pub fn exchange(mem: &Memory, f: &Function) -> Option<Coroutines> {
+    const KEPT: u16 = 0x6FF0;
+    let i: Vec<Insn> = f.insns(mem).take(13).collect();
+    let (last, body) = i.split_last()?;
+    let inner = |i: &Insn| i.op == Op::B && i.cond == AL && i.target.is_some_and(|to| f.has(to));
+    if f.thumb || i.len() > 12 || i.iter().any(|i| i.is_call()) || last.cond != AL || !last.writes_pc() || body.iter().any(|i| i.writes_pc() && !inner(i)) {
+        return None;
+    }
+    let block = |i: &Insn, op: Op| i.op == op && i.cond == AL && i.mode == Mode::Ia && !i.user && i.rn != Some(13) && i.reglist & KEPT == KEPT;
+    let load = i.iter().position(|i| block(i, Op::Ldm))?;
+    let by_lr = matches!(last.op, Op::Bx | Op::Mov) && last.rm == Some(14);
+    let goes = if load + 1 == i.len() { last.reglist & 1 << 15 != 0 } else { by_lr && !i[load + 1..].iter().any(|i| clobbers(i) & KEPT as u32 != 0) };
+    if !goes {
+        return None;
+    }
+    let Some(save) = i.iter().position(|i| block(i, Op::Stm)) else {
+        return (!i.iter().any(|i| i.op.is_store() || i.op == Op::Stm && i.rn == Some(13))).then_some(Coroutines { kept: None });
+    };
+    // (what is kept is what the function was called with, and another block is loaded)
+    let to = i[save].rn?;
+    let moved = i[load].rn != Some(to) || i[save + 1..load.max(save + 1)].iter().any(|i| i.rd == Some(to) && !i.op.is_store());
+    if save > load || !moved || i[save].reglist & 1 << 15 != 0 || i[..save].iter().any(|i| clobbers(i) & KEPT as u32 != 0) {
+        return None;
+    }
+    Some(Coroutines { kept: Some((i[save].pc, to, 4 * (i[save].reglist & 0x1FFF).count_ones() as u8)) })
+}
+
 /// What an instruction that writes pc from a value was taken for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Site {
@@ -1184,7 +1225,7 @@ impl<'a> Program<'a> {
             self.code.clear();
             self.data.clear();
         }
-        self.returns_twice = self.order.iter().filter(|f| self.saves_itself(f)).map(|f| f.entry).collect();
+        self.returns_twice = self.order.iter().filter(|f| self.saves_itself(f) && exchange(&self.mem, f).is_none()).map(|f| f.entry).collect();
         let leaves: Set<u32> = self.order.iter().filter(|f| self.is_setjmp(f) || self.changes_stacks(f)).map(|f| f.entry).collect();
         for f in &self.order {
             let calls = f.insns(&self.mem).filter(|i| matches!(i.op, Op::Bl | Op::Blx));
@@ -1692,6 +1733,38 @@ mod tests {
         }
         // push {r4-r11, lr}; mov r11, sp; str sp, [r0]; mov sp, r11; pop {r4-r11, pc}
         assert!(of(&[0xE92D_4FF0, 0xE1A0_B00D, 0xE580_D000, 0xE1A0_D00B, 0xE8BD_8FF0]).is_empty(), "its own sp again");
+    }
+
+    #[test]
+    fn a_change_of_coroutines_is_known() {
+        let of = |words: &[u32]| { let p = run(words); exchange(&p.mem, &p.functions()[0]) };
+        let kept = |at: u32, reg, sp| Some(Coroutines { kept: Some((0x0200_0000 + at, reg, sp)) });
+        // ldr r12, [pc, #16]; str r0, [r12]; stmia r0!, {r4-r11, sp, lr}; ldmia r1!, {r4-r11, sp, lr}; bx lr
+        let plain = [0xE59F_C010, 0xE58C_0000, 0xE8A0_6FF0, 0xE8B1_6FF0, 0xE12F_FF1E, 0xE1A0_0000, 0xE1A0_0000];
+        // stmia r1, {r4-r11, sp, lr}; add r3, pc, #4; str r3, [r1, #40]; ldmia r2, {r4-r11, sp, lr, pc}; bx lr
+        let with_pc = [0xE881_6FF0, 0xE28F_3004, 0xE581_3028, 0xE892_EFF0, 0xE12F_FF1E];
+        // ldr r1, [r12, #4]; stmia r1!, {r4-r11, sp, lr}; ldr r1, [r12]; ldmia r1!, {r4-r11, sp, lr}; mov pc, lr
+        let back = [0xE59C_1004, 0xE8A1_6FF0, 0xE59C_1000, 0xE8B1_6FF0, 0xE1A0_F00E];
+        // mov r0, #0; b over the next; ...; ldr r1, [r12]; ldmia r1!, {r4-r11, sp, lr}; bx lr
+        let end = [0xE3A0_0000, 0xEA00_0000, 0xE1A0_0000, 0xE59C_1000, 0xE8B1_6FF0, 0xE12F_FF1E];
+        assert_eq!([of(&plain), of(&with_pc), of(&back), of(&end)], [kept(8, 0, 32), kept(0, 1, 32), kept(4, 1, 32), Some(Coroutines { kept: None })]);
+        let p = run(&[&[0xE92D_4000, 0xEB00_0001, 0xE8BD_8000, 0xE1A0_0000][..], &with_pc].concat());
+        assert!(p.landings.is_empty() && p.returns_twice.is_empty() && p.saves.is_empty(), "it is no context save of the SDK's");
+        assert_eq!(of(&[plain[0], plain[1], 0xE8A0_7FF0, 0xE8B1_7FF0, plain[4], plain[5], plain[6]]), kept(8, 0, 36), "r12 too");
+        let with = |k: usize, insn: u32| { let mut c = plain; c[k] = insn; c };
+        for (what, words) in [
+            ("sp not kept", with(2, 0xE8A0_4FF0)),
+            ("lr not kept", with(2, 0xE8A0_2FF0)),
+            ("r4 not taken", with(3, 0xE8B1_6FE0)),
+            ("from where they went", with(3, 0xE890_6FF0)),
+            ("on a condition", with(3, 0x08B1_6FF0)),
+            ("r4 changed before it is kept", with(1, 0xE1A0_4001)),
+            ("taken before they are kept", [plain[0], plain[1], plain[3], plain[2], plain[4], plain[5], plain[6]]),
+            ("it goes elsewhere", with(4, 0xE12F_FF12)),
+        ] {
+            assert_eq!(of(&words), None, "{what}");
+        }
+        assert_eq!(of(&[0xE8BD_6FF0, 0xE12F_FF1E]), None, "off its own stack: a return");
     }
 
     #[test]

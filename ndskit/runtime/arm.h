@@ -437,6 +437,10 @@ void     arm_cp15_write(ArmContext& c, int op1, int crn, int crm, int op2, uint3
 ARM_COLD void arm_bad_return(ArmContext& c, uint32_t expected);   // a return went elsewhere
 void     arm_call_unknown(ArmContext& c, uint32_t key);  // services: a call to a non-entry
 void     arm_context_saved(ArmContext& c);               // a context save returned (its caller's sp)
+// A change of the game's own from one of its coroutines to another (recomp's discover::exchange), all done but its return to
+// c.pc: the one left had this sp and lr, and `at` is where its sp was put (0: nowhere, it is over). Comes back when that one is
+// gone back to.
+void     arm_exchange(ArmContext& c, uint32_t sp, uint32_t lr, uint32_t at);
 // Run the guest code at `key` (bit 0: Thumb) from memory as it is now, until it
 // returns to lr as it was at the call (c.pc then holds where it went): code no
 // module holds (decrypted or copied at run time) or the emitter could not take.

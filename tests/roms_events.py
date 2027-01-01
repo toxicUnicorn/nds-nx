@@ -8,7 +8,7 @@ The DMA start modes and where each is tried:
   ARM9  0 dma_units  1 dma_vblank, timer_dma_fifo  2 dma_modes  3 dma_display  4 mmem_capture  5 card_dma, card_dma_other
         6 (GBA slot) dma_modes: there is none, so it never starts  7 dma_modes
   ARM7  0 dma_units  1 dma_vblank  2 dma_modes  3 (wireless, GBA slot) dma_modes: not there, never starts"""
-from romkit import EQ, GUARD, HS, IE, IF, IME, LOG, LS, NE, Cases, Known, card_read, cartridge_of, idle7
+from romkit import EQ, GE, GUARD, HS, IE, IF, IME, LOG, LS, NE, Cases, Known, card_read, cartridge_of, idle7
 
 DISPSTAT = 0x04000004
 TIMER = 0x04000100
@@ -760,3 +760,180 @@ def gx_fifo_level(wrong=False):
     a.st(0x04000600, 0)
     asked(0, "no longer allowed: gone")
     return cartridge_of(a, idle7(), 14, **({"fails": (9, "200 commands wait: gone")} if wrong else {}))
+
+
+# ---- gx_fifo_full -----------------------------------------------------------------------------------------------
+def gx_fifo_full(wrong=False):
+    """The geometry FIFO holds 256 entries, a parameter each (GBATEK, DS 3D Geometry Commands): while a SWAP_BUFFERS waits for
+    the VBlank a CPU that gives more is kept waiting, and so is one whose DMA gives them at once; a DMA in the FIFO's mode
+    gives 112 words when it is below half full, and the CPU goes on meanwhile. Time goes on, and nothing is lost: each
+    command moves the position matrix by one. Several swaps a frame take a VBlank each. wrong: a command more is expected."""
+    a = Cases(9, "GXFIFO")
+    BUSY, moved = 1 << 27, [0]
+
+    def start(what):
+        a.until(0x04000600, BUSY, 0, "the last swap done: " + what)
+        line(a, 10, what)
+        a.st(0x04000540, 0)                             # SWAP_BUFFERS
+
+    def port(n):
+        a.li(0, 0x04000470)                             # MTX_TRANS, by its port
+        a.dp("mov", 1, imm=1)
+        a.dp("mov", 4, imm=0)
+        a.li(2, n)
+        top = "g%d" % len(a.labels)
+        a.label(top)
+        for r in (1, 4, 4):
+            a.store(r, 0)
+        a.dp("sub", 2, 2, imm=1, s=True)
+        a.b(top, cond=NE)
+        moved[0] += n
+
+    def all_there(what):
+        a.until(0x04000600, BUSY, 0, "the engine done: " + what)
+        a.mem_is(0x04000640 + 48, moved[0] + wrong, "none lost: " + what)
+    a.st(0x04000304, 0x820F, 16)
+    a.st(0x04000600, 0)
+    for mode in (0, 1):                                 # MTX_MODE, MTX_IDENTITY
+        a.st(0x04000440, mode)
+        a.st(0x04000454, 0)
+    start("80 commands")
+    port(80)
+    bits_of(a, 0x04000600, BUSY, BUSY, "240 entries: the CPU goes on", "GXFIFO")
+    all_there("80 commands")
+    start("300 commands")
+    a.st(0x04000004, 0x10, 16)                          # DISPSTAT: an interrupt each HBlank
+    a.st(IF, 0xFFFFFFFF)
+    port(300)
+    bits_of(a, 0x04000600, BUSY, 0, "900 entries: the CPU has waited", "GXFIFO")
+    bits_of(a, IF, 2, 2, "HBlanks have passed meanwhile", "IF")
+    a.st(0x04000004, 0, 16)
+    all_there("300 commands")
+    start("by stm")
+    a.li(0, 0x04000400)
+    a.li(4, 0x1C)                                       # MTX_TRANS, and no other command in the word
+    a.dp("mov", 5, imm=1)
+    a.dp("mov", 6, imm=0)
+    a.dp("mov", 7, imm=0)
+    a.li(2, 100)
+    a.label("stm")
+    a.word(0xE88000F0)                                  # stm r0, {r4-r7}
+    a.dp("sub", 2, 2, imm=1, s=True)
+    a.b("stm", cond=NE)
+    moved[0] += 100
+    bits_of(a, 0x04000600, BUSY, 0, "300 entries by stm: the CPU has waited", "GXFIFO")
+    all_there("by stm")
+    # DMA: 520 words, 160 commands
+    a.data("many", (0x1C1C1C1C, *(1, 0, 0) * 4) * 40)
+    start("DMA at once")
+    dma(a, 1, "many", 0x04000400, 0x84400000 | 520)
+    bits_of(a, 0x04000600, BUSY, 0, "DMA at once: the CPU has waited", "GXFIFO")
+    bits_of(a, 0x040000C4, 1 << 31, 0, "DMA at once: off", "DMA")
+    moved[0] += 160
+    all_there("DMA at once")
+    start("DMA by the FIFO")
+    a.st(IF, 0xFFFFFFFF)
+    dma(a, 1, "many", 0x04000400, 0xFC400000 | 520)
+    bits_of(a, 0x04000600, BUSY, BUSY, "DMA by the FIFO: the CPU goes on", "GXFIFO")
+    bits_of(a, 0x040000C4, 1 << 31, 1 << 31, "DMA by the FIFO: under way", "DMA")
+    bits_of(a, IF, 1 << 9, 0, "DMA by the FIFO: no interrupt yet", "IF")
+    bits_of(a, 0x04000600, 1 << 25, 0, "DMA by the FIFO: no longer below half", "GXFIFO")
+    a.until(0x040000C4, 1 << 31, 0, "DMA by the FIFO: done", "DMA")
+    bits_of(a, IF, 1 << 9, 1 << 9, "DMA by the FIFO: its interrupt", "IF")
+    moved[0] += 160
+    all_there("DMA by the FIFO")
+    # 130 words of three MTX_PUSH each, which have no parameters: one part of it is more than there is room for. The CPU waits
+    # inside of the DMA, and the VBlank that makes room does not begin it again: the stack has as many as were given
+    a.data("pushes", (0x00111111,) * 130)
+    start("DMA by the FIFO, packed")
+    dma(a, 1, "pushes", 0x04000400, 0xFC400000 | 130)
+    a.until(0x040000C4, 1 << 31, 0, "DMA by the FIFO, packed: done", "DMA")
+    all_there("DMA by the FIFO, packed")
+    bits_of(a, 0x04000600, 0x1F << 8, 3 * 130 % 32 << 8, "DMA by the FIFO, packed: each command once", "GXFIFO")
+    # a swap after a swap: each waits for its own VBlank (a timer of 1024 cycles a step: 546 a frame)
+    start("six swaps")
+    a.st(0x04000100, 0x00830000)
+    for k in range(6):
+        if k:
+            a.st(0x04000540, 0)
+        port(100)
+    a.ld(4, 0x04000100, 16)
+    a.li(5, 5 * 546)
+    a.dp("cmp", 0, 4, rm=5)
+    a.flag(4, GE)
+    a.check(4, 1, "six swaps: five frames and more")
+    a.st(0x04000100, 0)
+    all_there("six swaps")
+    return cartridge_of(a, idle7(), 43, **({"fails": (9, "none lost: 80 commands")} if wrong else {}))
+
+
+# ---- irq_own_way ------------------------------------------------------------------------------------------------
+def irq_own_way(wrong=False):
+    """A handler that goes to the interrupt's own function by a jump, and takes a return address of its own for it on a
+    condition only (`ldrne lr, =after; bx r2`): then the function comes back to the handler, else straight to the BIOS.
+    Both ways, 200 times, on each CPU; what was interrupted has its registers and flags again. wrong: one return more."""
+    def program(cpu, wrong):
+        a = Cases(cpu, "interrupts")
+        base = LOG[cpu]
+
+        # the handler as it is, with no more around it (a part of the kit's would be wrapped in a push and a pop)
+        def count(off):
+            a.li(0, base + off)
+            a.ldr(1, 0)
+            a.dp("add", 1, 1, imm=1)
+            a.str_(1, 0)
+        a.b("program")
+        a.pool()
+        a.label("irq")
+        a.li(0, IE)
+        a.ldr(1, 0)
+        a.str_(1, 0, 4)                                 # (the timer's alone: acknowledged)
+        count(0)
+        a.li(2, "own")
+        a.dp("and", 1, 1, imm=1, s=True)
+        a.mem(False, 14, 13, -4, wb=True, cond=NE)
+        a.ldr_lit(14, "back", NE)
+        a.bx(2)
+        a.label("back")
+        a.word(lambda L, pc: L["after"])
+        a.pool()
+        a.label("own")
+        count(4)
+        a.bx(14)
+        a.pool()
+        a.label("after")
+        count(8)
+        a.mem(True, 14, 13, 4, pre=False)
+        a.bx(14)
+        a.pool()
+        a.label("program")
+        a.put(0x03003FFC if cpu == 9 else 0x0380FFFC, "irq")
+        for off in (0, 4, 8):
+            a.put(base + off, 0)
+        a.st(IF, 0xFFFFFFFF)
+        a.st(IE, 1 << 3)
+        a.st(IME, 1)
+        a.interrupts(True)
+        for r in (4, 5, 6, 7, 8):
+            a.li(r, 0x11111111 * r)
+        a.st(TIMER, 0x00C00000 | 0x10000 - 2000)
+        a.label("turn")
+        a.li(0, base)
+        a.ldr(1, 0)
+        a.dp("cmp", 0, 1, imm=200)
+        a.b("turn", cond=LS)
+        a.st(IME, 0)
+        a.st(TIMER, 0)
+        for r in (4, 5, 6, 7, 8):
+            a.check(r, 0x11111111 * r, "r%d as it was" % r)
+        a.ld(4, base)
+        a.ld(5, base + 4)
+        a.dp("sub", 5, 4, rm=5)
+        a.check(5, 0, "the function ran each time")
+        a.ld(5, base + 8)
+        a.dp("add", 4, 4, imm=1 + 2 * wrong)
+        a.dp("rsb", 5, 5, rm=4, shift="lsr", amount=1)
+        a.check(5, 0, "back in the handler every other time")
+        return a
+    a, b = program(9, wrong), program(7, False)
+    return cartridge_of(a, b, 7, 7, **({"fails": (9, "back in the handler every other time")} if wrong else {}))

@@ -142,6 +142,10 @@ static void dma_run(int cpu, int ch) {
     int32_t ds = dctl == 1 ? -(int32_t)unit : dctl == 2 ? 0 : (int32_t)unit;
     int32_t ss = sctl == 1 ? -(int32_t)unit : sctl == 2 ? 0 : (int32_t)unit;
     uint32_t s = d.src, t = d.dst;
+    // the geometry FIFO's mode: 112 words at a time, as long as it is below half full; the rest when it is again
+    // (gx_vblank), and the CPU goes on meanwhile
+    const bool by_fifo = cpu == 9 && dma_mode(cpu, ctl) == 7;
+    uint32_t i = 0;
     // (only where the slow path would reach gx_write: GXFIFO itself, nothing counting or watching)
     bool watched = false;
 #ifndef NDS_NO_DEBUG
@@ -150,11 +154,10 @@ static void dma_run(int cpu, int ch) {
     if (cpu == 9 && unit == 4 && (t & 0xFFFFFFC0u) == 0x04000400u && (ds == 0 || (ds > 0 && (t & 0x3Fu) + 4 * d.count <= 0x40)) &&
         !g_count_io && !watched) {
         // to GXFIFO (most of a 3D game's DMA): each word straight to the geometry engine
-        uint32_t i = 0;
 #ifndef NDS_GX_TRACE
         if (ss == 4)                                // out of main RAM, one word after another: many at once
-            for (uint32_t w[256]; i < d.count;) {
-                const uint32_t a = s & ~3u, n = std::min({d.count - i, 256u, (0x400000u - (a & 0x3FFFFCu)) / 4});
+            for (uint32_t w[256]; i < d.count && (!by_fifo || gx_takes_dma());) {
+                const uint32_t a = s & ~3u, n = std::min({d.count - i, by_fifo ? 112u : 256u, (0x400000u - (a & 0x3FFFFCu)) / 4});
                 const uint8_t* p = bus9_main(a);
                 if (!p) break;
                 std::memcpy(w, p, n * 4);
@@ -163,10 +166,13 @@ static void dma_run(int cpu, int ch) {
                 s += n * 4;
             }
 #endif
-        for (; i < d.count; ++i, s += ss) { GXT(gxt_dma_at(cpu, ch, s);) gx_fifo(bus9_ld<uint32_t>(s & ~3u)); }
-        t += (uint32_t)(ds * (int32_t)d.count);
+        for (; i < d.count; ++i, s += ss) {
+            if (by_fifo && i % 112 == 0 && !gx_takes_dma()) break;
+            GXT(gxt_dma_at(cpu, ch, s);)
+            gx_fifo(bus9_ld<uint32_t>(s & ~3u));
+        }
+        t += (uint32_t)(ds * (int32_t)i);
     } else {
-    uint32_t i = 0;
 #ifndef NDS_GX_TRACE
     // out of main RAM or VRAM, or one value of it again and again, to main RAM, the palettes, VRAM or OAM: many at once
     if (cpu == 9 && ds == (int32_t)unit && (ss == ds || ss == 0) && (t - 0x05000000u < 0x03000000u || t >> 24 == 0x02) && !watched)
@@ -202,6 +208,7 @@ static void dma_run(int cpu, int ch) {
         }
 #endif
     for (; i < d.count; ++i) {
+        if (by_fifo && i % 112 == 0 && !gx_takes_dma()) break;
         GXT(gxt_dma_at(cpu, ch, s);)
         if (unit == 4) {
             uint32_t v = cpu == 9 ? bus9_ld<uint32_t>(s & ~3u) : nds7::ld32(s & ~3u);
@@ -215,6 +222,7 @@ static void dma_run(int cpu, int ch) {
     }
     GXT(gxt_dma_end();)
     d.src = s;
+    if (i < d.count) { d.dst = t; d.count -= i; return; }
     d.dst = dctl == 3 ? io_reg(cpu, base + 4) : t;
     uint32_t mode = dma_mode(cpu, ctl);
     if ((ctl & 0x200) && mode != 0) {

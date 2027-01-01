@@ -401,6 +401,7 @@ impl Cpp<'_> {
         put!(o, "{{ {pre}");
         match then {
             Then::Exception => put!(o, "{}arm_exception_return(c, {v}); return; }}", mark(SAVE_ASIDE)),
+            Then::Return if b.exchange.is_some() => put!(o, "c.pc = {key}; {}arm_exchange(c, sp_, lr_, at_); return; }}", mark(SAVE_ASIDE)),
             Then::Return if b.own_returns.is_empty() => put!(o, "c.pc = {key}; {}return; }}", mark(SAVE_ASIDE)),
             Then::Return => {
                 put!(o, "const uint32_t x = {key}; switch ({}) {{ {} }} c.pc = x; return; }}", unmoved("x"), self.cases(b, &b.own_returns));
@@ -662,6 +663,9 @@ impl Cpp<'_> {
         put!(o, "void {}(ArmContext& c) {{\n", name(key));
         self.begin(o, key);
         put!(o, "    ARM_GUARD(c, {});\n", b.index);
+        if b.exchange.is_some() {
+            o.push_str("    const uint32_t sp_ = c.r[13], lr_ = c.r[14]; uint32_t at_ = 0;\n");
+        }
         // (a context that is loaded later, or a jump by hand that comes back, goes on in the middle of the function: rare
         // ones, left as they are)
         LOCALS.set(b.regs && self.locals && self.moves.is_none() && b.landings.is_empty() && b.own_returns.is_empty());
@@ -676,6 +680,9 @@ impl Cpp<'_> {
                 put!(o, "    {}\n", still(b.index, &place(s.pc | b.thumb as u32)));
             }
             act.clear();
+            if let Some((_, to, sp)) = b.exchange.and_then(|e| e.kept).filter(|k| k.0 == s.pc) {
+                put!(o, "    at_ = {} + {sp};\n", reg(to));
+            }
             self.act(&mut act, b, s);
             let transfer = matches!(s.act, Act::Goto { .. } | Act::Leave { .. } | Act::Call { .. } | Act::Pc { .. });
             if s.cond == AL || act == ";" {
@@ -735,6 +742,13 @@ mod tests {
         let t = text(&[0xE3A0_0001, 0xE12F_FF1E], true);
         assert!(t.starts_with("void f_02000000(ArmContext& c) {\n    ARM_ENTER(c, 0x02000000u);\n    ARM_GUARD(c, 0);\n"), "{t}");
         assert!(t.contains("c.r[0] = 0x1u;") && t.contains("c.pc = arm_iw(c.r[14]); return;"), "{t}");
+    }
+
+    #[test]
+    fn a_change_of_coroutines_is_told() {
+        let t = text(&[0xE8A0_6FF0, 0xE8B1_6FF0, 0xE12F_FF1E], true);
+        assert!(t.contains("const uint32_t sp_ = c.r[13], lr_ = c.r[14]; uint32_t at_ = 0;") && t.contains("at_ = c.r[0] + 32;"), "{t}");
+        assert!(t.contains("arm_exchange(c, sp_, lr_, at_); return;"), "{t}");
     }
 
     #[test]

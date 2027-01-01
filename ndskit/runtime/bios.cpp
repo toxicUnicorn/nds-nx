@@ -89,7 +89,9 @@ void bios_irq(ArmContext& c) {
     c.r[14] = back;
     c.pc = 0;
     arm_call(c, cpu == 9 ? arm_iw(h) : h & ~3u);
-    if (c.pc != back) nds_fatal("ARM%d: the interrupt handler %08X returned to %08X", cpu, h, c.pc);
+    // (a handler that took a return address of its own on a condition and went to the game's by a jump: its return comes here,
+    // and what is there goes on until the BIOS's, as after any call)
+    if (c.pc != back) arm_bad_return(c, back);
     sp = c.r[13];
     for (int k = 0; k < 6; ++k) c.r[saved[k]] = ld32(cpu, sp + 4 * k);
     c.r[13] = sp + 24;

@@ -217,6 +217,8 @@ pub struct Body {
     pub own_returns: Vec<u32>,
     /// Return addresses of its calls to a context save, where a context loaded later comes back.
     pub landings: Vec<u32>,
+    /// It changes from one of the game's coroutines to another.
+    pub exchange: Option<crate::discover::Coroutines>,
     /// Blocks of words (ldm, stm, push, pop) move at once where memory lets them (Opts::blocks).
     pub blocks: bool,
     /// Registers and flags in variables of the function's own where they can be (Opts::regs).
@@ -899,7 +901,7 @@ pub fn lower(around: &Around, f: &Function) -> Result<Body, Unsupported> {
         steps.push(Step { pc: i.pc, check: false, label: labels.contains(&i.pc), cond: i.cond, act, next });
     }
     l.mark_checks(&flow, &mut steps, &landings);
-    Ok(Body { entry: f.entry, thumb: f.thumb, index: around.own[&f.key()], own_returns: l.own_returns, landings, blocks: around.opts.blocks, regs: around.opts.regs, steps })
+    Ok(Body { entry: f.entry, thumb: f.thumb, index: around.own[&f.key()], own_returns: l.own_returns, landings, exchange: crate::discover::exchange(around.mem, f), blocks: around.opts.blocks, regs: around.opts.regs, steps })
 }
 
 /// What was taken for a function is something else as it lies in the cartridge: a game may decipher a function

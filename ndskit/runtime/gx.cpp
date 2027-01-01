@@ -13,6 +13,9 @@
 // SWAP_BUFFERS waits for the VBlank: the commands that follow it wait in a
 // queue (GXSTAT shows the engine busy and the FIFO filling), then the
 // polygon and vertex lists go to the rendering engine and the queue runs.
+// The queue holds what the DS's does, 256 entries and the 4 ahead of them: a
+// CPU that gives more waits until there is room, as on the DS (nds_stall),
+// and a DMA in the FIFO's mode gives no more until it is below half full.
 // The rendering engine takes its lists, the 3D registers and the texture
 // memory at line 215 (render3d.h): what it draws is shown in the next frame.
 //
@@ -95,6 +98,11 @@ GXT(static uint32_t g_running;)                     // the command being run, by
 static std::vector<uint32_t> g_queue;
 static size_t g_queue_at, g_queue_end;
 static uint32_t g_queued;                           // how many commands that is
+// ... and as the DS counts them: an entry a parameter, one for a command without any; 4 of them are ahead of the FIFO
+static uint32_t g_entries;
+static constexpr uint32_t kPipe = 4, kFifo = 256;
+static uint32_t entries(uint32_t params) { return params ? params : 1; }
+static uint32_t fifo_level() { return g_entries > kPipe ? g_entries - kPipe : 0; }
 
 static constexpr uint8_t kParams[256] = {
     // 0x00
@@ -784,6 +792,7 @@ static void exec(uint32_t cmd, const uint32_t* p) {
 }
 
 static void fifo_irq();
+static constexpr size_t kMostQueued = 4u << 20;     // words
 
 static void run(uint32_t cmd, const uint32_t* p, uint32_t id) {
     (void)id;
@@ -794,12 +803,23 @@ static void run(uint32_t cmd, const uint32_t* p, uint32_t id) {
     GXT(gxt_ran(id, before, g_gx_count);)
 }
 
+static uint32_t g_wanted;                           // the entries of the command that waits for room
+static bool g_waits;                                // ... its CPU, maybe in the middle of a DMA, or of a word of packed commands
+static bool g_dma_later;                            // the FIFO's DMA was to be started meanwhile
+static bool no_room() { return g_swap_pending && g_entries + g_wanted > kFifo + kPipe; }
+
 // A whole command: now, or behind a swap.
 static void command(uint32_t cmd, const uint32_t* p) {
     uint32_t id = 0;
     GXT(id = gxt_command(cmd);)
     if (g_swap_pending) {
+        g_wanted = entries(kParams[cmd & 0xFF]);
+        if (__builtin_expect(no_room(), 0)) { g_waits = true; nds_stall(no_room); g_waits = false; }
+    }
+    if (g_swap_pending) {
         const uint32_t n = kParams[cmd & 0xFF];
+        // (only a DMA started by the display gives more than there is room for: it has no CPU to keep waiting)
+        if (__builtin_expect(g_queue_end > kMostQueued, 0)) nds_fatal("3D: %u commands wait for a swap", g_queued);
         if (__builtin_expect(g_queue_end + 2 + kLongest > g_queue.size(), 0)) g_queue.resize(std::max<size_t>(1024, 2 * g_queue.size()));
         uint32_t* w = &g_queue[g_queue_end];
         *w++ = (cmd & 0xFF) | n << 8;
@@ -807,6 +827,7 @@ static void command(uint32_t cmd, const uint32_t* p) {
         put_words(w, p, n);
         g_queue_end += 1 + n;
         ++g_queued;
+        g_entries += entries(n);
         fifo_irq();                                 // (no longer below half, or empty: its request may go)
         return;
     }
@@ -951,7 +972,7 @@ static void port_write(uint32_t cmd, uint32_t v) {
 static uint32_t gxstat() {
     uint32_t v = g_stat & 0xC0000002u;
     v |= (g_front.sp_pos & 31) << 8 | (g_front.sp_proj & 1) << 13 | (uint32_t)g_front.error << 15;
-    uint32_t n = (uint32_t)std::min<uint32_t>(g_queued, 256);
+    uint32_t n = std::min(fifo_level(), kFifo);
     v |= n << 16;
     if (n < 128) v |= 1u << 25;
     if (n == 0) v |= 1u << 26;
@@ -960,7 +981,7 @@ static uint32_t gxstat() {
 }
 
 static void fifo_irq() {
-    uint32_t m = g_stat >> 30, n = g_queued;
+    uint32_t m = g_stat >> 30, n = fifo_level();
     bool set = nds_cpu(9).iflags & (1u << 21);
     if ((m == 1 && n < 128) || (m == 2 && n == 0)) { if (!set) nds_irq_raise(9, 21); }   // (counted once a rise)
     else if (set) {     // its request is a level: gone with its cause (melonDS)
@@ -1030,6 +1051,7 @@ void gx_vblank() {
         uint32_t id = 0;
         GXT(id = *++w; ++g_queue_at;)
         --g_queued;
+        g_entries -= entries(n);
         g_queue_at += 1 + n;
         run(cmd, w + 1, id);                        // (which adds nothing to the queue)
     }
@@ -1038,10 +1060,18 @@ void gx_vblank() {
     g_queue_end -= g_queue_at;
     g_queue_at = 0;
     if (g_deferred) show();
+    // (one that waited for the FIFO to be below half full; not inside of a DMA or a word that is not over: that goes on first)
+    if (g_waits) g_dma_later = true;
+    else dma_event(9, 7);
     fifo_irq();
 }
 
-void gx_line() { fifo_irq(); }
+bool gx_takes_dma() { return !g_swap_pending || fifo_level() < kFifo / 2; }
+
+void gx_line() {
+    if (g_dma_later && !g_waits) { g_dma_later = false; dma_event(9, 7); }
+    fifo_irq();
+}
 void gx_fifo_irq() { fifo_irq(); }
 
 static uint16_t r16(uint32_t a) { uint16_t v; std::memcpy(&v, &g_regs[a - 0x04000320u], 2); return v; }
@@ -1163,6 +1193,7 @@ void gx_reset() {
     M.error = false;
     if (g_deferred) g_back = g_front;
     g_stat = 0;
+    g_waits = g_dma_later = false;
     D.viewport[0] = 0; D.viewport[1] = 0; D.viewport[2] = 255; D.viewport[3] = 191;
     D.prim = -1;
     D.full = false;
@@ -1177,7 +1208,7 @@ void gx_reset() {
     g_swap_pending = false;
     g_queue.clear();
     g_queue_at = g_queue_end = 0;
-    g_queued = 0;
+    g_queued = g_entries = 0;
     g_cur = -1; g_ncmds = 0;
     std::memset(g_port_got, 0, sizeof g_port_got);
 }

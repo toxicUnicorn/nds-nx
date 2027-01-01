@@ -30,7 +30,7 @@ GX = os.path.join(RT, "gx.cpp")
 FLAGS = ["-std=gnu++20", "-DNDS_NO_DEBUG", "-I" + RT]
 LIMIT = 300
 # what was seen with these seeds, whichever way (another number: the geometry itself, or the made-up game, is another)
-SEEDS, SUM = "1-60", "13D618D6"
+SEEDS, SUM = "1-60", "8B4624B0"
 
 # (what, its text in gx.cpp, what is put there, the run that must see it: "" plain, or a sanitizer)
 FAULTS = [
@@ -150,7 +150,7 @@ def main():
                 return what, None, "its place is no longer in gx.cpp"
             text = whole.replace(old, new)
             if how == "late":                           # (the swap's mark goes behind the commands that waited for it)
-                last = "    if (g_deferred) show();\n    fifo_irq();\n}\n"
+                last = "    if (g_deferred) show();\n    // (one that waited "
                 if text.count(last) != 1:
                     return what, None, "its place is no longer in gx.cpp"
                 text = text.replace(last, "    journal(kSwap, 0, kNone);\n    g_swap_at = g_given;\n" + last)

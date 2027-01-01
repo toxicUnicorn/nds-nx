@@ -27,6 +27,7 @@ void arm_call_unknown(ArmContext& c, uint32_t key) { fail(c, "call to a non-entr
 void arm_interpreting(ArmContext& c, uint32_t key) { (void)c; (void)key; }
 void nds_trail(int cpu, const char* what, uint32_t a, uint32_t b) { (void)cpu; (void)what; (void)a; (void)b; }
 void arm_context_saved(ArmContext& c) { (void)c; }
+void arm_exchange(ArmContext&, uint32_t, uint32_t, uint32_t) {}
 void arm_exception_return(ArmContext& c, uint32_t target) { arm_restore_cpsr(c, target); }
 
 static uint32_t g_cp15[8][16][16][8];

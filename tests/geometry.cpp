@@ -31,6 +31,9 @@ bool gpu2d_capture_soon() { return false; }
 bool gpu2d_abandoned() { return false; }
 int g_worker_faulty;                                // (no thread breaks down in here: tests/workers.py)
 void nds_worker_check_now() {}
+void nds_fatal(const char* fmt, ...) { std::fprintf(stderr, "%s\n", fmt); std::abort(); }
+void dma_event(int, int) {}
+void nds_stall(bool (*held)()) { while (held()) gx_vblank(); }       // (the CPU waits for room: the VBlank comes)
 
 // ---- the other threads: they take work when there is some, late on purpose ---------------------------
 static std::atomic<bool> quit{false};

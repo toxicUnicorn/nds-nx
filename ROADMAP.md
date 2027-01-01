@@ -60,6 +60,19 @@ Performance and stability. The evidence is in the [review](REVIEW.md), the limit
 | KAN-532, KAN-533 | Faults on any thread, little memory, stacks that grow | Seen on the Switch in 11 games and ten faults put in. Ninja Gaiden's reported crash is not confirmed as mended |
 | Production build | The installer, the players' program and the game it makes | Checked on the PC, the installer by its twin with another application id. That game ran and ended normally on the Switch |
 
+## v1.1.1 · Compatibility and accuracy, not released
+
+Faults that the 48 games of 31 December 2026 showed. All are mended by the DS's mechanism, none by the game ([review](REVIEW.md)).
+
+| Issue | Task | Status |
+|---|---|---|
+| KAN-537 | The 3D's command queue has a limit, as on the DS | Seen on the Switch |
+| KAN-538 | A save chip of 512 bytes is known by the first read | Seen on the Switch in three games of seven, but for loading a save |
+| KAN-539 | A return put together by an interrupt handler | Seen on the Switch |
+| KAN-540, KAN-541 | A game's own coroutines | On the PC only |
+| KAN-542 | Polygons on the far plane | On the PC only |
+| KAN-543 | Both screens shown from captures | Measured on the Switch |
+
 ## GNU/Linux · Graphical client and installation
 
 **Planned after v1.0.** The date and the release number are open. The proposal for the first build is x86_64, a portable archive and installation for the current user. The work is independent of Lua. It is ready when, on a clean system, a user opens the client from the graphical menu, chooses their own dump, gets an NRO and copies it to the SD card or sends it over FTP.

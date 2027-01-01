@@ -46,7 +46,7 @@ fail at the case it names, and passes only then.
                   and load of the SDK's form: each takes up the context it should, and the runtime's threads (each
                   with its host stack) do not grow with them: some are left for good after a save, some end
   own_switch, own_context, own_mode, own_escape, near_save, own_itcm, own_nowhere, own_many,
-  far_jump, own_tasks, own_ring
+  far_jump, own_tasks, own_ring, own_blocks
                   threads and exception returns that are not the SDK's
                   (tests/roms_threads.py says each)
   memory_map      across the alignment, repetitions and ends of each memory, the DTCM over main RAM, on each CPU
@@ -60,9 +60,11 @@ fail at the case it names, and passes only then.
   dma_blocks      many words at once to VRAM, OAM and the palettes, by DMA and stm: over pages, banks and their ends
   dma_modes       DMA at HBlank, to GXFIFO, for the ARM7's card, a count of 0, and those that wait for what is not there
   irq_masks       a request behind IME, IE or the CPSR waits, and is taken once; two are taken one after the other
+  irq_own_way     a handler whose jump to the interrupt's function is a call every other time (its lr set on a condition)
   ipc_sync_irq    IPCSYNC's nibble and its interrupt, both ways, allowed and not
   ipc_queue_9to7  the IPC FIFO at its ends: 16 words, a 17th, emptied, read once more, cleared, off; and _7to9
   gx_fifo_level   the GXFIFO's interrupt below half full: with 64 commands waiting, 200, and after them
+  gx_fifo_full    the GXFIFO full behind a swap: the CPU waits for room, its DMA too, one in the FIFO's mode goes in parts
   wramcnt_refused the shared WRAM given to the ARM9, which the runtime cannot do: it stops at once and says so
   long_branch     Thumb: a function that goes on, by a bl, in a tail of its own past its end, which returns for it
                   after a call and a branch over 30 instructions; and calls by bl to a leaf of the same size"""
@@ -1041,11 +1043,12 @@ TESTS = {f.__name__: f for f in (literal_write, unaligned, code_copy, dma_code, 
                                  mmem_capture, card_dma, card_dma_other, card_owner, vcount_write, vcount_irq,
                                  timer_dma_fifo, thread_reuse, long_branch, roms_threads.own_switch, roms_threads.own_context,
                                  roms_threads.own_mode, roms_threads.own_escape, roms_threads.near_save,
-                                 roms_threads.own_itcm, roms_threads.own_nowhere, roms_threads.own_many, roms_threads.far_jump, roms_threads.own_tasks, roms_threads.own_ring,
+                                 roms_threads.own_itcm, roms_threads.own_nowhere, roms_threads.own_many, roms_threads.far_jump, roms_threads.own_tasks, roms_threads.own_ring, roms_threads.own_blocks,
                                  roms_memory.memory_map, roms_memory.mmio_width, roms_memory.vram_banks, roms_memory.maths,
                                  roms_memory.nothing_there, roms_memory.wramcnt_refused, roms_events.timer_rules,
                                  roms_events.dma_units, roms_events.dma_tcm, roms_events.dma_blocks, roms_events.dma_modes, roms_events.irq_masks, roms_events.ipc_sync_irq,
-                                 roms_events.ipc_queue_9to7, roms_events.ipc_queue_7to9, roms_events.gx_fifo_level)}
+                                 roms_events.ipc_queue_9to7, roms_events.ipc_queue_7to9, roms_events.gx_fifo_level,
+                                 roms_events.gx_fifo_full, roms_events.irq_own_way)}
 # the negative controls: a cartridge with a fault put in, which must be seen (its option "fails" says at which case)
 TESTS.update({name: functools.partial(f, *(how or [True])) for name, f, *how in (
     ("memory_map: the ARM9's ldrh on the ARM7", roms_memory.memory_map),
@@ -1061,7 +1064,9 @@ TESTS.update({name: functools.partial(f, *(how or [True])) for name, f, *how in 
     ("irq_masks: IE left on", roms_events.irq_masks),
     ("ipc_sync_irq: no request sent", roms_events.ipc_sync_irq),
     ("ipc_queue_9to7: a word left out", roms_events.ipc_queue_9to7),
-    ("gx_fifo_level: 100 commands for 200", roms_events.gx_fifo_level))})
+    ("gx_fifo_level: 100 commands for 200", roms_events.gx_fifo_level),
+    ("gx_fifo_full: a command more than were given", roms_events.gx_fifo_full),
+    ("irq_own_way: a return more", roms_events.irq_own_way))})
 
 
 def cartridge(name, arm9, arm7):

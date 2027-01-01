@@ -352,6 +352,9 @@ struct Thread {
     bool left;                          // switched away from by an exception return (arm_exception_return)
     bool restart;                       // taken again for a new thread: to its base, then to its key
     std::vector<std::pair<const uint32_t*, uint32_t>> landings;   // of the calls in it that wait for one (ArmLanding)
+    // one of the game's own coroutines, left by arm_exchange and not gone back to since: its sp and lr, and where its sp lies
+    bool own;
+    uint32_t own_sp, own_lr, own_at;
     size_t stack;                       // the host's, in bytes
     int nested;                         // places the analysis did not know, run one within another (arm_bad_return)
 };
@@ -446,9 +449,12 @@ static void forget_threads(int cpu) {
 }
 
 static Thread* new_thread(int cpu, uint32_t key) {
+    // (a coroutine whose sp is no longer where it was put is gone: its block is another's now)
+    for (Thread* t : g_threads[ci(cpu)])
+        if (uint32_t sp; t->own && !(nds_mem_read(cpu, t->own_at, &sp, 4) && sp == t->own_sp)) t->own = false;
     for (int k = 0; k < 2; ++k) {
         for (Thread* t : g_threads[ci(cpu)])
-            if (t->left && !t->saved && !t->restart && t != g_cur[ci(cpu)]) {
+            if (t->left && !t->saved && !t->own && !t->restart && t != g_cur[ci(cpu)]) {
                 t->restart = true;
                 t->key = key;
                 ++g_restarts[ci(cpu)];
@@ -542,6 +548,49 @@ static void switch_to(int cpu, Thread* t, uint32_t key) {
     g_cur[ci(cpu)] = t;
     nds_trace("ARM%d: to thread %d at %08X", cpu, t->num, key);
     coro_switch(t->co);
+}
+
+// A game's own change of coroutines: each has a host stack, as the SDK's threads have, but the CPU's time goes on with no break
+// (it is a call and a return, no rescheduling).
+void arm_exchange(ArmContext& c, uint32_t sp, uint32_t lr, uint32_t at) {
+    ARM_NO_TRIAL();
+    const int cpu = c.cpu;
+    Thread* self = g_cur[ci(cpu)];
+    if (!self) return;
+    Thread* t = nullptr;
+    for (Thread* o : g_threads[ci(cpu)])
+        if (o != self && o->own && o->own_sp == c.r[13] && o->own_lr == c.r[14]) t = o;
+    if (!t) {
+        if (!at) return;                                // (a longjmp, or a way back of a kind not known here)
+        if (c.r[13] == sp && c.r[14] == lr) {           // (to itself)
+            if (c.pc != arm_iw(lr) && at_return(cpu, c.pc)) c.pc = arm_iw(lr);
+            return;
+        }
+        // (neither left here before nor the beginning of one: found as any return that goes elsewhere, arm_bad_return)
+        if (!arm_lookup(cpu, c.pc)) return;
+    }
+    for (Thread* o : g_threads[ci(cpu)])                // (one that was left at this very place is gone)
+        if (o != self && o != t && o->own && o->own_sp == sp) o->own = false;
+    self->own = at != 0;
+    self->left = true;
+    self->own_sp = sp;
+    self->own_lr = lr;
+    self->own_at = at;
+    if (!t) t = new_thread(cpu, c.pc);
+    t->own = false;
+    if (!t->restart) t->left = false;
+    t->key = c.pc;
+    stack_check();
+    g_cur[ci(cpu)] = t;
+    const int mine = perf_to(cpu == 9 ? PERF_ARM9 : PERF_ARM7);
+    coro_switch(t->co);
+    perf_to(mine);
+    self->left = false;
+    if (self->restart) {                                // (gone, and taken for a new one)
+        self->restart = false;
+        throw ThreadRestart{};
+    }
+    if (c.pc != arm_iw(lr) && at_return(cpu, c.pc)) c.pc = arm_iw(lr);      // (to its place in the change itself, a `bx lr`)
 }
 
 void arm_context_saved(ArmContext& c) {
@@ -796,6 +845,19 @@ void nds_spend(ArmContext& c, uint64_t ticks) {
     NdsCpu& cpu = nds_cpu(c.cpu);
     cpu.time += ticks;
     if (cpu.time >= g_qend) yield();
+}
+
+void nds_stall(bool (*held)()) {
+    if (!g_running) return;
+    NdsCpu& cpu = nds_cpu(g_running);
+    const int i = ci(cpu.id);
+    give_back(cpu);
+    cpu.time += (uint64_t)(g_budget_start[i] - cpu.c.budget) * (cpu.id == 9 ? g_cfg.ticks9 : g_cfg.ticks7);
+    cpu.c.budget = g_budget_start[i] = kBudget;
+    while (held()) {
+        cpu.time = std::max(cpu.time, g_qend);      // (an interrupt asked for meanwhile is taken at the next safe point)
+        yield();
+    }
 }
 
 void nds_stop(const char* why) { if (!g_stop) g_stop = why; }

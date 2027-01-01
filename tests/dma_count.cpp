@@ -62,6 +62,7 @@ void nds_event_set(int, NdsEventFn) {}
 void nds_once(const char* what, uint32_t, const char*, ...) { never(what); }
 void nds_trace(const char*, ...) {}
 void gx_fifo(uint32_t) { never("gx_fifo"); }
+bool gx_takes_dma() { never("gx_takes_dma"); }
 void gx_fifo_block(const uint32_t* w, uint32_t n) { for (uint32_t k = 0; k < n; ++k) gx_fifo(w[k]); }
 void gpu2d_mmem_line(int) { never("gpu2d_mmem_line"); }
 bool cart_word_ready(int) { never("cart_word_ready"); }

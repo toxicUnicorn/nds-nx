@@ -21,12 +21,14 @@ their shape (machine.cpp, discover.rs: saves_itself), and a program may have its
   own_tasks       three tasks with a stack each, which a loop goes to in turn by a change of stacks of the game's own, and
                   which come back to it from two calls deep, %d times in all: nor does it here
   own_ring        three such tasks that go to one another in a ring, by one function for all and from one place, so that
-                  each comes back to the address the others wait at, with another sp"""
+                  each comes back to the address the others wait at, with another sp
+  own_blocks      three that keep their registers, sp and lr in a block each, %d times round: two begin, give way and end, and
+                  are made again, one keeps its pc too: a host stack each, and no more of them, nothing interpreted"""
 from roms_memory import cartridge_of
 from romkit import BASE7, BASE9, EQ, GE, IE, IF, IME, LT, NE, SHARED, Cases, Prog, call, idle7
 
 TURNS, JUMPS = 3000, 60000
-__doc__ %= (TURNS, JUMPS, JUMPS)
+__doc__ %= (TURNS, JUMPS, JUMPS, JUMPS // 3)
 STACK = 0x02340000
 SVC, SYS = 0xD3, 0xDF                                   # interrupts off
 
@@ -630,3 +632,99 @@ def own_many():
     a.bx(14)
     a.pool()
     return a, idle7(), {"log_not": r"thread ([4-9]\d|\d{3,}) starts at"}
+
+
+def own_blocks():
+    """Coroutines kept in a block each (discover.rs, exchange). Two that are begun, go back by an address out of memory and
+    end, every fourth time, by a way that keeps nothing, and are made again; one of the other form, that keeps its pc."""
+    a = Prog(BASE9)
+    main, now, other = SHARED + 0x100, SHARED + 0x180, SHARED + 0x200      # (who is here: from, to)
+    blocks, last = [SHARED + 0x300 + 0x40 * k for k in range(2)], SHARED + 0x400
+    turns = JUMPS // 3
+    for k in range(3):
+        a.put(SHARED + 4 * k, 0)
+        a.put(blocks[k] + 32 if k < 2 else last + 32, STACK + 0x1000 * k)
+        a.li(1, "begin%d" % k)
+        a.li(0, blocks[k] + 36 if k < 2 else last + 40)
+        a.str_(1, 0)
+    a.li(4, turns)
+    a.dp("mov", 5, 0, imm=5)
+    a.dp("mov", 6, 0, rm=13)
+    a.label("loop")
+    for k, at in enumerate(blocks):
+        a.li(0, main)
+        a.li(1, at)
+        call(a, "enter")
+        a.dp("cmp", 0, 0, imm=1)                        # over: made again
+        a.b("on%d" % k, cond=NE)
+        a.put(at + 32, STACK + 0x1000 * k)
+        a.li(1, "begin%d" % k)
+        a.li(0, at + 36)
+        a.str_(1, 0)
+        a.label("on%d" % k)
+    a.li(1, other)
+    a.li(2, last)
+    call(a, "swap")
+    a.dp("sub", 4, 4, imm=1, s=True)
+    a.b("loop", cond=NE)
+    a.dp("sub", 6, 6, rm=13)
+    for k in range(3):
+        a.li(0, SHARED + 4 * k)
+        a.ldr(7 + k, 0)
+    a.finish([(4, 0, "eq"), (5, 5, "eq"), (6, 0, "eq"), (7, turns // 4 * 3, "eq"), (8, turns // 4 * 6, "eq"), (9, turns, "eq")])
+    for k in range(3):
+        a.label("begin%d" % k)
+        a.word(0xE92D41F0)                              # push {r4-r8, lr}
+        a.dp("mov", 4, 0, imm=3)
+        a.li(5, SHARED + 4 * k)
+        a.dp("mov", 8, 0, imm=k + 1 if k < 2 else 1)
+        a.label("more%d" % k)
+        a.ldr(0, 5)
+        a.dp("add", 0, 0, rm=8)
+        a.str_(0, 5)
+        call(a, "deep%d" % k)
+        if k < 2:
+            a.dp("sub", 4, 4, imm=1, s=True)
+            a.b("more%d" % k, cond=NE)
+            call(a, "over")
+        else:
+            a.b("more%d" % k)
+        a.label("deep%d" % k)
+        a.word(0xE92D4008)                              # push {r3, lr}
+        if k < 2:
+            call(a, "give")
+        else:
+            a.li(1, last)
+            a.li(2, other)
+            call(a, "swap")
+        a.word(0xE8BD8008)                              # pop {r3, pc}
+    a.pool()
+    a.label("enter")
+    a.li(12, now)
+    a.str_(0, 12)
+    a.str_(1, 12, 4)
+    a.word(0xE8A06FF0)                                  # stmia r0!, {r4-r11, sp, lr}
+    a.word(0xE8B16FF0)                                  # ldmia r1!, {r4-r11, sp, lr}
+    a.bx(14)
+    a.label("give")
+    a.li(12, now)
+    a.dp("mov", 0, 0, imm=0)
+    a.ldr(1, 12, 4)
+    a.word(0xE8A16FF0)
+    a.ldr(1, 12)
+    a.word(0xE8B16FF0)
+    a.bx(14)
+    a.label("over")
+    a.li(12, now)
+    a.dp("mov", 0, 0, imm=1)
+    a.ldr(1, 12)
+    a.word(0xE8B16FF0)
+    a.bx(14)
+    a.label("swap")
+    a.word(0xE8816FF0)                                  # stmia r1, {r4-r11, sp, lr}
+    a.word(0xE28F3004)                                  # add r3, pc, #4
+    a.word(0xE5813028)                                  # str r3, [r1, #40]
+    a.word(0xE892EFF0)                                  # ldmia r2, {r4-r11, sp, lr, pc}
+    a.bx(14)
+    a.pool()
+    return a, idle7(), {"log_not": r"thread \d+ starts|not known beforehand"}
