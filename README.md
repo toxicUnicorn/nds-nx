@@ -24,6 +24,8 @@ The idea and the look of the menus come from [3ds-nx](https://github.com/Olmectr
 >
 > - **On the Switch:** results depend on the game and the build. The [compatibility table](https://github.com/toxicUnicorn/nds-nx/blob/main/COMPATIBILITY.md) shows which
 >   build each game was played with.
+> - **v1.1.1:** compatibility. Games that crashed, hung or stopped at their save now run, by automatic runs of some three minutes
+>   on the Switch: Need for Speed: Most Wanted, Diddy Kong Racing DS, Final Fantasy Tactics A2, Dementium II and others.
 > - **v1.1.0:** performance and stability. In automatic runs on the Switch, handheld at 5x and stock clocks, 38 games averaged about
 >   60 FPS. The runs were short and mostly of a game's beginning; docked mode, 6x and sound were not tested.
 > - **v1.0.4:** a fix for games built by the Windows program that crash as they start. Checked on the PC, not yet on the console.
@@ -307,9 +309,9 @@ The architecture: static recompilation (AOT), an interpreter for code that was n
 of the game (PGO). A profile is there for speed, and a game does not need one to run. There will be
 no JIT.
 
-None of this is in v1.1.0:
+None of this is in v1.1.1:
 
-1. More of each game on the console: docked mode, 6x, sound and long play, where the automatic runs of v1.1.0 did not go.
+1. More of each game on the console: docked mode, 6x, sound and long play, where the automatic runs did not go.
 2. Hardware accuracy and speed, by what those runs show, each fix with a small test of its own.
 3. Analog control and Lua scripts for controls, then scripts from the community.
 4. The window and a package for GNU/Linux.

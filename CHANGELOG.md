@@ -4,9 +4,12 @@
 
 What each version changed, newest first. How each game plays: [COMPATIBILITY.md](COMPATIBILITY.md).
 
-## Not released yet
+## 1.1.1 (1 January 2027)
 
-To have these, build your games again with the version that will carry them.
+**Compatibility and accuracy.** Install 1.1.1 and **build your games again**: updating nds-nx alone changes nothing in a
+`.nro` built earlier. The saves on the card stay.
+
+Faults that 57 more games showed. Each is mended for any game, none by its name.
 
 - A game that gives the 3D more commands than the DS's queue holds now waits for room, as on the DS. Need for Speed: Most
   Wanted hung, and the console with it.
@@ -18,6 +21,13 @@ To have these, build your games again with the version that will carry them.
   Tactics A2, X-Men Origins: Wolverine.
 - Polygons on the far plane, such as a flat map, are no longer missing above 1x: Civilization Revolution had black squares.
 - A game that shows both screens from captured pictures no longer shakes above 1x: Big Hero 6.
+- More of a game's code is translated ahead of time: jumps whose address comes by several paths or from a table of addresses,
+  and Thumb functions that return by `mov pc, lr`. C.O.P.: The Recruit fell to 40 FPS as it loaded and in its films, and now
+  averages 60.
+
+Tested: automatic runs of about three minutes on the Switch, handheld, at 5x and stock clocks, mostly of a game's beginning. The
+mended games and nine new ones averaged about 60 FPS with no crash ([table](COMPATIBILITY.md)). No game was played
+through. Docked mode, 6x and sound were not tested; a save was seen to load in Dora alone.
 
 ## 1.1.0 (31 December 2026)
 

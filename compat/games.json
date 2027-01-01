@@ -2555,10 +2555,10 @@
     "game_code": "BDUE",
     "region": "USA",
     "revision": 0,
-    "build": "fe1b447 (unreleased)",
+    "build": "v1.1.1",
     "tested_at": "2027-01-01",
     "status": "playable",
-    "fps_average": 54.4,
+    "fps_average": 60.0,
     "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
     "overclock": false,
@@ -2566,15 +2566,13 @@
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 2.9 min: the opening films and the first task in the city. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.",
-      "60 FPS in play, 40 to 59 while it loads and in its films: a part of its code is interpreted there."
+      "An automatic run on the console, 2.7 min: the opening films and the first task in the city. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 2,9 хв: вступні ролики й перше завдання в місті. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри.",
-      "У самій грі 60 FPS, під час завантажень і в роликах 40–59: частину її коду там виконує інтерпретатор."
+      "Автоматичний прогін на консолі, 2,7 хв: вступні ролики й перше завдання в місті. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
-    "minutes": 2.9,
+    "minutes": 2.7,
     "depth": "start"
   },
   {

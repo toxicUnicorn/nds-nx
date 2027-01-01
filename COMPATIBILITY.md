@@ -11,7 +11,7 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 | Game | Code | Status | Seen | FPS | Graphics | Audio | Saves | Resolution | Build | Date |
 |---|---|---|---|---|---|---|---|---|---|---|
 | Brain Age: Train Your Brain in Minutes a Day! | ANDE USA | 🟢 Playable | start of the game, 2.5 min, automatic run | 60 (1% low 56.5) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| C.O.P.: The Recruit | BDUE USA | 🟢 Playable | start of the game, 2.9 min, automatic run | 54.4 | ✅ | — | — | handheld (5x) | `fe1b447 (unreleased)` | 2027-01-01 |
+| C.O.P.: The Recruit | BDUE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.1` | 2027-01-01 |
 | Call of Duty: Black Ops | BDYE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 59.9 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 | Call of Duty: Modern Warfare 3: Defiance | B5BE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 | Call of Duty: Modern Warfare: Mobilized | C62E USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `fe1b447 (unreleased)` | 2027-01-01 |
@@ -114,8 +114,7 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 - An automatic run on the console, 2.5 min: the menus, how the training is explained and a brain age check. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
 
 **C.O.P.: The Recruit**
-- An automatic run on the console, 2.9 min: the opening films and the first task in the city. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
-- 60 FPS in play, 40 to 59 while it loads and in its films: a part of its code is interpreted there.
+- An automatic run on the console, 2.7 min: the opening films and the first task in the city. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
 
 **Call of Duty: Black Ops**
 - An automatic run on the console, 2.7 min: the menu and the start of the training ground. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
