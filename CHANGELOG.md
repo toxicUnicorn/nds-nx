@@ -12,6 +12,7 @@ To have these, build your games again with the version that will carry them.
   Wanted hung, and the console with it.
 - A save chip of 512 bytes is recognised by the game's first read, not its first write: Dora's Big Birthday Adventure, Big
   Hero 6, Captain America and Modern Warfare: Mobilized said that their save could not be used.
+- A game that talks to the save chip by itself no longer waits for ever for it to be free: Dementium II showed a white screen.
 - An interrupt handler that puts its return address together in a way of its own no longer ends the game: Diddy Kong Racing DS.
 - Games with a scheduler of their own written in assembly no longer end with a fault or fill the stack: Final Fantasy
   Tactics A2, X-Men Origins: Wolverine.

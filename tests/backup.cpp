@@ -1,7 +1,7 @@
 // tests/backup.py's program: the cartridge's backup memory (cart.cpp, whole, in here) driven byte by byte as the SDK does it.
 //   backup DIR CHIP WHAT...     DIR: where the save is, as it was left; CHIP: 512, 8k, 32k (FRAM), 64k, flash
 //   WHAT, in order: probe (the SDK's first read, of one byte), read (512 bytes from 0, told as their sum), upper (16 from the
-//   chip's second half), write:N (N pages from 0, of the chip's own size), short (12 bytes), check:N (they are there), end
+//   chip's second half), bits (what AUXSPICNT keeps of FFFF), write:N (N pages from 0, of the chip's own size), short (12 bytes), check:N (they are there), end
 // Each line: what was done and what came of it; "FAILED" where a byte is not what was written.
 #include CART_SOURCE
 #include <cstdarg>
@@ -56,7 +56,11 @@ int main(int argc, char** argv) {
         const std::string what = w.substr(0, colon);
         const uint32_t n = colon == std::string::npos ? 0 : (uint32_t)std::atoi(w.c_str() + colon + 1), bytes = n * c->page;
         if (what == "probe") std::printf("first %02X\n", read(*c, 0, 1)[0]);
-        else if (what == "read" || what == "upper") {
+        else if (what == "bits") {
+            cart_write(9, 0x040001A0, 0xFFFF, 2);
+            std::printf("bits %04X\n", cart_read(9, 0x040001A0, 2));
+            cart_write(9, 0x040001A0, 0, 2);
+        } else if (what == "read" || what == "upper") {
             uint32_t s = 0;
             const bool upper = what == "upper";
             for (uint8_t v : read(*c, upper ? c->size / 2 : 0, upper ? 16 : 256)) s = s * 31 + v;

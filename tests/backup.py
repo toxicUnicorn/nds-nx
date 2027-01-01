@@ -79,6 +79,9 @@ def main():
             run(d, chip, "probe", "read", "upper", "end")
             check(chip + ", only read: the file is the same", file(d) == whole, True)
             check(chip + ", only read: nothing beside it", sorted(os.listdir(d)), ["game.nds", "game.sav"])
+        # AUXSPICNT: the speed, the hold, the slot's mode, interrupt and enable are kept; "busy" (bit 7) is the chip's to say (GBATEK),
+        # and a game that writes FFFF there and waits for it to go waits no more
+        check("AUXSPICNT written with FFFF", run(folder(), "8k", "bits").splitlines()[:1], ["bits E043"])
         # 512 bytes, read before anything is written, and written by less than a page: what it gave is not taken for its address
         d = folder()
         said = run(d, "512", "probe", "read", "upper")

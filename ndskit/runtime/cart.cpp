@@ -431,7 +431,7 @@ void cart_write(int cpu, uint32_t a, uint32_t v, int size) {
     switch (off) {
     case 0xA0:                                      // the chip is released after a byte sent without hold,
         if ((g_auxcnt & 0x2040) == 0x2040 && !(v & 0x2000)) backup_deselect();   // or when serial mode ends
-        g_auxcnt = (uint16_t)v;
+        g_auxcnt = v & 0xE043;                      // (the others are not there, and "busy", bit 7, is only read)
         return;
     case 0xA2:
         if (g_auxcnt & 0x2000) {
