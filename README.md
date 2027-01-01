@@ -294,7 +294,7 @@ More: [ARCHITECTURE.md](ARCHITECTURE.md).
 | `client/` | The first window (Python, PySide6), kept for reference. The Rust program still takes its cartridge picture and USB script from here |
 | `installer/` | The Windows installer (Inno Setup), built by `tools/package.py` |
 | `tools/` | Also the Switch tools without root (`get_toolchain.py`), the cartridge's name and icon (`rominfo.py`) |
-| `tools/switch_logs.py` | The games' logs from the console: each game's speed and how it ended, two sets compared, one scene measured several times (`runs`), imported into `compat/games.json` |
+| `tools/switch_logs.py` | The games' logs from the console: each game's speed and how it ended, two sets compared, one scene measured several times (`runs`), the code the recompiler missed and what it cost (`missed`), imported into `compat/games.json` |
 | `platform/headless/` | A game with no window: measure speed and compare builds (checksums of the picture and memory) |
 | `tests/`, `core/tests/`, `tools/validate.py` | Checks: instructions, the functions found, small cartridges, fuzzing, pictures, the build; the core against ndskit; whole games. Each of them: [ARCHITECTURE.md](ARCHITECTURE.md) |
 | `tests/check.py` | All the checks in one run: the set for every change, `--full` before a release |

@@ -104,7 +104,7 @@ The lines that ran and what was compared are two things. What the checks do not 
 | the Switch's renderer | 0 | 4 | the depth test "equal" near the edge of its room |
 | 2D colours and 3D jobs | 0 | 3 | melonDS's rounding (without melonDS, as on GitHub: 65 not compared, 1 left out) |
 | fuzzing, seeds 1-4; 5-32 | 4; 51 | 0 | functions with no call to compare |
-| the programs that measure speed | 2 | 1 | hardware in every call; `NDS_PERF` misses entries (KAN-374) |
+| the programs that measure speed | 2 | 0 | hardware in every call |
 | Rust: the core | 0 | 1 | a property that is false on purpose |
 
 A case that goes and another that comes are not told apart: the number is held, not the names.

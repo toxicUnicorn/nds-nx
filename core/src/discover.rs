@@ -1432,6 +1432,7 @@ impl<'a> Program<'a> {
             let mut new = self.pointer_seeds();
             new.extend(self.prologue_seeds());
             new.extend(self.crossing_seeds());
+            new.extend(self.thread_seeds());
             new.retain(|p| self.entry(p.0).is_none() && !self.refused.contains(&p.0));
             self.guessed.extend(new.iter().map(|p| p.0));
             if new.is_empty() || self.entries.len() == last {
@@ -1788,6 +1789,58 @@ impl<'a> Program<'a> {
         out
     }
 
+    /// The routines of threaded code. Each ends by going on to the next along a list that is not the stack (`ldm lr!, {r8-r10,
+    /// pc}`, `ldr pc, [rL], #4`): nothing calls them, and what points at them is made as the game runs. They are looked for
+    /// where a literal leads, and after such an end, its literals and zeros; and taken when the descent there meets no data
+    /// and has such an end itself. (The way out of the thread they may share with a function known.)
+    fn thread_seeds(&mut self) -> Vec<Place> {
+        /// No routine is longer, in bytes, up to the first place where it can go on to the next.
+        const NEAR: u32 = 0x800;
+        // (what another segment lies over is not there)
+        let seen_of = |s: &Arc<Loaded>, a: &u32| self.mem.seg(*a).is_some_and(|t| std::ptr::eq(&**t, &**s));
+        let mut threads: Vec<u32> = self.mem.segs.iter().flat_map(|s| s.threads().iter().copied().filter(move |a| seen_of(s, a))).collect();
+        threads.sort_unstable();
+        if threads.is_empty() {
+            return Vec::new();
+        }
+        let after = |a: u32| (self.mem.u32(a).is_some_and(|v| v >> 28 == AL as u32)).then_some(a + 4);
+        let known = threads.iter().filter(|&&a| self.size_at(a) == 4).filter_map(|&a| after(a));
+        let mut work: Vec<u32> = known.chain(self.literal_loaded.iter().copied().filter(|a| a & 3 == 0)).collect();
+        work.sort_unstable();
+        work.dedup();
+        let loaded = self.literal_loaded.clone(); // (what one not taken loads says nothing)
+        let (mut out, mut seen, mut pool) = (Vec::new(), Set::default(), Set::default());
+        while let Some(from) = work.pop() {
+            let skipped = |a: &u32| self.size_at(*a) == 0 && (pool.contains(a) || self.is_data(*a, WORD) || self.mem.u32(*a) == Some(0));
+            let Some(a) = (from..=from.saturating_add(0x100)).step_by(4).find(|a| !skipped(a)) else { continue };
+            let near = threads.get(threads.partition_point(|&t| t < a)).is_some_and(|&t| t - a < NEAR);
+            if !near || !self.mem.inside(from, 4) || self.mem.crosses(from, a) || self.size_at(a) != 0 || self.entry(a).is_some() {
+                continue;
+            }
+            if !seen.insert(a) || self.refused.contains(&a) || self.mem.insn(a, false).is_none_or(|i| Self::opens_none(&i)) {
+                continue;
+            }
+            let f = self.walk(a, false, false);
+            // (data would have Thumb code in the middle of it, a literal in code, a call into the middle of a function)
+            let literals: Vec<u32> = f.insns(&self.mem)
+                .filter_map(|i| i.literal_size().zip(i.target))
+                .flat_map(|(n, a)| (a & !3..a + n).step_by(4))
+                .collect();
+            let long = |a: u32| self.size_at(a) == 2 && self.mem.insn(a, true).is_some_and(|i| i.size == 4); // (Thumb's bl)
+            let free = |a: u32| self.size_at(a) == 0 && self.size_at(a + 2) == 0 && !long(a.wrapping_sub(2));
+            let goes = f.calls.iter().chain(&f.tails).all(|&(to, _)| self.entry(to).is_some() || free(to & !3));
+            let whole = !f.conflict && goes && f.code.iter().all(|&c| self.size_at(c) == 4 || free(c)) && literals.iter().all(|&a| free(a));
+            let ends: Vec<u32> = f.code.iter().copied().filter(|c| threads.binary_search(c).is_ok()).collect();
+            if whole && !ends.is_empty() {
+                out.push((a, false));
+                pool.extend(literals);
+                work.extend(ends.into_iter().filter_map(|a| self.mem.u32(a).is_some_and(|v| v >> 28 == AL as u32).then_some(a + 4)));
+            }
+        }
+        self.literal_loaded = loaded;
+        out
+    }
+
     /// The literal-pool slots that some literal points at: data the code may write, so their loads read memory
     /// instead of folding the constant.
     pub fn volatile_literals(&self) -> Set<u32> {
@@ -2068,6 +2121,62 @@ mod tests {
         // cmp r0, #1; ldrls pc, [pc, r0, lsl #2]; b 1C; two addresses, and a third word that reads as one; four returns
         let w = [0xE350_0001, 0x979F_F100, go(B, 8, 0x1C), AT + 0x18, AT + 0x1C, AT + 0x20, BX_LR, BX_LR, BX_LR];
         assert_eq!(targets(&run(&w), 4), Some(vec![0x18, 0x1C]), "as many as the compare says");
+    }
+
+    #[test]
+    fn the_routines_of_threaded_code_are_found() {
+        const NEXT: u32 = 0xE8BE_8700; // ldm lr!, {r8-r10, pc}
+        // 00: push {lr}; ldr r2, [pc, #0xC] (18); str r2, [r0]; mov lr, r1; ldm lr!, {r8-r10, pc}; 14: bx lr; 18: where the
+        // routines are: 1C: two zeros; 24: one with a literal; 30: the literal; 34: another; 3C: no routine, a function that
+        // returns, unless something calls it
+        let of = |next: u32| vec![
+            PUSH, 0xE59F_200C, 0xE580_2000, 0xE1A0_E001, NEXT, BX_LR, AT + 0x1C,
+            0, 0, 0xE59F_3004, mov(0, 1), next, 0xE1A0_0000, mov(0, 2), next, mov(0, 3), BX_LR, mov(0, 4), BX_LR,
+        ];
+        let entries = |w: &[u32]| found(&run(w)).iter().map(|f| f.0).collect::<Vec<_>>();
+        for next in [NEXT, 0xE494_F004] {
+            assert_eq!(entries(&of(next)), [0, 0x24, 0x34], "{next:08X}"); // (the other: ldr pc, [r4], #4)
+        }
+        // a table's own ldr, a list on the stack (by both), a list not gone on along, one of other steps: no threads
+        for other in [0xE594_F004, 0xE8BD_8700, 0xE49D_F004, 0xE89E_8700, 0xE494_F008] {
+            assert!(!entries(&of(other)).contains(&0x24), "{other:08X}");
+        }
+        // one that meets an undefined instruction is data; what comes after it is not looked at
+        let mut w = of(NEXT);
+        w[10] = 0xFFFF_FFFF;
+        assert_eq!(entries(&w), [0]);
+        // one whose literal is an instruction of the function that goes in: 04 there
+        let mut w = of(NEXT);
+        w[9] = 0xE51F_3028; // ldr r3, [pc, #-0x28]
+        assert_eq!(entries(&w), [0]);
+        // one that calls the middle of that function, or whose second word of a literal is its last instruction
+        let mut w = of(NEXT);
+        w[10] = go(0xEB00_0000, 0x28, 4);
+        assert_eq!(entries(&w), [0]);
+        let mut w = of(NEXT);
+        (w[9], w[5]) = (0xE14F_21DC, NEXT); // ldrd r2, [pc, #-0x1C]: 10 and 14
+        (w[4], w[3]) = (BX_LR, go(B, 0x0C, 0x14));
+        assert_eq!(entries(&w), [0]);
+        // one with a Thumb function in the middle of an instruction: 0C: blx 2A, which is bx lr
+        let mut w = of(NEXT);
+        (w[3], w[10]) = (0xFB00_0005, 0x4770_1001);
+        assert_eq!(entries(&w), [0, 0x2A]);
+        // one that calls a word with a Thumb function in its second half: 0C: blx 16
+        let mut w = of(NEXT);
+        (w[3], w[5], w[10]) = (0xFB00_0000, 0x4770_0000, go(0xEB00_0000, 0x28, 0x14));
+        assert_eq!(entries(&w), [0, 0x16]);
+        // an overlay over the routines, with a function that returns where the program goes on to the next
+        let bytes = |w: &[u32]| w.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
+        let segs = [
+            Loaded::new(Segment { base: AT, data: bytes(&of(NEXT)), overlay: None }),
+            Loaded::new(Segment { base: AT + 0x1C, data: bytes(&[0, 0, mov(0, 1), mov(0, 2), BX_LR, 0]), overlay: Some(0) }),
+        ];
+        let p = Program::new(&segs, Arch::V5TE, &[AT], None).run();
+        assert!(!found(&p).iter().any(|f| f.0 == 0x24));
+        // a way out shared with the function that goes in: 00: push {lr}; ldr r2, [pc, #8] (14); mov lr, r1; 0C: pop {pc};
+        // 10: a word; 14: the address; 18: cmp r0, #0; ldmlt lr!, {r8-r10, pc}; b 0C
+        let w = [PUSH, 0xE59F_2008, 0xE1A0_E001, POP, 0xFFFF_FFFF, AT + 0x18, 0xE350_0000, 0xB8BE_8700, go(B, 0x20, 0x0C)];
+        assert_eq!(found(&run(&w)), [(0, vec![0, 4, 8, 0xC]), (0x18, vec![0xC, 0x18, 0x1C, 0x20])]);
     }
 
     #[test]

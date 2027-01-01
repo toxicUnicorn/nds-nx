@@ -35,11 +35,12 @@ pub struct Loaded {
     pub seg: Segment,
     words: OnceLock<Vec<(u32, u32)>>,
     pushes: OnceLock<Vec<u32>>,
+    threads: OnceLock<Vec<u32>>,
 }
 
 impl Loaded {
     pub fn new(seg: Segment) -> Arc<Loaded> {
-        Arc::new(Loaded { seg, words: OnceLock::new(), pushes: OnceLock::new() })
+        Arc::new(Loaded { seg, words: OnceLock::new(), pushes: OnceLock::new(), threads: OnceLock::new() })
     }
 
     /// The address after its last byte: 1 << 32 where it goes up to the end of all addresses.
@@ -67,6 +68,12 @@ impl Loaded {
     pub fn pushes(&self) -> &[u32] {
         let push = |v: u32| v & 0xFFBF_0000 == 0xE92D_0000;
         self.pushes.get_or_init(|| self.all_words().filter(|&(_, v)| push(v)).map(|(a, _)| a).collect())
+    }
+
+    /// The aligned words that read as ARM's `ldm rL!, {..., pc}` or `ldr pc, [rL], #4`, rL not sp or pc.
+    pub fn threads(&self) -> &[u32] {
+        let next = |v: u32| v >> 28 != 15 && !matches!(v >> 16 & 15, 13 | 15) && (v & 0x0FF0_8000 == 0x08B0_8000 || v & 0x0FF0_FFFF == 0x0490_F004);
+        self.threads.get_or_init(|| self.all_words().filter(|&(_, v)| next(v)).map(|(a, _)| a).collect())
     }
 }
 

@@ -12,6 +12,21 @@
                                                          rates, resolution and overclock of each game there; --write
                                                          changes the file (its status is the player's to set)
 
+    python tools/switch_logs.py missed DIR [--all] [--least MS]
+                                                         the code the recompiler missed: what the interpreter cost in
+                                                         each game and the places it ran the most, and the same by what
+                                                         sent it there; log.txt anywhere under DIR, each cartridge's
+                                                         newest (--all: every one)
+
+missed: a place's cause is the line the log has of it (once a place and cause; a place with two has both, as "jump+changed"): "jump", a jump or a return the recompiler did not
+foresee; "no module", code that no module holds (copied, unpacked or never found); "changed", a function written over;
+"context", a context saved by code not known. "-": the log has no such line, as for what was left out past its limit.
+The time is the interpreter's own, in ms a frame: all it cost on average, its share of the emulation's time, and the
+worst window of ten seconds. It is the most that better analysis could give back, not what it would: recompiled code
+costs something too. "stale": how often in a frame a function was found not to be as built. A window names its five
+dearest places alone, and an older build none: what it does not name is the row "not named". The runtime divides the
+interpreter's time among the places by the instructions each ran: a place's time is an estimate, the whole is measured.
+
 A log names its build ("build: ID; commit ...; cartridge CODE rev N ..."); one with none (an older build) is shown,
 not imported. A log's end: its last "exit:" line (NORMAL_EXIT, GUEST_FATAL, HOST_EXCEPTION, OUT_OF_MEMORY,
 STACK_OVERFLOW, GPU_FAULT); none: INCOMPLETE_LOG (the program stopped with the log not written to its end).
@@ -170,6 +185,97 @@ def read(path, code):
 
 def num(v, form="%.1f"):
     return "-" if v is None else form % v
+
+
+# what sends the interpreter to a place: the log's own lines
+CAUSES = [("jump", re.compile(r"ARM([79]): a jump to ([0-9A-F]{8}), not known beforehand")),
+          ("no module", re.compile(r"ARM([79]): ([0-9A-F]{8}) interpreted \(lr")),
+          ("changed", re.compile(r"ARM([79]): ([0-9A-F]{8}) is not as it was built")),
+          ("context", re.compile(r"ARM([79]): a context goes to ([0-9A-F]{8}) .*: interpreted"))]
+PLACE = re.compile(r"ARM([79]) ([0-9A-F]{8}) (\d+(?:\.\d+)?) ms \((\d+) instructions\) in (\d+) calls")
+
+
+def interpreted(text):
+    """What one log says of the interpreter: {code, build, frames, ms (all of it), whole (the emulation's ms), worst (ms a frame
+    in the worst window), stale, places: {(cpu, address): [ms, calls, cause]}}."""
+    g = {"code": None, "build": None, "frames": 0, "ms": 0.0, "whole": 0.0, "worst": 0.0, "stale": 0, "places": {}}
+    cause = {}
+    for ln in text.splitlines():
+        body = ln.split("] ", 1)[1] if ln.startswith("[") and "] " in ln else ln
+        if body.startswith("build: "):
+            g["build"] = body[7:].split(";")[0].strip()
+            m = re.search(r"cartridge (\w{4}) rev", body)
+            g["code"] = m.group(1) if m else None
+        elif body.startswith("perf, "):
+            m = re.match(r"perf, (\d+) frames: emulation (\d+(?:\.\d+)?) ms a frame.*?interpreter (\d+(?:\.\d+)?) \(", body)
+            if not m:
+                continue
+            n, each = int(m.group(1)), float(m.group(3))
+            g["whole"] += n * float(m.group(2))
+            stale = re.search(r"code writes \d+, stale (\d+)", body)
+            g["stale"] += int(stale.group(1)) if stale else 0
+            g["frames"] += n
+            g["ms"] += n * each
+            g["worst"] = max(g["worst"], each)
+            dear = body.split("; interpreted the most:", 1)
+            for cpu, at, ms, _, calls in PLACE.findall(dear[1].split("; ", 1)[0]) if len(dear) > 1 else ():
+                p = g["places"].setdefault((int(cpu), at), [0.0, 0, "-"])
+                p[0] += float(ms)
+                p[1] += int(calls)
+        elif body.startswith("ARM"):
+            for what, rx in CAUSES:
+                m = rx.match(body)
+                if m:
+                    was = cause.setdefault((int(m.group(1)), m.group(2)), [])
+                    if what not in was:
+                        was.append(what)
+                    break
+    for k, p in g["places"].items():
+        p[2] = "+".join(sorted(cause.get(k, "-")))
+    return g
+
+
+def missed(top, every=False, least=0.05):
+    """The code the recompiler missed in the logs under top; the games shown and the time by cause."""
+    found = []
+    for at, _, names in os.walk(top):
+        if "log.txt" in names:
+            p = os.path.join(at, "log.txt")
+            with open(p, encoding="utf-8", errors="replace") as f:
+                g = interpreted(f.read())
+            if g["code"]:
+                found.append((os.path.getmtime(p), p, g))
+    found.sort(key=lambda x: x[:2])
+    for _, p, g in found if every else {g["code"]: (at, p, g) for at, p, g in found}.values():
+        if not g["frames"]:
+            print("%s: %s ended before its first measurement%s" % (g["code"], p, "" if every else "; an older log stands for it, if there is one"))
+    found = [x for x in found if x[2]["frames"]]
+    games = [g for _, _, g in found] if every else list({g["code"]: g for _, _, g in found}.values())
+    games.sort(key=lambda g: -g["ms"] / g["frames"])
+    shown = [g for g in games if g["ms"] / g["frames"] >= least or g["worst"] >= 20 * least]
+    print("%d games, %d with the interpreter at %.2f ms a frame or more (or %.1f in a window)" % (len(games), len(shown), least, 20 * least))
+    print("game  build         ms a frame  share  worst  stale  the places it ran the most (ms a frame, calls, cause)")
+    by = {}
+    for g in games:
+        rest = g["ms"] - sum(p[0] for p in g["places"].values())
+        if rest > 0.0005 * g["frames"]:                 # (the log's own rounding)
+            c = by.setdefault("not named", [0.0, set(), 0])
+            c[0] += rest / g["frames"]
+            c[1].add(g["code"])
+        for (cpu, at), (ms, calls, why) in g["places"].items():
+            c = by.setdefault(why, [0.0, set(), 0])
+            c[0] += ms / g["frames"]
+            c[1].add(g["code"])
+            c[2] += 1
+    for g in shown:
+        dear = sorted(g["places"].items(), key=lambda p: -p[1][0])[:3]
+        print("%-5s %-13s %9.2f %5.1f%% %6.2f %6.1f  %s" % (
+              g["code"], g["build"] or "-", g["ms"] / g["frames"], 100 * g["ms"] / (g["whole"] or 1), g["worst"], g["stale"] / g["frames"],
+              "; ".join("ARM%d %s %.2f, %d, %s" % (cpu, at, p[0] / g["frames"], p[1], p[2]) for (cpu, at), p in dear)))
+    print("\ncause      games  places  ms a frame, all games together")
+    for why, (ms, codes, n) in sorted(by.items(), key=lambda x: -x[1][0]):
+        print("%-10s %5d %7d %9.2f" % (why, len(codes), n, ms))
+    return shown, by
 
 
 COLUMNS = [("fps", "FPS", "%.1f"), ("low", "1% low", "%.1f"), ("arm9", "ARM9", "%.2f"), ("gx", "3D", "%.2f"),
@@ -373,6 +479,10 @@ def main(argv=None):
     i.add_argument("dir")
     i.add_argument("--write", action="store_true")
     i.add_argument("--date", default=datetime.date.today().isoformat())
+    x = sub.add_parser("missed")
+    x.add_argument("dir")
+    x.add_argument("--all", action="store_true")
+    x.add_argument("--least", type=float, default=0.05, metavar="MS")
     r = sub.add_parser("runs")
     r.add_argument("dir")
     r.add_argument("--plan", required=True)
@@ -388,6 +498,8 @@ def main(argv=None):
         if not plan or len(set(plan)) != len(plan) or a.each < 1 or a.last < 10 or a.last % 10:
             ap.error("a plan of different scenes, at least one run each, and tens of seconds")
         return 1 if runs(a.dir, plan, a.each, a.last, a.first, a.handheld)[0] else 0
+    elif a.what == "missed":
+        missed(a.dir, a.all, a.least)
     elif a.what == "compare":
         compare(a.old, a.new)
     else:

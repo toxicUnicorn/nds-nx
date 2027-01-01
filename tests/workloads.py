@@ -602,12 +602,8 @@ def check(name, exe, folder):
         n = CHANGES * small
         fact("each copy written over a function, every other one interpreted (two instructions)",
              m and int(m[2]) == 2 * n and int(m[3]) == n and ran["interpreted"] == 2 * n)
-        if m and int(m[1]) == 0:
-            # KNOWN: arm_interpret_in (interp.cpp), which runs what lies in a built function's place, is not timed or
-            # counted as the interpreter's, unlike arm_interpret_to: NDS_PERF gives its time to the ARM9
-            known.append("%s: NDS_PERF says the interpreter was entered 0 times, and it was %d times" % (name, n))
-        else:
-            fact("KNOWN no more: NDS_PERF counts the interpreter's entries here: take the exception out", False)
+        # (what lies in a built function's place is run by arm_interpret_in: the interpreter's time too, not the ARM9's)
+        fact("the interpreter entered for each of those", m and int(m[1]) == n)
     elif shows == "devices":
         fact("a DMA, a word each way and a timer's flag for each unit",
              used.get("dma ARM9 mode 0") == small and used.get("io ARM9 write 04000188") == small and used.get("io ARM7 write 04000188") == small

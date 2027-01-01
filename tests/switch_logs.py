@@ -193,6 +193,39 @@ def main():
     check("something changed in the measurement", [w for w in hands([with_window(good[2][len(left):], "changed: the menu")] + good[1:])[0]],
           ["log-0001.txt (map 5x): changed in the measurement: the menu"])
 
+    # the code the recompiler missed: its cost by place and by cause
+    head = "[ 0:0 -] build: 0123456789ab; commit abc; cartridge %s rev 0, sha256 00; runtime contract 1\n"
+    perf = ("[ 9:192 -] perf, %d frames: emulation 10.00 ms a frame (P95 11.00): ARM9 1.00, ARM7 1.00, interpreter %.3f (9.0%%; max 2.0 in a frame), other 0.40; "
+            "interpreter entries 9 (calls back into recompiled code 1), code writes 7, stale %d%s; 3D a frame: 1 words; the slowest frames: frame 8: 7.8 ms (ARM9 2.7; stale 12)\n")
+    most = "; interpreted the most: ARM9 01FF87D8 %.1f ms (99 instructions) in 4 calls, ARM7 03801BD7 50.0 ms (9 instructions) in 2 calls"
+    why = ("[ 1:0 9] ARM9: a jump to 01FF87D8, not known beforehand (for 020D8A5C): interpreted\n"
+           "[ 1:0 7] ARM7: 03801BD7 interpreted (lr 00000000): no module holds it\n[ 1:0 9] ARM9: 03801BD7 is not as it was built: interpreted (lr 0)\n")
+    one = head % "AAAE" + why + perf % (100, 2, 300, most % 150) + perf % (300, 1, 100, most % 250)
+    m = switch_logs.interpreted(one)
+    check("the interpreter: frames, its time, the emulation's, the worst window, stale", (m["frames"], m["ms"], m["whole"], m["worst"], m["stale"]), (400, 500.0, 4000.0, 2.0, 400))
+    check("a place: its time, calls and cause, by the processor too", m["places"], {(9, "01FF87D8"): [400.0, 8, "jump"], (7, "03801BD7"): [100.0, 4, "no module"]})
+    for line, cause in (("ARM9: 01FF87D8 is not as it was built: interpreted (lr 0)", "changed"), ("ARM9: a context goes to 01FF87D8 (lr 0), saved by nothing known: interpreted", "context"),
+                        ("ARM9: 01FF87D9 interpreted (lr 0): no module holds it", "-")):
+        got = switch_logs.interpreted("[ 1:0 9] " + line + "\n" + perf % (100, 2, 0, most % 150))["places"][9, "01FF87D8"][2]
+        check("cause: " + line, got, cause)
+    both = "[ 1:0 9] ARM9: 01FF87D8 is not as it was built: interpreted (lr 0)\n[ 1:0 9] ARM9: a jump to 01FF87D8, not known beforehand (for 0): interpreted\n"
+    check("two causes of one place", switch_logs.interpreted(both + both + perf % (100, 2, 0, most % 150))["places"][9, "01FF87D8"][2], "changed+jump")
+    with tempfile.TemporaryDirectory() as d:
+        for n, s in (("old", head % "AAAE" + perf % (100, 9, 0, "")), ("new", one), ("other", head % "BBBE" + perf % (2000, 0.5, 0, "")), ("cut", head % "BBBE"), ("none", head % "CCCE" + perf % (100, 0, 0, "")), ("no code", perf % (100, 9, 0, ""))):
+            os.mkdir(os.path.join(d, n))
+            with open(os.path.join(d, n, "log.txt"), "w") as f:
+                f.write(s)
+            os.utime(os.path.join(d, n, "log.txt"), (5, 5) if n == "old" else (12, 12) if n == "cut" else (9, 9))
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            shown, by = switch_logs.missed(d)
+            every = switch_logs.missed(d, True)[0]
+    check("each cartridge's newest log, the dearest first, the clean one left out", [(g["code"], g["ms"]) for g in shown], [("AAAE", 500.0), ("BBBE", 1000.0)])
+    check("every log", [g["ms"] for g in every], [900.0, 500.0, 1000.0])
+    check("a newest log without a measurement: told", "BBBE: %s ended before its first measurement; an older log" % os.path.join(d, "cut", "log.txt") in said.getvalue(), True)
+    check("by cause, and what is not named", {k: (round(v[0], 3), sorted(v[1])) for k, v in by.items()},
+          {"jump": (1.0, ["AAAE"]), "no module": (0.25, ["AAAE"]), "not named": (0.5, ["BBBE"])})
+    check("its line", "AAAE  0123456789ab       1.25  12.5%   2.00    1.0  ARM9 01FF87D8 1.00, 8, jump; ARM7 03801BD7 0.25, 4, no module" in said.getvalue(), True)
+
     print("cases: %d run, %d failed" % (len(ran), len(bad)))
     print("\n".join(bad) if bad else "switch_logs: all as expected")
     return 1 if bad else 0

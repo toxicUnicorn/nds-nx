@@ -8,7 +8,7 @@
  "tls": [{"incomplete": 0, "skipped": 0, "why": "with a compiler for the Switch: all is looked at"}, {"incomplete": 1, "skipped": 0, "why": "no compiler for the Switch, as on GitHub's Linux: only the sources are looked at"}],
  "scenes": [{"incomplete": 0, "skipped": 3, "why": "with melonDS: its rounding of the brightness (KAN-372)"}, {"incomplete": 72, "skipped": 1, "why": "without melonDS, as on GitHub: 72 pictures and jobs are not held to it"}],
  "captures": [{"incomplete": 0, "skipped": 1, "why": "with melonDS: how the 3D over the 2D is rounded"}, {"incomplete": 23, "skipped": 0, "why": "without melonDS, as on GitHub: 23 captures are not held to it"}],
- "workloads": [{"incomplete": 2, "skipped": 1, "why": "two workloads touch hardware in every call; NDS_PERF misses entries (KAN-374)"}],
+ "workloads": [{"incomplete": 2, "skipped": 0, "why": "two workloads touch hardware in every call"}],
  "rust-core": [{"incomplete": 0, "skipped": 1, "why": "a property that is false on purpose, which tests/props.py runs"}],
  "fuzz-more": [{"incomplete": 51, "skipped": 0, "why": "functions with no call to compare"}],
  "fuzz-off": [{"incomplete": 4, "skipped": 0, "why": "functions with no call to compare"}],

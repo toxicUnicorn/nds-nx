@@ -753,6 +753,24 @@ template <int CPU> struct Interp {
     }
 };
 
+// It runs from `key`, timed and counted as the interpreter's. The instructions it ran itself go to its place
+// (g_interp_spots), however it ends (an unwind too); each run of the interpreter its own count: one called from it, or
+// another thread's meanwhile, adds to its own place. (A run across a report counts in the window it ends in.)
+template <int CPU>
+void run_counted(Interp<CPU>& it, uint32_t key) {
+    PerfIn in(PERF_INTERP);
+    ++g_perf_count[0];
+    struct Add {
+        uint32_t key; const uint64_t& steps;
+        ~Add() {
+            if (!steps || !g_perf) return;
+            if (InterpSpot* s = interp_spot(key)) { ++s->calls; s->steps += steps; }
+            else g_interp_lost += steps;                // (the table full there: still in the whole)
+        }
+    } add{key | (uint32_t)(CPU == 7) << 31, it.steps};
+    it.run(key);
+}
+
 }  // namespace
 
 void arm_interpret_to(ArmContext& c, uint32_t key, uint32_t exit) {
@@ -763,27 +781,12 @@ void arm_interpret_to(ArmContext& c, uint32_t key, uint32_t exit) {
     at = key;
     struct Back { int64_t& at; int64_t was; ~Back() { at = was; } } back{at, was};
 #endif
-    PerfIn in(PERF_INTERP);
-    ++g_perf_count[0];
-    // the instructions it ran itself, to its place (g_interp_spots), however it ends (an unwind too); each run of
-    // the interpreter its own count: one called from it, or another thread's meanwhile, adds to its own place. (A
-    // run across a report counts in the window it ends in.)
-    struct Add {
-        uint32_t key; const uint64_t& steps;
-        ~Add() {
-            if (!steps || !g_perf) return;
-            if (InterpSpot* s = interp_spot(key)) { ++s->calls; s->steps += steps; }
-            else g_interp_lost += steps;                // (the table full there: still in the whole)
-        }
-    };
     if (c.cpu == 9) {
         Interp<9> it{c, exit};
-        Add add{key, it.steps};
-        it.run(key);
+        run_counted(it, key);
     } else {
         Interp<7> it{c, exit};
-        Add add{key | 1u << 31, it.steps};
-        it.run(key);
+        run_counted(it, key);
     }
 }
 
@@ -791,11 +794,11 @@ void arm_interpret_in(ArmContext& c, uint32_t key, uint32_t lo, uint32_t hi) {
     if (c.cpu == 9) {
         Interp<9> it{c, ~0u};
         it.lo = lo; it.hi = hi;
-        it.run(key);
+        run_counted(it, key);
     } else {
         Interp<7> it{c, ~0u};
         it.lo = lo; it.hi = hi;
-        it.run(key);
+        run_counted(it, key);
     }
 }
 
