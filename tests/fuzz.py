@@ -11,6 +11,8 @@ memory must be armemu's. A seed is all it takes to make its program again: only 
 (DIR/failures.txt), with the seed and the function.
 
     python tests/fuzz.py --off flags                            the core's optimisations off: fold, flags, calls, blocks, regs
+    python tests/fuzz.py --blocks [--off X]                     each call block by block against the runtime's interpreter: a
+                                                                fault is told with the first basic block that leaves another state
     python tests/fuzz.py --matrix short|all                     the same programs with none off, all, each by itself (7
                                                                 ways), or every set of them (32): each way against armemu
     python tests/fuzz.py --minimise SEED:CPU:KEY [--funcs N] [--off X]
@@ -384,25 +386,26 @@ def make(seed, cpu, n, out):
 class Runner:
     """Builds the runtime once; then a program's module, recompiled and run both ways: the failures it shows."""
 
-    def __init__(self, out, off=""):
-        self.out, self.off = out, off
+    def __init__(self, out, off="", blocks=False):
+        self.out, self.off, self.blocks = out, off, blocks
         os.makedirs(os.path.join(out, "obj"), exist_ok=True)
         self.core = build.core() or sys.exit("the recompiler is not built: bash core/build.sh")
         srcs = [os.path.join(RT, s + ".cpp") for s in ("core", "interp", "selftest", "services_stub")] + [os.path.join(ROOT, "tests", "services_changed.cpp")]
         with concurrent.futures.ThreadPoolExecutor(5) as ex:
             *self.runtime, stub, changed = ex.map(lambda s: self.obj(s, "-O2"), srcs)
+        self.compared = 0                               # (blocks, with --blocks)
         self.changing = [*self.runtime, changed]        # (for code written over)
         self.runtime.append(stub)
 
     def obj(self, src, opt, folder=None):
         o = os.path.join(folder or os.path.join(self.out, "obj"), os.path.basename(src)[:-4] + ".o")
         if not os.path.exists(o) or os.path.getmtime(o) < os.path.getmtime(src):
-            subprocess.run(["g++", "-std=c++20", opt, "-w", "-I" + RT, "-c", src, "-o", o], check=True)
+            subprocess.run(["g++", "-std=c++20", opt, "-w", *["-DNDS_CHECKED"] * self.blocks, "-I" + RT, "-c", src, "-o", o], check=True)
         return o
 
     def recompile(self, code, made, off, plain=()):
         """The modules of `made` into the folder `code`; plain: functions (keys) built with no optimisation."""
-        more = ["--off", off] if off else []
+        more = (["--off", off] if off else []) + ["--blocks"] * self.blocks
         if plain:
             more += ["--plain", code + "-plain.txt"]
             with open(code + "-plain.txt", "w") as f:
@@ -422,15 +425,17 @@ class Runner:
         subprocess.run(["g++", *objs, *(self.changing if changing else self.runtime), "-o", exe], check=True)
         txts = [m[1][:-4] + ".txt" for _, m in made]
         fails, ran = [], []
-        for way in ([], ["--interp"]) if interpreted else ([],):
+        native = ["--checked"] if self.blocks else []
+        for way in (native, ["--interp"]) if interpreted else (native,):
             r = subprocess.run([exe, *way, *txts], capture_output=True, text=True)
             n = [int(n) for n in re.findall(r"^(?!total).* functions, (\d+) vectors", r.stdout, re.M)]
             ran += n + [0] * (len(txts) - len(n))
             before = len(fails)
-            fails += ["%s %s" % ("interpreted" if way else "recompiled", x) for x in (r.stdout + r.stderr).splitlines()
-                      if x.startswith(("FAIL", "ndskit:", "cannot", "no module", "the memory"))]
+            fails += ["%s %s" % ("interpreted" if "--interp" in way else "recompiled", x) for x in (r.stdout + r.stderr).splitlines()
+                      if x.startswith(("FAIL", "[blocks]", "[check]", "ndskit:", "cannot", "no module", "the memory"))]
             if r.returncode not in (0, 1) or r.returncode and len(fails) == before:
-                fails.append("%s: exit code %d" % ("interpreted" if way else "recompiled", r.returncode))
+                fails.append("%s: exit code %d" % ("interpreted" if "--interp" in way else "recompiled", r.returncode))
+            self.compared += sum(int(n) for n in re.findall(r"^blocks: (\d+) compared", r.stdout, re.M))
         return fails, ran
 
 
@@ -700,6 +705,7 @@ def main():
     ap.add_argument("--minimise", metavar="SEED:CPU:KEY")
     ap.add_argument("--regressions", action="store_true")
     ap.add_argument("--off", default="", help="the core's optimisations off: fold,flags,calls,blocks,regs or all")
+    ap.add_argument("--blocks", action="store_true", help="every call also compared with the interpreter, basic block by basic block")
     ap.add_argument("--matrix", choices=("short", "all"))
     ap.add_argument("--out")
     a = ap.parse_args()
@@ -715,7 +721,7 @@ def main():
         sys.exit("no case is kept: there were some" if not kept_cases() else bad != 0)
     if a.matrix:
         sys.exit(matrix(a.matrix, a.seeds, a.funcs, a.jobs, out) != 0)
-    runner = Runner(out, a.off)
+    runner = Runner(out, a.off, a.blocks)
 
     def one(seed):
         d = os.path.join(out, "seed%d" % seed)
@@ -740,6 +746,9 @@ def main():
                 log.write(to_minimise(x, seed, cpu or "9|7", a.funcs, a.off))
             bad += len(fails)
     print("cases: %d run, %d failed, %d incomplete (calls, recompiled and interpreted; functions with no call to compare)" % (ran, bad, silent))
+    if a.blocks:
+        print("%d basic blocks compared with the interpreter" % runner.compared)
+        bad += not runner.compared
     print("%d failures (%s)" % (bad, out))
     sys.exit(bad != 0)
 

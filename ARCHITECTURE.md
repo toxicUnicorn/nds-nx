@@ -119,6 +119,7 @@ rest as fast as before.
 | `tests/props.py`, `tests/repeat.py` | Properties tried on made inputs (BLZ, a cartridge's tables, memory, RomFS, the order of changes to a build), a failure made small and its seed told; the same C++ on any number of threads |
 | `tests/installer.py` | The package and the Windows installer's whole life: only on a machine to throw away (GitHub's release check); `--self`: what needs none |
 | `tests/player_build.py` | A player's build, whole: the installed program makes a real `.nro` of a cartridge written there, under plain names and under Cyrillic ones with spaces, and the `.nro` is read back (GitHub's release check; `--app DIR`: by a program that is there already; `--self`: the reader alone) |
+| `tests/blocks.py` | The comparison with the interpreter basic block by basic block (`nds-core --blocks`, `NDS_CHECK=1`): a fault put into the generated C++ is named with its block |
 | `tests/harness.py` | The checks themselves: what they count, what an empty or a hanging one is, what may leave GitHub as an artifact |
 | `tests/cover.py` | Which lines and branches the checks run, in Rust, C++ and Python ([the baseline](tests/cover/BASELINE.md)) |
 | `tests/mutants.py` | Whether the checks notice a small fault put into the code: apart from everything of the user's, by hand and at night |

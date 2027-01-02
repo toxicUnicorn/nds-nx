@@ -6,8 +6,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 alignas(64) uint8_t g_mem[NDS_MEM];
@@ -547,6 +549,45 @@ const char kCase[9] = "NDSCASE1";
 std::unordered_map<const ArmModule*, std::vector<uint32_t>> g_calls_of;
 const int32_t kTrial = 4096;                     // safe points a trial may take
 
+// Block by block (code made with --blocks). Both runs of a trial write down their state where a basic block begins; the
+// interpreter at every address where some function has one, as it does not know whose it runs. Then the recompiled run's
+// list is looked for in the interpreter's, in its order.
+struct Seen { uint32_t key, which, flags, journal; uint32_t r[15], cpsr; };
+struct Trail {
+    std::vector<Seen> seen;
+    std::vector<Old> wrote;                      // the journal up to the last of them, each with what it was then
+    bool cut;                                    // more than it may hold
+    void clear() { seen.clear(); wrote.clear(); cut = false; }
+};
+const ArmBlocks* g_blocks;
+Trail g_trail[2];                                // the interpreter's, the recompiled code's
+Trail* g_trailing;
+const size_t kTrail = 1u << 16;
+const uint32_t kInterpreted = ~0u;               // `which` of a block the recompiled run left to the interpreter
+const uint32_t kMoving = ~1u;                    // ... and in the place of the blocks of code that moves
+struct { long blocks, runs, part, cut, differ; } g_trails;
+std::unordered_map<const ArmModule*, std::vector<bool>> g_blocks_seen;
+
+const ArmBlocks* blocks_of(const ArmModule* m) {
+    for (const ArmBlocks* b = g_blocks; b; b = b->next) if (b->m == m) return b;
+    return nullptr;
+}
+// Its place in the module's list, or -1.
+int64_t block_in(const ArmContext& c, uint32_t which, uint32_t key);
+
+void look(const ArmContext& c, uint32_t which, uint32_t key, uint32_t flags) {
+    Trail& t = *g_trailing;
+    if (t.seen.size() == kTrail) { t.cut = true; return; }
+    for (size_t k = t.wrote.size(); k < g_journal.size(); ++k) {
+        Old o = g_journal[k];
+        std::memcpy(o.b, g_mem + o.at, o.n);
+        t.wrote.push_back(o);
+    }
+    Seen s{key, which, flags, (uint32_t)t.wrote.size(), {}, arm_get_cpsr(c)};
+    std::memcpy(s.r, c.r, sizeof s.r);
+    t.seen.push_back(s);
+}
+
 void undo() {
     for (size_t k = g_journal.size(); k--;) {
         const Old& o = g_journal[k];
@@ -580,6 +621,121 @@ void nds_journal(const uint8_t* p, uint32_t n) {
     g_journal.push_back(o);
 }
 
+ArmBlocks::ArmBlocks(const ArmModule* m, const uint32_t* at, const uint32_t* first, const ArmBlocks*) : m(m), at(at), first(first), next(g_blocks) { g_blocks = this; }
+
+void arm_block(const ArmContext& c, uint32_t which, uint32_t key, uint32_t flags) {
+    if (!g_trailing) return;
+    // (code that moves is looked for as it is called: where it lies now, the interpreter's run did not know yet)
+    const bool moving = module_of(c, which).moved != nullptr;
+    if (!moving || g_trailing->seen.empty() || g_trailing->seen.back().which != kMoving) look(c, moving ? kMoving : which, key, flags);
+}
+
+// (the interpreter, before each instruction of a trial: also where the recompiled run leaves something to it)
+void arm_block_interpreted(const ArmContext& c, uint32_t key) {
+    if (!g_trailing) return;
+    static std::unordered_set<uint32_t> starts[2];
+    static bool made;
+    if (!made) {
+        made = true;
+        for (const ArmBlocks* b = g_blocks; b; b = b->next) {
+            starts[b->m->cpu == 9 ? 0 : 1].insert(b->at, b->at + b->first[b->m->nfuncs]);
+        }
+    }
+    if (starts[c.cpu == 9 ? 0 : 1].count(key)) look(c, kInterpreted, key, 15);
+}
+
+namespace {
+int64_t block_in(const ArmContext& c, uint32_t which, uint32_t key) {
+    const ArmModule& m = module_of(c, which);
+    const ArmBlocks* b = blocks_of(&m);
+    if (!b) return -1;
+    const uint32_t i = which & kPlace;
+    for (uint32_t k = b->first[i]; k < b->first[i + 1]; ++k) if (b->at[k] == key) return k;
+    return -1;
+}
+
+// The bytes written from one entry of the journal to another, each as it was at the end.
+void written(const Trail& t, size_t from, size_t to, std::map<uint32_t, uint8_t>& out) {
+    for (; from < to; ++from) for (uint32_t b = 0; b < t.wrote[from].n; ++b) out[t.wrote[from].at + b] = t.wrote[from].b[b];
+}
+
+// The first block of the recompiled run that leaves something else than the interpreter did, in words; "" when there is none.
+// interpreted, recompiled: whether that run came to the function's return, to lr.
+std::string compare_trails(const ArmContext& c, bool interpreted, bool recompiled) {
+    const Trail &want = g_trail[0], &got = g_trail[1];
+    if (!g_blocks || got.seen.empty()) return "";
+    ++g_trails.runs;
+    size_t j = 0, from_i = 0, from_r = 0;
+    const Seen* last = nullptr;                     // the block now running (none yet, or code that moves)
+    char s[160];
+    auto of = [&](const char* what) {
+        char t[200];
+        if (!last) std::snprintf(t, sizeof t, "code that moves %s", what);
+        else std::snprintf(t, sizeof t, "block %08X %s%s", last->key, last->which == kInterpreted ? "(interpreted) " : "", what);
+        return std::string(t);
+    };
+    for (const Seen& r : got.seen) {
+        if (r.which == kMoving) { last = nullptr; continue; }
+        // (what the interpreter met on the way and this function has not: a callee's that was built otherwise, or a
+        // place where only another function has a block. One of this function's own: it went another way)
+        for (; j < want.seen.size() && want.seen[j].key != r.key; ++j)
+            if (last && last->which != kInterpreted && block_in(c, last->which, want.seen[j].key) >= 0) {
+                std::snprintf(s, sizeof s, "goes to %08X (want %08X)", r.key, want.seen[j].key);
+                return of(s);
+            }
+        if (j == want.seen.size()) {
+            if (!interpreted || want.cut) break;
+            std::snprintf(s, sizeof s, "goes on to %08X (want the return)", r.key);
+            return of(s);
+        }
+        const Seen& w = want.seen[j++];
+        for (int k = 0; k < 15; ++k)
+            if (r.r[k] != w.r[k]) {
+                std::snprintf(s, sizeof s, "leaves r%d=%08X (want %08X) at %08X", k, r.r[k], w.r[k], r.key);
+                return of(s);
+            }
+        const uint32_t m = 0x0FFFFFFFu | (r.flags & 1) << 31 | (r.flags >> 1 & 1) << 30 | (r.flags >> 2 & 1) << 29 | (r.flags >> 3 & 1) << 28;
+        if ((r.cpsr ^ w.cpsr) & m) {
+            std::snprintf(s, sizeof s, "leaves cpsr=%08X (want %08X, of it %08X is read) at %08X", r.cpsr, w.cpsr, m, r.key);
+            return of(s);
+        }
+        const size_t ni = w.journal - from_i, nr = r.journal - from_r;
+        if (ni != nr || (ni && std::memcmp(&want.wrote[from_i], &got.wrote[from_r], ni * sizeof(Old)))) {
+            std::map<uint32_t, uint8_t> a, b;
+            written(want, from_i, w.journal, a);
+            written(got, from_r, r.journal, b);
+            if (a != b) {
+                auto x = a.begin(), y = b.begin();
+                while (x != a.end() && y != b.end() && *x == *y) ++x, ++y;
+                const bool only = y == b.end() || (x != a.end() && x->first < y->first), both = x != a.end() && y != b.end() && x->first == y->first;
+                const uint32_t at = only ? x->first : y->first;
+                if (both) std::snprintf(s, sizeof s, "writes g_mem[%X]=%02X (want %02X)", at, y->second, x->second);
+                else std::snprintf(s, sizeof s, only ? "does not write g_mem[%X] (want %02X)" : "writes g_mem[%X]=%02X (want nothing there)", at, only ? x->second : y->second);
+                return of(s);
+            }
+        }
+        from_i = w.journal, from_r = r.journal;
+        last = &r;
+        if (r.which == kInterpreted) continue;
+        ++g_trails.blocks;
+        if (const int64_t k = block_in(c, r.which, r.key); k >= 0) {
+            const ArmModule& mod = module_of(c, r.which);
+            auto& seen = g_blocks_seen[&mod];
+            if (seen.empty()) seen.resize(blocks_of(&mod)->first[mod.nfuncs]);
+            seen[(size_t)k] = true;
+        }
+    }
+    for (; recompiled && !got.cut && last && last->which != kInterpreted && j < want.seen.size(); ++j)
+        if (block_in(c, last->which, want.seen[j].key) >= 0) {
+            std::snprintf(s, sizeof s, "returns (want it to go to %08X)", want.seen[j].key);
+            return of(s);
+        }
+    g_trails.part += !interpreted;
+    g_trails.cut += want.cut || got.cut;
+    return "";
+}
+}  // namespace
+
 static uint64_t g_native_entries;                   // entries into recompiled code that ran it (not replaced)
 static bool check_call(ArmContext& c, uint32_t which);
 // (false: the recompiled function runs on; a trial's own calls are not counted)
@@ -596,7 +752,7 @@ static bool check_call(ArmContext& c, uint32_t which) {
     auto& calls = g_calls_of[&m];
     if (calls.empty()) calls.resize(m.nfuncs);
     const uint32_t nth = ++calls[i];
-    if (nth > 1 && nth != 10 && nth != 100 && nth != 1000) return false;
+    if (g_arm_checking < 2 && nth > 1 && nth != 10 && nth != 100 && nth != 1000) return false;
     g_check.functions += nth == 1;
     ++g_check.calls;
     const ArmContext before = c;
@@ -606,7 +762,9 @@ static bool check_call(ArmContext& c, uint32_t which) {
     c.budget = kTrial;
     bool done = false;
     g_arm_interp_only = 1;
+    if (g_blocks) { g_trail[0].clear(); g_trail[1].clear(); g_trailing = &g_trail[0]; }
     try { arm_interpret_to(c, key, before.r[14]); done = true; } catch (const ArmTrial&) { }
+    g_trailing = nullptr;
     g_arm_interp_only = 0;
     const ArmContext want = c;
     std::vector<Old> wrote;                      // what the interpreter left where it wrote
@@ -616,10 +774,23 @@ static bool check_call(ArmContext& c, uint32_t which) {
     c = before;
     // (more of the stack taken down than it put there, or lr set again by a loop's call to what it was: a part of
     // a function, jumped into; lr is not its return, and where the interpreter ended means nothing)
-    if (!done || want.r[13] > before.r[13] || g_arm_own_return) { g_arm_trial = 0; ++g_check.left; return false; }
+    const bool whole = done && want.r[13] <= before.r[13] && !g_arm_own_return;
+    if (!whole && !g_blocks) { g_arm_trial = 0; ++g_check.left; return false; }
     c.budget = kTrial;
-    try { m.funcs[i].fn(c); } catch (const ArmTrial&) { done = false; }
+    if (g_blocks) g_trailing = &g_trail[1];
+    bool back = true;                            // recompiled, it returned
+    try { m.funcs[i].fn(c); } catch (const ArmTrial&) { done = back = false; }
+    g_trailing = nullptr;
     g_arm_trial = 0;
+    // (block by block, also up to where either run met the hardware)
+    bool kept = false;
+    if (const std::string bad = compare_trails(c, whole, back && c.pc == before.r[14]); !bad.empty()) {
+        ++g_trails.differ;
+        std::fprintf(stderr, "[blocks] ARM%d %s %08X, call %u: %s\n", c.cpu, m.name, key, nth, bad.c_str());
+        keep_case(before, which, key, nth);
+        kept = true;
+    }
+    if (!whole) { undo(); c = before; ++g_check.left; return false; }
     if (!done && g_arm_unwound) {                // a saved context loaded on the way: not comparable
         undo();
         c = before;
@@ -627,7 +798,7 @@ static bool check_call(ArmContext& c, uint32_t which) {
         return false;
     }
     if (!done) {                                 // recompiled, it went where the interpreter did not
-        keep_case(before, which, key, nth);
+        if (!kept) keep_case(before, which, key, nth);
         undo();
         c = before;
         ++g_check.differ;
@@ -658,8 +829,10 @@ static bool check_call(ArmContext& c, uint32_t which) {
         for (auto& [at, b] : first) if (g_mem[at] != b) { say_mem(at, b); break; }
         if (n) {
             ++g_check.differ;
-            std::fprintf(stderr, "[check] ARM%d %s %08X, call %u:%s\n", c.cpu, m.name, key, nth, what);
-            keep_case(before, which, key, nth);
+            char after[40] = "";                 // (every block left what it should: then it was the last one, which returned)
+            if (const auto& s = g_trail[1].seen; !s.empty() && s.back().which != kMoving) std::snprintf(after, sizeof after, " after block %08X", s.back().key);
+            std::fprintf(stderr, "[check] ARM%d %s %08X, call %u:%s%s\n", c.cpu, m.name, key, nth, what, after);
+            if (!kept) keep_case(before, which, key, nth);
         } else {
             ++g_check.alike;
         }
@@ -706,7 +879,15 @@ int arm_check_report() {
     if (!g_arm_checking) return 0;
     std::printf("checked: %ld functions, %ld calls: %ld alike, %ld different, %ld not comparable (hardware, waits)\n",
                 g_check.functions, g_check.calls, g_check.alike, g_check.differ, g_check.left);
-    return g_check.differ != 0;
+    if (g_blocks) {
+        long all = 0, met = 0;
+        for (const ArmBlocks* b = g_blocks; b; b = b->next) all += b->first[b->m->nfuncs];
+        for (const auto& [m, seen] : g_blocks_seen) met += std::count(seen.begin(), seen.end(), true);
+        std::printf("blocks: %ld compared in %ld calls, %ld of the build's %ld at least once: %ld different; %ld calls only up to the hardware, "
+                    "a wait or a return that is not theirs, %ld up to the list's end\n",
+                    g_trails.blocks, g_trails.runs, met, all, g_trails.differ, g_trails.part, g_trails.cut);
+    }
+    return g_check.differ != 0 || g_trails.differ != 0;
 }
 #else
 int arm_check_report() { return 0; }

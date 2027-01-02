@@ -2,6 +2,7 @@
 //!     --entries: a log of the game played, whose interpreted places are functions to look for
 //!     --read-literals: no constant taken from the program, each is read as it runs (to tell a fault of that apart)
 //!     --off fold,flags,calls,blocks,regs|all: optimisations off (to tell which one a fault comes of)
+//!     --blocks: each basic block tells its state, for a build that compares them with the interpreter (CHECKED, NDS_CHECK=1)
 //!     --plain FILE: functions (keys in hex, a line each) built with none of them
 //!     --profile FILE: what a run showed (tools/profile.py): places to convert, landings, calls to make direct, hot code
 //!     --coverage FILE: how often each instruction form and each kind of IR step occurs
@@ -50,6 +51,7 @@ fn recompile(args: &[String]) -> Result<(), Box<dyn Error>> {
             "--jobs" => opt.jobs = value()?.parse()?,
             "--rounds" => opt.rounds = value()?.parse()?,
             "--entries" => recompile::entries_from_log(&std::fs::read_to_string(value()?)?, &mut opt.entries),
+            "--blocks" => opt.trace = true,
             "--read-literals" => opt.opts.fold = false,
             "--off" => opt.opts = opt.opts.without(value()?)?,
             "--plain" => {

@@ -24,6 +24,7 @@ int g_arm_interp_only;                  // the self-test's --interp: no recompil
 
 #ifdef NDS_CHECKED
 uint64_t g_arm_interpreted;
+void arm_block_interpreted(const ArmContext& c, uint32_t key);    // (core.cpp)
 #endif
 InterpSpot g_interp_spots[kInterpSpots];
 uint64_t g_interp_lost;
@@ -729,7 +730,10 @@ template <int CPU> struct Interp {
 #ifdef NDS_CHECKED
             g_arm_interpreted += !g_arm_trial;
             // a trial whose code goes over to another stack (a thread switch of the game's own): not one call
-            if (ARM_UNLIKELY(g_arm_trial) && c.r[13] - sp + 0x10000u > 0x20000u) throw ArmTrial{};
+            if (ARM_UNLIKELY(g_arm_trial)) {
+                if (c.r[13] - sp + 0x10000u > 0x20000u) throw ArmTrial{};
+                arm_block_interpreted(c, pc | t);
+            }
 #endif
             flow = NEXT;
             steps += g_perf;                // (counted while measured only)

@@ -2,11 +2,14 @@
 // the vectors ndskit/recomp/selftest.py recorded with the interpreter
 // (armemu), and every result compared.
 //
-//     selftest [--interp] VECTORS.txt ...
+//     selftest [--interp|--checked] VECTORS.txt ...
 //
 // --interp runs every vector through the runtime's interpreter (interp.cpp)
 // instead of the recompiled function, callees interpreted too: the
 // interpreter checked against armemu's vectors as the recompiler is.
+//
+// --checked (built with NDS_CHECKED): every call is run by the interpreter first, from the same state, and compared; with
+// code made by nds-core's --blocks, basic block by basic block.
 //
 // A vectors file is lines of:
 //     cpu 9|7                 the CPU of what follows (its memory map; memory cleared)
@@ -74,6 +77,9 @@ static void clear() {
 int main(int argc, char** argv) {
     int first = 1;
     if (argc > 1 && !std::strcmp(argv[1], "--interp")) { g_arm_interp_only = 1; ++first; }
+#ifdef NDS_CHECKED
+    if (argc > 1 && !std::strcmp(argv[1], "--checked")) { g_arm_checking = 2; ++first; }
+#endif
     if (argc <= first) {
         std::fprintf(stderr, "usage: selftest [--interp] VECTORS.txt ...\n");
         return 2;
@@ -168,5 +174,8 @@ int main(int argc, char** argv) {
     }
     if (argc > first + 1)
         std::printf("total: %ld functions, %ld vectors, %ld failures\n", total_funcs, total_vec, total_bad);
+#ifdef NDS_CHECKED
+    if (g_arm_checking && arm_check_report()) return 3;
+#endif
     return total_bad ? 1 : 0;
 }

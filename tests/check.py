@@ -98,6 +98,7 @@ def checks(full, out=None, seeds=None):
         ("aside", "a frame's picture made while the game goes on", [PY, "tests/aside.py"]),
         ("log", "the log's lines written by a thread of their own", [PY, "tests/log_writer.py"]),
         ("lines", "the 2D's lines on other threads as the game writes on, against each at once", [PY, "tests/lines.py"]),
+        ("blocks", "the comparison block by block names the block of a fault", [PY, "tests/blocks.py"]),
         ("props", "properties, seed 1", [PY, "tests/props.py"]),
         ("repeat", "the same C++ on any number of threads", [PY, "tests/repeat.py"]),
         ("harness", "the checks themselves", [PY, "tests/harness.py"]),

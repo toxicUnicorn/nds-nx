@@ -158,11 +158,20 @@ template <int CPU> static inline uint8_t* nds_fast(uint32_t a) {
 // cannot be taken back (the hardware, time) ends the trial: ArmTrial.
 struct ArmTrial {};
 #ifdef NDS_CHECKED
-extern int g_arm_trial, g_arm_checking;       // in a trial now; trials wanted
+extern int g_arm_trial, g_arm_checking;       // in a trial now; trials wanted (1: of each function's 1st, 10th, 100th and 1000th call; 2: of every one)
 extern uint64_t g_arm_interpreted;             // instructions the interpreter ran
 void nds_journal(const uint8_t* p, uint32_t n);
 #define NDS_JOURNAL(p, n) do { if (ARM_UNLIKELY(g_arm_trial)) nds_journal(p, n); } while (0)
 #define ARM_NO_TRIAL() do { if (ARM_UNLIKELY(g_arm_trial)) throw ArmTrial{}; } while (0)
+// Code made with nds-core's --blocks: in a trial each basic block's start tells its state, recompiled and interpreted, and
+// the first block that leaves something else is named (core.cpp). `flags`: those something still reads (N 1, Z 2, C 4, V 8).
+void arm_block(const ArmContext& c, uint32_t which, uint32_t key, uint32_t flags);
+struct ArmBlocks {                            // where the blocks of a module's functions begin: of the i-th, at[first[i]] on
+    const ArmModule* m;
+    const uint32_t *at, *first;
+    const ArmBlocks* next;
+    ArmBlocks(const ArmModule* m, const uint32_t* at, const uint32_t* first, const ArmBlocks*);
+};
 #else
 #define NDS_JOURNAL(p, n) do { } while (0)
 #define ARM_NO_TRIAL() do { } while (0)

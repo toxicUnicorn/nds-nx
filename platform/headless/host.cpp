@@ -120,7 +120,7 @@ int main(int argc, char** argv) {
     if (argc > 3) cfg.input = argv[3];
     g_arm_interp_only = on("NDS_INTERP");
 #ifdef NDS_CHECKED
-    g_arm_checking = on("NDS_CHECK");
+    g_arm_checking = on("NDS_CHECK") ? std::strcmp(std::getenv("NDS_CHECK"), "all") ? 1 : 2 : 0;
 #endif
     g_count_io = std::getenv("NDS_COVERAGE") != nullptr;   // before boot: the loader's own I/O counts too
     g_told_hook = [](const char* kind, bool saved) { std::fprintf(stderr, "told: %s, %s\n", kind, saved ? "saved" : "not saved"); };

@@ -202,6 +202,8 @@ pub struct Step {
     /// check (a store, an interrupt) may have changed.
     pub check: bool,
     pub label: bool,
+    /// A basic block begins here, and its state is written down (Around::trace): the flags something still reads.
+    pub block: Option<u8>,
     pub cond: u8,
     pub act: Act,
     pub next: Next,
@@ -273,6 +275,8 @@ pub struct Around<'a> {
     pub returns_twice: &'a Set<u32>,
     pub volatile: &'a Set<u32>,
     pub opts: Opts,
+    /// For a build that compares block by block with the interpreter: each block's start tells its state.
+    pub trace: bool,
     /// From a profile: where a call through a register that comes back to this address mostly went.
     pub promote: &'a Map<u32, u32>,
     /// The program's entry, in the module that has it.
@@ -515,7 +519,8 @@ impl Lower<'_> {
 
     /// The flags some path reads after each instruction before they are set again: all of them where the function is
     /// left and before a call.
-    fn live_flags(&self, flow: &Flow) -> Vec<u8> {
+    /// ... and before each.
+    fn live_flags(&self, flow: &Flow) -> (Vec<u8>, Vec<u8>) {
         let n = self.ops.len();
         let (mut uses, mut sets) = (Vec::with_capacity(n), Vec::with_capacity(n));
         for i in &self.ops {
@@ -539,7 +544,7 @@ impl Lower<'_> {
                 (after[k], before[k]) = (o, i);
             }
             if !changed {
-                return after;
+                return (after, before);
             }
         }
     }
@@ -880,7 +885,7 @@ pub fn lower(around: &Around, f: &Function) -> Result<Body, Unsupported> {
     let mut l = Lower { a: around, f, ops, own_returns: Vec::new() };
     l.own_returns = l.find_own_returns();
     let flow = l.flow();
-    let live = if around.opts.flags { l.live_flags(&flow) } else { vec![ALL; l.ops.len()] };
+    let (live, before) = if around.opts.flags { l.live_flags(&flow) } else { (vec![ALL; l.ops.len()], vec![ALL; l.ops.len()]) };
     let landings = around.landings.get(&f.entry).cloned().unwrap_or_default();
     let mut labels = l.labels(&landings);
     if f.code[0] != f.entry {
@@ -898,7 +903,16 @@ pub fn lower(around: &Around, f: &Function) -> Result<Body, Unsupported> {
         } else {
             Next::Leave(l.target(after | f.thumb as u32))
         };
-        steps.push(Step { pc: i.pc, check: false, label: labels.contains(&i.pc), cond: i.cond, act, next });
+        steps.push(Step { pc: i.pc, check: false, label: labels.contains(&i.pc), block: None, cond: i.cond, act, next });
+    }
+    if around.trace {
+        // (after a call too: what it left is the next block's beginning)
+        for k in 0..steps.len() {
+            let ends = |s: &Step| s.next != Next::Step || matches!(s.act, Act::Goto { .. } | Act::Leave { .. } | Act::Call { .. } | Act::Pc { .. });
+            if steps[k].label || steps[k].pc == f.entry || k > 0 && ends(&steps[k - 1]) {
+                steps[k].block = Some(before[k]);
+            }
+        }
     }
     l.mark_checks(&flow, &mut steps, &landings);
     Ok(Body { entry: f.entry, thumb: f.thumb, index: around.own[&f.key()], own_returns: l.own_returns, landings, exchange: crate::discover::exchange(around.mem, f), blocks: around.opts.blocks, regs: around.opts.regs, steps })
@@ -954,7 +968,7 @@ pub(crate) mod tests {
             landings.insert(0x0200_0000, places.to_vec());
         }
         let a = Around {
-            mem: &p.mem, switches: &p.switches, landings: &landings, returns_twice: &p.returns_twice, volatile: &volatile, opts, promote: &Map::default(),
+            mem: &p.mem, switches: &p.switches, landings: &landings, returns_twice: &p.returns_twice, volatile: &volatile, opts, trace: false, promote: &Map::default(),
             start: None, own: &own, program: None,
         };
         let f = p.functions().iter().find(|f| f.entry == 0x0200_0000).unwrap();

@@ -3,7 +3,7 @@
 //! `goto` crosses an initialisation.
 use crate::arm::{Mode, Op, Shift, AL};
 use crate::ir::*;
-use crate::locals::{self, Line, LOAD, LOAD_ASIDE, SAVE, SAVE_ASIDE};
+use crate::locals::{self, Line, LOAD, LOAD_ASIDE, LOOK, SAVE, SAVE_ASIDE};
 
 pub struct Cpp<'a> {
     /// The namespace of the program's module, for an overlay's calls into it.
@@ -675,6 +675,9 @@ impl Cpp<'_> {
             o.clear();
             if s.label {
                 put!(o, "L_{:08X}:\n", s.pc);
+            }
+            if let Some(live) = s.block {
+                put!(o, "    if (ARM_UNLIKELY(g_arm_trial)) {{ ArmContext b_ = c; {}arm_block(b_, here | ({}), {}, {live}); }}\n", mark(LOOK), b.index, place(s.pc | b.thumb as u32));
             }
             if s.check {
                 put!(o, "    {}\n", still(b.index, &place(s.pc | b.thumb as u32)));

@@ -16,6 +16,8 @@ pub const SAVE_ASIDE: char = '\u{2}';
 pub const LOAD: char = '\u{4}';
 /// ... and on the one after `SAVE_ASIDE`.
 pub const LOAD_ASIDE: char = '\u{3}';
+/// The state is looked at, not stored: what a `SAVE_ASIDE` here would store goes into a copy of ArmContext, `b_`.
+pub const LOOK: char = '\u{5}';
 
 const NAMES: [&str; 19] =
     ["r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "fn", "fz", "fc", "fv"];
@@ -97,6 +99,11 @@ fn labels(t: &str) -> impl Iterator<Item = u32> + '_ {
     t.split("goto L_").skip(1).filter_map(|r| u32::from_str_radix(r.get(..8)?, 16).ok())
 }
 
+/// What was written and not stored, put into the copy `b_`.
+fn look(set: u32) -> String {
+    (0..NAMES.len()).filter(|k| set >> k & 1 != 0).map(|k| format!("b_.{} = {}; ", &PLACES[k][2..], NAMES[k])).collect()
+}
+
 fn copies(set: u32, store: bool) -> String {
     let one = |k: usize| if store { format!("{} = {}; ", PLACES[k], NAMES[k]) } else { format!("{} = {}; ", NAMES[k], PLACES[k]) };
     (0..NAMES.len()).filter(|k| set >> k & 1 != 0).map(one).collect()
@@ -111,7 +118,7 @@ pub fn place(lines: Vec<Line>, at: &[u32], entry: u32) -> (String, Vec<String>) 
         let mut v = Vec::new();
         let mut rest = l.text.as_str();
         loop {
-            let end = rest.find([SAVE, SAVE_ASIDE, LOAD, LOAD_ASIDE]);
+            let end = rest.find([SAVE, SAVE_ASIDE, LOAD, LOAD_ASIDE, LOOK]);
             let t = renamed(&rest[..end.unwrap_or(rest.len())]);
             let (r, w) = used(&t);
             v.push(Item::Text(t, r, w));
@@ -143,7 +150,7 @@ pub fn place(lines: Vec<Line>, at: &[u32], entry: u32) -> (String, Vec<String>) 
                         d = 0;
                     }
                 }
-                Item::Mark(SAVE_ASIDE, set) => *set = d,
+                Item::Mark(SAVE_ASIDE | LOOK, set) => *set = d,
                 Item::Mark(..) => {}
             }
         }
@@ -164,7 +171,7 @@ pub fn place(lines: Vec<Line>, at: &[u32], entry: u32) -> (String, Vec<String>) 
             for i in items[k].iter_mut().rev() {
                 match i {
                     Item::Text(_, r, w) => l = if lines[k].maybe { l | *r } else { l & !*w | *r },
-                    Item::Mark(SAVE | SAVE_ASIDE, set) => l |= *set,
+                    Item::Mark(SAVE | SAVE_ASIDE | LOOK, set) => l |= *set,
                     Item::Mark(how, set) => {
                         *set = l;
                         if *how == LOAD && !lines[k].maybe {
@@ -196,6 +203,7 @@ pub fn place(lines: Vec<Line>, at: &[u32], entry: u32) -> (String, Vec<String>) 
     let text = |v: Vec<Item>| {
         v.into_iter().map(|i| match i {
             Item::Text(t, ..) => t,
+            Item::Mark(LOOK, set) => look(set),
             Item::Mark(how, set) => copies(set, how == SAVE || how == SAVE_ASIDE),
         }).collect()
     };

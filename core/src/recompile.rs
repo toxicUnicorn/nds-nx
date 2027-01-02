@@ -34,6 +34,8 @@ pub struct Options {
     /// The optimisations, and the functions (keys, bit 0 for Thumb) built with none of them.
     pub opts: ir::Opts,
     pub plain: Vec<u32>,
+    /// Each basic block's start tells the runtime its state (arm.h, arm_block): for a build with NDS_CHECKED alone.
+    pub trace: bool,
     /// Where to write how often each instruction form and each kind of IR step occurs.
     pub coverage: Option<std::path::PathBuf>,
     pub profile: Profile,
@@ -149,7 +151,7 @@ impl Profile {
 impl Default for Options {
     fn default() -> Options {
         let jobs = std::thread::available_parallelism().map_or(4, |n| n.get());
-        Options { jobs, per_file: 8000, rounds: 12, entries: Vec::new(), opts: ir::Opts::ALL, plain: Vec::new(), coverage: None, profile: Profile::default() }
+        Options { jobs, per_file: 8000, rounds: 12, entries: Vec::new(), opts: ir::Opts::ALL, plain: Vec::new(), trace: false, coverage: None, profile: Profile::default() }
     }
 }
 
@@ -229,6 +231,7 @@ struct Module {
     returns_twice: Set<u32>,
     volatile: Set<u32>,
     opts: ir::Opts,
+    trace: bool,
     plain: Set<u32>,
     promote: Map<u32, u32>,
     hot: Set<u32>,
@@ -257,6 +260,7 @@ impl Module {
             index: funcs.iter().enumerate().map(|(i, f)| (f.key(), i)).collect(),
             volatile: run.volatile_literals(),
             opts: ir::Opts::ALL,
+            trace: false,
             plain: Set::default(),
             promote: Map::default(),
             hot: Set::default(),
@@ -312,6 +316,7 @@ impl Module {
             returns_twice: &self.returns_twice,
             volatile: &self.volatile,
             opts,
+            trace: self.trace, // (of code that moves too: the runtime has to know that it runs)
             promote: &self.promote,
             start: self.start,
             own: &self.index,
@@ -479,8 +484,24 @@ impl Module {
             if saves.is_empty() { "nullptr" } else { "saves" },
             saves.len(),
         );
+        if self.trace && !self.moves {
+            o.push_str(&self.blocks());
+        }
         let _ = write!(o, "\n}}  // namespace {ns}\n");
         o
+    }
+
+    /// Where each function's basic blocks begin, for the interpreter to tell its state there too.
+    fn blocks(&self) -> String {
+        let (mut at, mut first) = (String::new(), vec![0]);
+        for f in &self.funcs {
+            let body = if ir::is_not_code(&self.mem, f) { None } else { ir::lower(&self.around(self.opts(f)), f).ok() };
+            let starts: Vec<u32> = body.iter().flat_map(|b| &b.steps).filter(|s| s.block.is_some()).map(|s| s.pc | f.thumb as u32).collect();
+            starts.iter().for_each(|a| { let _ = writeln!(at, "    0x{a:08X}u,"); });
+            first.push(first.last().unwrap() + starts.len());
+        }
+        let first = first.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", ");
+        format!("\nstatic const uint32_t block_at[] = {{\n{at}    0}};\nstatic const uint32_t block_first[] = {{{first}}};\nstatic const ArmBlocks blocks_{{&module, block_at, block_first, nullptr}};\n")
     }
 }
 
@@ -835,6 +856,7 @@ fn emit(mut modules: Vec<Module>, out: &Path, opt: &Options, log: &mut dyn FnMut
     std::fs::create_dir_all(out)?;
     for m in modules.iter_mut() {
         m.opts = opt.opts;
+        m.trace = opt.trace;
         m.plain = opt.plain.iter().copied().collect();
         let (cpu, ov) = (number(m.cpu), m.overlay.as_ref().map_or(-1, |o| o.0 as i32));
         m.hot = opt.profile.hot.iter().filter(|h| h.0 == cpu && h.1 == ov).map(|h| h.2).collect();

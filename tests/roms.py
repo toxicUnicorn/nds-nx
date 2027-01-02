@@ -1,6 +1,6 @@
 """Small cartridges, each of one thing a DS does, that say themselves whether it went right:
 
-    python tests/roms.py [NAME ...] [--out DIR] [--frames 120] [--cases] [--melon MDSRUN]
+    python tests/roms.py [NAME ...] [--out DIR] [--frames 120] [--cases] [--blocks] [--melon MDSRUN]
 
 Needs g++ and core/bin/nds-core (Linux or WSL). Each cartridge is made here (ARM9 at 0x02000000, ARM7 at
 0x02380000), converted by the core, built with the headless host and run three ways: recompiled, interpreted
@@ -1199,6 +1199,7 @@ def main():
     ap.add_argument("--out")
     ap.add_argument("--frames", type=int, default=120)
     ap.add_argument("--cases", action="store_true")
+    ap.add_argument("--blocks", action="store_true", help="the checked run compares basic block by basic block too")
     ap.add_argument("--melon", metavar="MDSRUN")
     a = ap.parse_args()
     unknown = [n for n in a.names if n not in TESTS]
@@ -1228,7 +1229,7 @@ def main():
                 f.write(cartridge(name, *progs[:2]))
             log_not = progs[2].get("log_not") if len(progs) > 2 else None   # (a line the run must not write)
             code = os.path.join(d, "code")
-            subprocess.run([core, "recompile", rom, "--out", code, "--jobs", "1", "--coverage", os.path.join(d, "coverage.txt")], check=True, stdout=subprocess.DEVNULL)
+            subprocess.run([core, "recompile", rom, "--out", code, "--jobs", "1", "--coverage", os.path.join(d, "coverage.txt")] + ["--blocks"] * a.blocks, check=True, stdout=subprocess.DEVNULL)
             mine = [obj(os.path.join(code, f), d, "-O1") for f in sorted(os.listdir(code)) if f.endswith(".cpp")]
             exe = os.path.join(d, "headless")
             subprocess.run(["g++", *mine, *runtime, "-lpthread", "-o", exe], check=True)
@@ -1244,6 +1245,9 @@ def main():
                     p = subprocess.run([exe, rom, str(a.frames)], capture_output=True, text=True, timeout=60,
                                        env=runenv.clean(NDS_OUT=run, NDS_COVERAGE=os.path.join(run, "coverage.txt"), NDS_PEEK=",".join("%X" % x for x in peek), **env))
                     words = [int(x.split()[2], 16) for x in p.stdout.splitlines() if x.startswith("peek ")]
+                    if a.blocks and way == "checked":
+                        # (one that is to end early writes no report)
+                        blocks[name] = ["(it ends on purpose)"] * bool(len(progs) > 2 and progs[2].get("exit")) + [x for x in p.stdout.splitlines() + p.stderr.splitlines() if x.startswith(("blocks: ", "[blocks]"))]
                     said = (p.stdout + p.stderr).strip().splitlines()
                     if of_cases:
                         bad, tables[way] = run_cases(progs, words, p.returncode, said)
@@ -1276,6 +1280,7 @@ def main():
             differ = in_melon(a.melon, rom, progs, os.path.join(d, "melonDS"), a.frames) if a.melon and of_cases and not progs[2].get("exit") and ":" not in name else []
             return name, got, tables, differ
         bad = partial = ran = known = failed = 0
+        blocks = {}
         places = collections.Counter()
         for name, got, tables, differ in ex.map(one, a.names):
             ok = all(v in ("PASS", "PASS, check incomplete") for v in got.values())
@@ -1285,6 +1290,8 @@ def main():
             print("%-14s %s" % (name, ("PASS, check incomplete (no call compared)" if half else "PASS") if ok
                                   else "; ".join("%s: %s" % kv for kv in got.items())), flush=True)
             failed += not ok
+            for x in blocks.get(name, []):
+                print("    " + x)
             seen = next(iter(tables.values()), []) if ":" not in name else []
             ran += max(1, len([c for _, _, c, _ in seen if not c.known]))
             for cpu, n, c, _ in seen:
@@ -1297,6 +1304,11 @@ def main():
                     print("    known: ARM%d, %s: %08X, and on the DS %08X: %s" % (cpu, c.what, c.known.now, c.want, c.known.why))
             for x in differ:
                 print("    melonDS: " + x)
+    if a.blocks:
+        none = [n for n in a.names if not any(x.startswith(("blocks: ", "(")) for x in blocks.get(n, []))]
+        whole = sum(int(x.split()[1]) for v in blocks.values() for x in v if x.startswith("blocks: "))
+        print("%d basic blocks compared; no report of %s" % (whole, ", ".join(none) or "none"))
+        bad += len(none) + (not whole)
     if a.cases:
         print("\n".join("  %4d  %s" % (n, k) for k, n in sorted(places.items())))
     print("cases: %d run, %d failed, %d skipped, %d incomplete (cartridges of one case and the cases of the others, each run "
