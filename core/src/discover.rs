@@ -1623,14 +1623,22 @@ impl<'a> Program<'a> {
             }
         }
         // Code already walked as part of another function (a thunk that adjusts `this` and branches into the method,
-        // both in vtables): an entry too, when a table or a literal points at it and it starts after a function's end.
+        // both in vtables): an entry too, when a table or a literal points at it and it starts after a function's end. Or
+        // after words of zeros, which do nothing if run (andeq r0, r0, r0) and no compiler writes: room left at the start of the ITCM,
+        // which the program's start calls before it puts something else there; the interrupts' handler comes next.
         for ((t, thumb), places) in inner {
             let pointed = self.literal_loaded.contains(&(t | thumb as u32)) || places.iter().any(|&p| self.pointer_neighbour(p));
-            if pointed && self.boundary(t, thumb) {
+            if pointed && (self.boundary(t, thumb) || !thumb && self.after_zeros(t)) {
                 out.insert((t, thumb));
             }
         }
         out
+    }
+
+    /// Code at a, taken for ARM code like the word of zeros right before it.
+    fn after_zeros(&self, a: u32) -> bool {
+        let prev = a.wrapping_sub(4);
+        self.size_at(prev) == 4 && self.mem.u32(prev) == Some(0) && self.mem.u32(a) != Some(0)
     }
 
     /// A clean descent of `minimum` instructions (0: a veneer), asked once in a pass.
@@ -1790,7 +1798,10 @@ impl<'a> Program<'a> {
     }
 
     /// The routines of threaded code. Each ends by going on to the next along a list that is not the stack (`ldm lr!, {r8-r10,
-    /// pc}`, `ldr pc, [rL], #4`): nothing calls them, and what points at them is made as the game runs. They are looked for
+    /// pc}`, `ldr pc, [rL], #4`), or by a table of them (`ldr pc, [rT, rI, lsl #2]`: an emulator's, one for each instruction.
+    /// Where the table is known it is a switch, and its function none of these; a switch whose table came in a register looks
+    /// the same, and is code as well):
+    /// nothing calls them, and what points at them is often made as the game runs. They are looked for
     /// where a literal leads, and after such an end, its literals and zeros; and taken when the descent there meets no data
     /// and has such an end itself. (The way out of the thread they may share with a function known.)
     fn thread_seeds(&mut self) -> Vec<Place> {
@@ -1804,7 +1815,7 @@ impl<'a> Program<'a> {
             return Vec::new();
         }
         let after = |a: u32| (self.mem.u32(a).is_some_and(|v| v >> 28 == AL as u32)).then_some(a + 4);
-        let known = threads.iter().filter(|&&a| self.size_at(a) == 4).filter_map(|&a| after(a));
+        let known = threads.iter().filter(|a| self.size_at(**a) == 4 && !self.switches.contains_key(a)).filter_map(|&a| after(a));
         let mut work: Vec<u32> = known.chain(self.literal_loaded.iter().copied().filter(|a| a & 3 == 0)).collect();
         work.sort_unstable();
         work.dedup();
@@ -1830,7 +1841,8 @@ impl<'a> Program<'a> {
             let free = |a: u32| self.size_at(a) == 0 && self.size_at(a + 2) == 0 && !long(a.wrapping_sub(2));
             let goes = f.calls.iter().chain(&f.tails).all(|&(to, _)| self.entry(to).is_some() || free(to & !3));
             let whole = !f.conflict && goes && f.code.iter().all(|&c| self.size_at(c) == 4 || free(c)) && literals.iter().all(|&a| free(a));
-            let ends: Vec<u32> = f.code.iter().copied().filter(|c| threads.binary_search(c).is_ok()).collect();
+            let switch = |c: &u32| self.switches.contains_key(c) || f.sites.get(c).is_some_and(|s| s.kind == Kind::Switch);
+            let ends: Vec<u32> = f.code.iter().copied().filter(|c| threads.binary_search(c).is_ok() && !switch(c)).collect();
             if whole && !ends.is_empty() {
                 out.push((a, false));
                 pool.extend(literals);
@@ -2124,6 +2136,18 @@ mod tests {
     }
 
     #[test]
+    fn a_function_pointed_at_begins_after_zeros() {
+        // 00: push {lr}; bl 18; ldr r1, [pc, #4] (14); str r1, [r0]; pop {pc}; 14: where the function is; 18: two words that
+        // are called, and run on into it; 20: the function
+        let of = |before: u32, to: u32, opens: u32| [PUSH, go(BL, 4, 0x18), 0xE59F_1004, 0xE580_1000, POP, AT + to, before, before, opens, POP];
+        let entries = |w: &[u32]| found(&run(w)).iter().map(|f| f.0).collect::<Vec<_>>();
+        assert_eq!(entries(&of(0, 0x20, PUSH)), [0, 0x18, 0x20]);
+        assert_eq!(entries(&of(mov(0, 2), 0x20, PUSH)), [0, 0x18]); // code runs on into it
+        assert_eq!(entries(&of(0, 0x20, mov(0, 1))), [0, 0x18]); // it does not open as a function does (not_starts)
+        assert_eq!(entries(&of(0, 0x1C, PUSH)), [0, 0x18]); // the zeros themselves are none
+    }
+
+    #[test]
     fn the_routines_of_threaded_code_are_found() {
         const NEXT: u32 = 0xE8BE_8700; // ldm lr!, {r8-r10, pc}
         // 00: push {lr}; ldr r2, [pc, #0xC] (18); str r2, [r0]; mov lr, r1; ldm lr!, {r8-r10, pc}; 14: bx lr; 18: where the
@@ -2134,13 +2158,24 @@ mod tests {
             0, 0, 0xE59F_3004, mov(0, 1), next, 0xE1A0_0000, mov(0, 2), next, mov(0, 3), BX_LR, mov(0, 4), BX_LR,
         ];
         let entries = |w: &[u32]| found(&run(w)).iter().map(|f| f.0).collect::<Vec<_>>();
-        for next in [NEXT, 0xE494_F004] {
-            assert_eq!(entries(&of(next)), [0, 0x24, 0x34], "{next:08X}"); // (the other: ldr pc, [r4], #4)
+        for next in [NEXT, 0xE494_F004, 0xE799_F10B] {
+            assert_eq!(entries(&of(next)), [0, 0x24, 0x34], "{next:08X}"); // (the others: ldr pc, [r4], #4; ldr pc, [r9, r11, lsl #2])
         }
         // a table's own ldr, a list on the stack (by both), a list not gone on along, one of other steps: no threads
         for other in [0xE594_F004, 0xE8BD_8700, 0xE49D_F004, 0xE89E_8700, 0xE494_F008] {
             assert!(!entries(&of(other)).contains(&0x24), "{other:08X}");
         }
+        // a function with a switch of its own there: 24: add r2, pc, #0; ldr pc, [r2, r0, lsl #2]; two addresses; 34: a return
+        let mut w = of(NEXT);
+        w[9..15].copy_from_slice(&[0xE28F_2000, 0xE792_F100, AT + 0x34, AT + 0x34, mov(0, 2), BX_LR]);
+        assert_eq!(entries(&w), [0]);
+        // code that goes into another function's switch past where its table is named: 0C: add r3, pc, #0; ldr pc, [r3, r0,
+        // lsl #2]; two addresses; 1C: a return; where the other is; 24: mov; beq 10; bx lr; 30: what
+        // reads as the end of a routine
+        let w = [
+            PUSH, 0xE59F_2014, 0xE580_2000, 0xE28F_3000, 0xE793_F100, AT + 0x1C, AT + 0x1C, BX_LR, AT + 0x24, mov(0, 1), go(0x0A00_0000, 0x28, 0x10), BX_LR, NEXT,
+        ];
+        assert_eq!(entries(&w), [0]);
         // one that meets an undefined instruction is data; what comes after it is not looked at
         let mut w = of(NEXT);
         w[10] = 0xFFFF_FFFF;

@@ -70,9 +70,9 @@ impl Loaded {
         self.pushes.get_or_init(|| self.all_words().filter(|&(_, v)| push(v)).map(|(a, _)| a).collect())
     }
 
-    /// The aligned words that read as ARM's `ldm rL!, {..., pc}` or `ldr pc, [rL], #4`, rL not sp or pc.
+    /// The aligned words that read as ARM's `ldm rL!, {..., pc}`, `ldr pc, [rL], #4` or `ldr pc, [rL, rI, lsl #2]`, rL not sp or pc.
     pub fn threads(&self) -> &[u32] {
-        let next = |v: u32| v >> 28 != 15 && !matches!(v >> 16 & 15, 13 | 15) && (v & 0x0FF0_8000 == 0x08B0_8000 || v & 0x0FF0_FFFF == 0x0490_F004);
+        let next = |v: u32| v >> 28 != 15 && !matches!(v >> 16 & 15, 13 | 15) && (v & 0x0FF0_8000 == 0x08B0_8000 || v & 0x0FF0_FFFF == 0x0490_F004 || v & 0x0FF0_FFF0 == 0x0790_F100);
         self.threads.get_or_init(|| self.all_words().filter(|&(_, v)| next(v)).map(|(a, _)| a).collect())
     }
 }
