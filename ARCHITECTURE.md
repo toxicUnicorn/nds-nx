@@ -118,6 +118,7 @@ rest as fast as before.
 | `tests/stacks.py`, `tests/log_writer.py`, `tests/abi.py` | How deep a stack went and a call that never ends; the log's thread, a card that stands still with it; code made for another runtime does not link, and both builders link with the same words |
 | `tests/props.py`, `tests/repeat.py` | Properties tried on made inputs (BLZ, a cartridge's tables, memory, RomFS, the order of changes to a build), a failure made small and its seed told; the same C++ on any number of threads |
 | `tests/installer.py` | The package and the Windows installer's whole life: only on a machine to throw away (GitHub's release check); `--self`: what needs none |
+| `tests/player_build.py` | A player's build, whole: the installed program makes a real `.nro` of a cartridge written there, under plain names and under Cyrillic ones with spaces, and the `.nro` is read back (GitHub's release check; `--app DIR`: by a program that is there already; `--self`: the reader alone) |
 | `tests/harness.py` | The checks themselves: what they count, what an empty or a hanging one is, what may leave GitHub as an artifact |
 | `tests/cover.py` | Which lines and branches the checks run, in Rust, C++ and Python ([the baseline](tests/cover/BASELINE.md)) |
 | `tests/mutants.py` | Whether the checks notice a small fault put into the code: apart from everything of the user's, by hand and at night |

@@ -102,6 +102,7 @@ def checks(full, out=None, seeds=None):
         ("repeat", "the same C++ on any number of threads", [PY, "tests/repeat.py"]),
         ("harness", "the checks themselves", [PY, "tests/harness.py"]),
         ("installer", "the package, and the installer's check itself", [PY, "tests/installer.py", "--self"]),
+        ("player-build", "the reader of a built .nro", [PY, "tests/player_build.py", "--self"]),
         ("workloads", "the programs that measure speed", [PY, "tests/workloads.py"]),
         ("bench", "benchmark.py's rules, on made-up numbers", [PY, "tests/benchmark_rules.py"]),
         ("backup", "save chips", [PY, "tests/backup.py"]),
