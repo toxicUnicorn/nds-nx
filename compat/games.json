@@ -1093,7 +1093,7 @@
     "game_code": "BOOE",
     "region": "USA",
     "revision": 0,
-    "build": "426e707 (unreleased)",
+    "build": "b7dd8d6 (unreleased)",
     "tested_at": "2027-01-02",
     "status": "playable",
     "fps_average": 60.0,
@@ -1104,13 +1104,13 @@
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 4.5 min: the opening, the first places and a fight. No crash; 23 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+      "An automatic run on the console, 4.4 min: the opening, the first places and a fight. No crash; 23 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 4,5 хв: вступ, перші місця й бій. Без вильотів; переглянуто знімків: 23, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+      "Автоматичний прогін на консолі, 4,4 хв: вступ, перші місця й бій. Без вильотів; переглянуто знімків: 23, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
-    "minutes": 4.5,
+    "minutes": 4.4,
     "depth": "start",
     "last_known": "v1.0.1, max, docked (6x), played by hand: drawing the sun in the opening works and the next scene follows; 59.4 FPS on average (1% low 21.7), 121 of 10,213 frames over 33.4 ms.",
     "last_known_uk": "v1.0.1, max, у доці (6x), грали вручну: сонце у вступі малюється, і починається наступна сцена; 59,4 FPS у середньому (1% low 21,7), 121 кадр із 10 213 довший за 33,4 мс."
@@ -1201,10 +1201,10 @@
     "game_code": "ACZE",
     "region": "USA",
     "revision": 0,
-    "build": "v1.1.0, 642f735",
-    "tested_at": "2026-12-31",
+    "build": "b7dd8d6 (unreleased)",
+    "tested_at": "2027-01-02",
     "status": "playable",
-    "fps_average": 59.9,
+    "fps_average": 60.0,
     "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
     "overclock": false,
@@ -1212,10 +1212,10 @@
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 2.7 min: the title and a drive with the first tasks. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+      "An automatic run on the console, 2.7 min: the title and a drive with the first tasks. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 2.7 хв: заставка й поїздка з першими завданнями. Без вильотів; переглянуто знімків: 16, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+      "Автоматичний прогін на консолі, 2,7 хв: заставка й поїздка з першими завданнями. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
     "minutes": 2.7,
@@ -1619,8 +1619,8 @@
     "game_code": "VSOE",
     "region": "USA",
     "revision": 0,
-    "build": "v1.1.0, 642f735",
-    "tested_at": "2026-12-31",
+    "build": "5839a5e (unreleased)",
+    "tested_at": "2027-01-02",
     "status": "playable",
     "fps_average": 60.0,
     "fps_1_percent_low": null,
@@ -1633,7 +1633,7 @@
       "An automatic run on the console, 2.7 min: Sonic the Hedgehog, the first act of Green Hill. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 2.7 хв: Sonic the Hedgehog, перший акт Green Hill. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+      "Автоматичний прогін на консолі, 2,7 хв: Sonic the Hedgehog, перший акт Green Hill. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
     "minutes": 2.7,

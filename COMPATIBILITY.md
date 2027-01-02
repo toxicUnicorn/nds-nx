@@ -17,7 +17,7 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 | Call of Duty: Modern Warfare 3: Defiance | B5BE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 | Call of Duty: Modern Warfare: Mobilized | C62E USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `fe1b447 (unreleased)` | 2027-01-01 |
 | Captain America: Super Soldier | BQNP EUR | 🟢 Playable | start of the game, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `fe1b447 (unreleased)` | 2027-01-01 |
-| Cars | ACZE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 59.9 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Cars | ACZE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `b7dd8d6 (unreleased)` | 2027-01-02 |
 | Castlevania: Dawn of Sorrow | ACVE USA | 🟢 Playable | start of the game, 2.6 min, automatic run | 60 (1% low 55.8) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
 | Chrono Trigger | YQUE USA | 🟢 Playable | start of the game, 4.5 min, automatic run | 60 (1% low 58.9) | ✅ | — | — | handheld (5x) | `c04b064 (unreleased)` | 2026-12-31 |
 | Contra 4 | YCTE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `fe1b447 (unreleased)` | 2027-01-01 |
@@ -88,7 +88,7 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 | SimCity DS | AC3E USA | 🟢 Playable | start of the game, 5.4 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 | SimCity DS | AC3J JPN | 🟢 Playable | start of the game, 6.2 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 | Sonic & SEGA All-Stars Racing | CS3E USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `fe1b447 (unreleased)` | 2027-01-01 |
-| Sonic Classic Collection | VSOE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
+| Sonic Classic Collection | VSOE USA | 🟢 Playable | start of the game, 2.7 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `5839a5e (unreleased)` | 2027-01-02 |
 | Sonic Rush | ASCE USA | 🟢 Playable | start of the game, 2.5 min, automatic run | 60 (1% low 56.5) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
 | Star Fox Command | ASFE USA | 🟢 Playable | start of the game, 3.2 min, automatic run | 60 (1% low 50.2) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-31 |
 | Star Wars: The Force Unleashed | YSTP EUR | 🟢 Playable | start of the game, 3.1 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `fe1b447 (unreleased)` | 2027-01-01 |
@@ -104,7 +104,7 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 | X-Men Origins: Wolverine | CWUE USA | 🟢 Playable | start of the game, 3.1 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `fe1b447 (unreleased)` | 2027-01-01 |
 | Xenosaga I & II | AXSJ JPN | 🟢 Playable | start of the game, 3.3 min, automatic run | 60 (1% low 57.2) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
 | Yoshi's Island DS | AYWE USA rev 1 | 🟢 Playable | start of the game, 0.8 min, automatic run | 60.1 (1% low 57.3) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
-| Ōkamiden | BOOE USA | 🟢 Playable | start of the game, 4.5 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `426e707 (unreleased)` | 2027-01-02 |
+| Ōkamiden | BOOE USA | 🟢 Playable | start of the game, 4.4 min, automatic run | 60 | ✅ | — | — | handheld (5x) | `b7dd8d6 (unreleased)` | 2027-01-02 |
 | Animal Crossing: Wild World | ADME USA rev 1 | 🟡 Minor issues | start of the game, 13 min, automatic run | 60 (1% low 55.3) | ✅ | — | — | handheld (5x) | `e84abba (unreleased)` | 2026-12-30 |
 | Guitar Hero: On Tour | YGHX EUR | 🟣 Requires accessory | the game itself was not reached, 2.7 min, automatic run | 60 | — | — | — | handheld (5x) | `v1.1.0, 642f735` | 2026-12-31 |
 
@@ -134,7 +134,7 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 - Seen with an earlier build: v1.1.0, Boots: it said that its save data cannot be used and went no further without an empty 512-byte save put there by hand.
 
 **Cars**
-- An automatic run on the console, 2.7 min: the title and a drive with the first tasks. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+- An automatic run on the console, 2.7 min: the title and a drive with the first tasks. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
 
 **Castlevania: Dawn of Sorrow**
 - An automatic run on the console, 2.6 min: the title, the opening film and the first fights, up to the talk after them. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.
@@ -443,7 +443,7 @@ The status says how what was seen of a game went; **Seen** says how much that wa
 - Seen with an earlier build: v1.0.1, max, docked (6x), Playable: 60.1 FPS on average. 60 FPS at the fixed maximum.
 
 **Ōkamiden**
-- An automatic run on the console, 4.5 min: the opening, the first places and a fight. No crash; 23 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
+- An automatic run on the console, 4.4 min: the opening, the first places and a fight. No crash; 23 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.
 - Seen with an earlier build: v1.0.1, max, docked (6x), played by hand: drawing the sun in the opening works and the next scene follows; 59.4 FPS on average (1% low 21.7), 121 of 10,213 frames over 33.4 ms.
 
 **Animal Crossing: Wild World**
