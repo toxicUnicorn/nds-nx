@@ -20,6 +20,8 @@ What each version changed, newest first. How each game plays: [COMPATIBILITY.md]
   work: games that capture the 3D showed 98 to 100% with time to spare. The log says both waits apart.
 - A log with lines lost (the card did not take them in time) counts each line, and `tools/switch_logs.py` marks such a log
   as not whole and imports nothing from it; how the game ended stays as it was.
+- The compatibility list: 25 more games were taken past their openings to play itself by automatic runs on the Switch. Of 97
+  cartridges, 95 are playable, 1 has minor faults and 1 needs an accessory.
 
 ## 1.1.1 (1 January 2027)
 

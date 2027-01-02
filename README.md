@@ -73,9 +73,11 @@ What that gives you:
 Honest limits:
 
 - Each game has to be built once on a PC (a few minutes).
-- The project is a work in progress: 35 games have been checked automatically on the PC. The compatibility table has
-  console results for 19 games: 17 played with v1.0.1 and 2 with v0.5.0. How others behave is not known until they are tested. Code a game loads or decrypts while it runs goes through the built-in interpreter, which is slower,
-  unless a profile recorded it for the build (since 0.6.0).
+- The project is a work in progress. The [compatibility table](COMPATIBILITY.md) has results from the Switch for 97
+  cartridges. For most of them only the first minutes were tested, and none of them proves that a game can be finished. How
+  others behave is not known until they are tested.
+- Code a game loads or decrypts while it runs goes through the built-in interpreter, which is slower, unless a profile
+  recorded it for the build (since 0.6.0).
 - Not yet: savestates, DS wireless and the microphone. They are planned.
 
 ## Building a game: Windows

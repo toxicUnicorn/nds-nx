@@ -231,29 +231,29 @@
     "game_code": "AFOE",
     "region": "USA",
     "revision": 0,
-    "build": "e84abba (unreleased)",
-    "tested_at": "2026-12-30",
-    "status": "opens",
+    "build": "426e707 (unreleased)",
+    "tested_at": "2027-01-02",
+    "status": "playable",
     "fps_average": 60.0,
-    "fps_1_percent_low": 56.6,
+    "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
     "overclock": false,
     "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 2.5 min: the first dialogues and the tutorial. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.",
+      "An automatic run on the console, 5.6 min: the opening and a battle, turn by turn. No crash; 24 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.",
       "The top screen that stays white for a while is the game's own: melonDS shows the same."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 2.5 хв: перші діалоги й навчання. Без вильотів; переглянуто знімків: 10, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли.",
+      "Автоматичний прогін на консолі, 5,6 хв: вступ і покроковий бій. Без вильотів; переглянуто знімків: 24, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри.",
       "Верхній екран, що деякий час лишається білим, — це сама гра: у melonDS так само."
     ],
     "last_known": "v0.5.0, max, docked, Playable: The top screen stays white for a while before its text appears (not yet known whether the DS shows the same).",
     "last_known_uk": "v0.5.0, max, docked, Можна грати: Верхній екран деякий час білий, потім з’являється текст (чи так само на DS — ще не з’ясовано).",
     "how": "automatic",
-    "minutes": 2.5,
-    "depth": "opening"
+    "minutes": 5.6,
+    "depth": "start"
   },
   {
     "name": "goldensun",
@@ -261,27 +261,27 @@
     "game_code": "BO5E",
     "region": "USA",
     "revision": 0,
-    "build": "770d13c (unreleased)",
-    "tested_at": "2026-12-31",
-    "status": "opens",
+    "build": "426e707 (unreleased)",
+    "tested_at": "2027-01-02",
+    "status": "playable",
     "fps_average": 60.0,
-    "fps_1_percent_low": 42.7,
+    "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
     "overclock": false,
     "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 9.4 min: the opening and the first scenes at the house. No crash; 37 screenshots of the same run on e84abba looked through, no fault seen. Sound, loading a save and docked mode were not checked.",
-      "The opening is the heaviest of all games tested: its slowest 10 s average 59.7 FPS, the longest frame is 70 ms."
+      "An automatic run on the console, 10.3 min: the long opening, then walking about the village freely. No crash; 24 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 9.4 хв: вступ і перші сцени біля будинку. Без вильотів; переглянуто знімків цього ж прогону на e84abba: 37, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли.",
-      "Вступ найважчий з усіх перевірених ігор: найповільніші 10 с дають у середньому 59.7 FPS, найдовший кадр — 70 мс."
+      "Автоматичний прогін на консолі, 10,3 хв: довгий вступ, далі вільна прогулянка селищем. Без вильотів; переглянуто знімків: 24, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
-    "minutes": 9.4,
-    "depth": "opening"
+    "minutes": 10.3,
+    "depth": "start",
+    "last_known": "770d13c (unreleased), 9.4 min of the opening: the heaviest of all games tested, 59.7 FPS on average in its slowest 10 s, the longest frame 70 ms.",
+    "last_known_uk": "770d13c (unreleased), 9,4 хв вступу: найважчий з усіх перевірених ігор, у найповільніші 10 с у середньому 59,7 FPS, найдовший кадр 70 мс."
   },
   {
     "name": "goldeneye",
@@ -627,27 +627,27 @@
     "game_code": "IREO",
     "region": "USA/EUR",
     "revision": 0,
-    "build": "e84abba (unreleased)",
-    "tested_at": "2026-12-30",
-    "status": "opens",
+    "build": "426e707 (unreleased)",
+    "tested_at": "2027-01-02",
+    "status": "playable",
     "fps_average": 60.0,
-    "fps_1_percent_low": 51.5,
+    "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
     "overclock": false,
     "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 4.4 min: the professor's introduction and the first scenes in the town. No crash; 17 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked.",
-      "One frame of 124 ms; the slowest 10 s average 59.7 FPS."
+      "An automatic run on the console, 7.2 min: the introduction, then walking about the town. No crash; 24 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.",
+      "The longest single frame took 0.12 s, as in the run before."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 4.4 хв: знайомство з професоркою й перші сцени в місті. Без вильотів; переглянуто знімків: 17, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли.",
-      "Один кадр тривав 124 мс; найповільніші 10 с дають у середньому 59.7 FPS."
+      "Автоматичний прогін на консолі, 7,2 хв: вступ і прогулянка містом. Без вильотів; переглянуто знімків: 24, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри.",
+      "Найдовший окремий кадр тривав 0,12 с, як і в попередньому прогоні."
     ],
     "how": "automatic",
-    "minutes": 4.4,
-    "depth": "opening"
+    "minutes": 7.2,
+    "depth": "start"
   },
   {
     "name": "pokediamond",
@@ -655,25 +655,25 @@
     "game_code": "ADAE",
     "region": "USA",
     "revision": 5,
-    "build": "e84abba (unreleased)",
-    "tested_at": "2026-12-30",
-    "status": "opens",
+    "build": "426e707 (unreleased)",
+    "tested_at": "2027-01-02",
+    "status": "playable",
     "fps_average": 60.0,
-    "fps_1_percent_low": 56.8,
+    "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
     "overclock": false,
     "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 4.4 min: the introduction and the first room. No crash; 17 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
+      "An automatic run on the console, 9.5 min: the introduction, the house, then walking about the town. No crash; 23 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 4.4 хв: вступ і перша кімната. Без вильотів; переглянуто знімків: 17, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
+      "Автоматичний прогін на консолі, 9,5 хв: вступ, дім і прогулянка містом. Без вильотів; переглянуто знімків: 23, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
-    "minutes": 4.4,
-    "depth": "opening"
+    "minutes": 9.5,
+    "depth": "start"
   },
   {
     "name": "heartgold",
@@ -681,27 +681,27 @@
     "game_code": "IPKE",
     "region": "USA",
     "revision": 0,
-    "build": "e84abba (unreleased)",
-    "tested_at": "2026-12-30",
-    "status": "opens",
+    "build": "426e707 (unreleased)",
+    "tested_at": "2027-01-02",
+    "status": "playable",
     "fps_average": 60.0,
-    "fps_1_percent_low": 53.7,
+    "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
     "overclock": false,
     "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 4.4 min: the introduction and the first room. No crash; 17 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
+      "An automatic run on the console, 8.4 min: the introduction, the house, then out into the town. No crash; 23 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "last_known": "FPS drops (Dec 2026).",
     "last_known_uk": "Просідання FPS (грудень 2026).",
     "issues_uk": [
-      "Автоматичний прогін на консолі, 4.4 хв: вступ і перша кімната. Без вильотів; переглянуто знімків: 17, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
+      "Автоматичний прогін на консолі, 8,4 хв: вступ, дім, далі вихід у місто. Без вильотів; переглянуто знімків: 23, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
-    "minutes": 4.4,
-    "depth": "opening"
+    "minutes": 8.4,
+    "depth": "start"
   },
   {
     "name": "pokepearl",
@@ -709,25 +709,25 @@
     "game_code": "APAE",
     "region": "USA",
     "revision": 13,
-    "build": "e84abba (unreleased)",
-    "tested_at": "2026-12-30",
-    "status": "opens",
+    "build": "426e707 (unreleased)",
+    "tested_at": "2027-01-02",
+    "status": "playable",
     "fps_average": 60.0,
-    "fps_1_percent_low": 56.8,
+    "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
     "overclock": false,
     "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 4.4 min: the introduction and the first room. No crash; 17 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
+      "An automatic run on the console, 9.5 min: the introduction, the house, then walking about outside. No crash; 23 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 4.4 хв: вступ і перша кімната. Без вильотів; переглянуто знімків: 17, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
+      "Автоматичний прогін на консолі, 9,5 хв: вступ, дім і прогулянка надворі. Без вильотів; переглянуто знімків: 23, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
-    "minutes": 4.4,
-    "depth": "opening"
+    "minutes": 9.5,
+    "depth": "start"
   },
   {
     "name": "pokewhite",
@@ -735,25 +735,25 @@
     "game_code": "IRAO",
     "region": "USA/EUR",
     "revision": 0,
-    "build": "e84abba (unreleased)",
-    "tested_at": "2026-12-30",
-    "status": "opens",
+    "build": "426e707 (unreleased)",
+    "tested_at": "2027-01-02",
+    "status": "playable",
     "fps_average": 60.0,
-    "fps_1_percent_low": 53.1,
+    "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
     "overclock": false,
     "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 4.4 min: the introduction and the first scenes. No crash; 17 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
+      "An automatic run on the console, 13.4 min: the introduction, the first Pokémon chosen and two battles. No crash; 39 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 4.4 хв: вступ і перші сцени. Без вильотів; переглянуто знімків: 17, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
+      "Автоматичний прогін на консолі, 13,4 хв: вступ, вибір першого покемона й два бої. Без вильотів; переглянуто знімків: 39, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
-    "minutes": 4.4,
-    "depth": "opening"
+    "minutes": 13.4,
+    "depth": "start"
   },
   {
     "name": "radiant",
@@ -985,27 +985,27 @@
     "game_code": "AWLE",
     "region": "USA",
     "revision": 0,
-    "build": "e84abba (unreleased)",
-    "tested_at": "2026-12-31",
-    "status": "opens",
+    "build": "426e707 (unreleased)",
+    "tested_at": "2027-01-02",
+    "status": "playable",
     "fps_average": 60.0,
-    "fps_1_percent_low": 52.1,
+    "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
     "overclock": false,
     "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 2.1 min: the opening, up to the first talk. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked."
+      "An automatic run on the console, 6.7 min: the opening and the first fights. No crash; 23 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "last_known": "Crashed (Dec 2026).",
     "last_known_uk": "Вилітала (грудень 2026).",
     "issues_uk": [
-      "Автоматичний прогін на консолі, 2.1 хв: вступ до першої розмови. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли."
+      "Автоматичний прогін на консолі, 6,7 хв: вступ і перші бої. Без вильотів; переглянуто знімків: 23, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
-    "minutes": 2.1,
-    "depth": "opening"
+    "minutes": 6.7,
+    "depth": "start"
   },
   {
     "name": "wario",
@@ -1093,27 +1093,27 @@
     "game_code": "BOOE",
     "region": "USA",
     "revision": 0,
-    "build": "v1.0.1, 3e290cc5ba12",
-    "tested_at": "2026-12-23",
-    "status": "opens",
-    "fps_average": 59.4,
-    "fps_1_percent_low": 21.7,
-    "resolution": "max, docked (6x)",
+    "build": "426e707 (unreleased)",
+    "tested_at": "2027-01-02",
+    "status": "playable",
+    "fps_average": 60.0,
+    "fps_1_percent_low": null,
+    "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "Drawing the sun in the opening works and the next scene follows: the crash fixed in 1.0.1 is gone.",
-      "60 FPS at the fixed maximum. The log has 121 longer frames (over 33.4 ms) among 10,213."
+      "An automatic run on the console, 4.5 min: the opening, the first places and a fight. No crash; 23 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Сонце у вступі малюється, і починається наступна сцена: вильоту, виправленого в 1.0.1, більше немає.",
-      "60 FPS за сталого максимуму. У лозі є 121 довший кадр (понад 33,4 мс) із 10 213."
+      "Автоматичний прогін на консолі, 4,5 хв: вступ, перші місця й бій. Без вильотів; переглянуто знімків: 23, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
-    "how": "manual",
-    "minutes": null,
-    "depth": "opening"
+    "how": "automatic",
+    "minutes": 4.5,
+    "depth": "start",
+    "last_known": "v1.0.1, max, docked (6x), played by hand: drawing the sun in the opening works and the next scene follows; 59.4 FPS on average (1% low 21.7), 121 of 10,213 frames over 33.4 ms.",
+    "last_known_uk": "v1.0.1, max, у доці (6x), грали вручну: сонце у вступі малюється, і починається наступна сцена; 59,4 FPS у середньому (1% low 21,7), 121 кадр із 10 213 довший за 33,4 мс."
   },
   {
     "name": "call-of-duty-black-ops",
@@ -1777,9 +1777,9 @@
     "game_code": "A8QE",
     "region": "USA",
     "revision": 0,
-    "build": "v1.1.0, 642f735",
-    "tested_at": "2026-12-31",
-    "status": "opens",
+    "build": "426e707 (unreleased)",
+    "tested_at": "2027-01-02",
+    "status": "playable",
     "fps_average": 60.0,
     "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
@@ -1788,14 +1788,14 @@
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 3.1 min: the introduction and the guide's first words in the park. No crash; 9 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+      "An automatic run on the console, 3.9 min: the park itself: walking about and buying rides. No crash; 24 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 3.1 хв: вступ і перші слова провідника в парку. Без вильотів; переглянуто знімків: 9, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+      "Автоматичний прогін на консолі, 3,9 хв: сам парк: прогулянка й купівля атракціонів. Без вильотів; переглянуто знімків: 24, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
-    "minutes": 3.1,
-    "depth": "opening"
+    "minutes": 3.9,
+    "depth": "start"
   },
   {
     "name": "sims-2-the",
@@ -1803,9 +1803,9 @@
     "game_code": "ASJE",
     "region": "USA",
     "revision": 0,
-    "build": "v1.1.0, 642f735",
-    "tested_at": "2026-12-31",
-    "status": "opens",
+    "build": "426e707 (unreleased)",
+    "tested_at": "2027-01-02",
+    "status": "playable",
     "fps_average": 60.0,
     "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
@@ -1814,14 +1814,14 @@
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 3.3 min: the making of a character and the first talk in the town. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+      "An automatic run on the console, 5.0 min: the making of a character, the first talk, then walking about the town. No crash; 23 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 3.3 хв: створення персонажа й перша розмова в містечку. Без вильотів; переглянуто знімків: 10, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+      "Автоматичний прогін на консолі, 5,0 хв: створення персонажа, перша розмова й прогулянка містечком. Без вильотів; переглянуто знімків: 23, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
-    "minutes": 3.3,
-    "depth": "opening"
+    "minutes": 5.0,
+    "depth": "start"
   },
   {
     "name": "blue-dragon-plus",
@@ -1829,9 +1829,9 @@
     "game_code": "YYBE",
     "region": "USA",
     "revision": 0,
-    "build": "v1.1.0, 642f735",
-    "tested_at": "2026-12-31",
-    "status": "opens",
+    "build": "426e707 (unreleased)",
+    "tested_at": "2027-01-02",
+    "status": "playable",
     "fps_average": 60.0,
     "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
@@ -1840,14 +1840,14 @@
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 3.6 min: the scenes of the opening. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+      "An automatic run on the console, 7.2 min: the opening and a battle in real time. No crash; 24 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 3.6 хв: сцени вступу. Без вильотів; переглянуто знімків: 10, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+      "Автоматичний прогін на консолі, 7,2 хв: вступ і бій у реальному часі. Без вильотів; переглянуто знімків: 24, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
-    "minutes": 3.6,
-    "depth": "opening"
+    "minutes": 7.2,
+    "depth": "start"
   },
   {
     "name": "dragon-quest-monsters-joker-2",
@@ -1855,9 +1855,9 @@
     "game_code": "CJRP",
     "region": "EUR",
     "revision": 0,
-    "build": "v1.1.0, 642f735",
-    "tested_at": "2026-12-31",
-    "status": "opens",
+    "build": "426e707 (unreleased)",
+    "tested_at": "2027-01-02",
+    "status": "playable",
     "fps_average": 60.0,
     "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
@@ -1866,14 +1866,14 @@
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 2.7 min: the name entry and the scenes of the opening. No crash; 16 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+      "An automatic run on the console, 7.2 min: the opening, then walking about the airship's hold. No crash; 24 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 2.7 хв: введення імені й сцени вступу. Без вильотів; переглянуто знімків: 16, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+      "Автоматичний прогін на консолі, 7,2 хв: вступ і прогулянка трюмом повітряного корабля. Без вильотів; переглянуто знімків: 24, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
-    "minutes": 2.7,
-    "depth": "opening"
+    "minutes": 7.2,
+    "depth": "start"
   },
   {
     "name": "rune-factory-2-a-fantasy-harvest-moo",
@@ -1881,9 +1881,9 @@
     "game_code": "A6NE",
     "region": "USA",
     "revision": 0,
-    "build": "v1.1.0, 642f735",
-    "tested_at": "2026-12-31",
-    "status": "opens",
+    "build": "426e707 (unreleased)",
+    "tested_at": "2027-01-02",
+    "status": "playable",
     "fps_average": 60.0,
     "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
@@ -1892,14 +1892,14 @@
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 2.7 min: the talks of the opening. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+      "An automatic run on the console, 6.1 min: the opening, then walking about the town. No crash; 23 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 2.7 хв: розмови вступу. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+      "Автоматичний прогін на консолі, 6,1 хв: вступ і прогулянка містом. Без вильотів; переглянуто знімків: 23, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
-    "minutes": 2.7,
-    "depth": "opening"
+    "minutes": 6.1,
+    "depth": "start"
   },
   {
     "name": "rune-factory-3-a-fantasy-harvest-moo",
@@ -1907,9 +1907,9 @@
     "game_code": "BRFE",
     "region": "USA",
     "revision": 0,
-    "build": "v1.1.0, 642f735",
-    "tested_at": "2026-12-31",
-    "status": "opens",
+    "build": "426e707 (unreleased)",
+    "tested_at": "2027-01-02",
+    "status": "playable",
     "fps_average": 60.0,
     "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
@@ -1918,14 +1918,14 @@
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 2.7 min: the talks of the opening and the name entry. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+      "An automatic run on the console, 6.7 min: the opening, the name entry, then walking about by the great tree. No crash; 23 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 2.7 хв: розмови вступу й введення імені. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+      "Автоматичний прогін на консолі, 6,7 хв: вступ, введення імені й прогулянка біля великого дерева. Без вильотів; переглянуто знімків: 23, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
-    "minutes": 2.7,
-    "depth": "opening"
+    "minutes": 6.7,
+    "depth": "start"
   },
   {
     "name": "rune-factory-3-jp",
@@ -1933,9 +1933,9 @@
     "game_code": "BRFJ",
     "region": "JPN",
     "revision": 0,
-    "build": "v1.1.0, 642f735",
-    "tested_at": "2026-12-31",
-    "status": "opens",
+    "build": "426e707 (unreleased)",
+    "tested_at": "2027-01-02",
+    "status": "playable",
     "fps_average": 60.0,
     "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
@@ -1944,14 +1944,14 @@
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 2.7 min: the talks of the opening and the name entry. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+      "An automatic run on the console, 5.6 min: the opening, then walking about. No crash; 24 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 2.7 хв: розмови вступу й введення імені. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+      "Автоматичний прогін на консолі, 5,6 хв: вступ і прогулянка околицями. Без вильотів; переглянуто знімків: 24, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
-    "minutes": 2.7,
-    "depth": "opening"
+    "minutes": 5.6,
+    "depth": "start"
   },
   {
     "name": "shin-megami-tensei-devil-survivor",
@@ -1959,9 +1959,9 @@
     "game_code": "CVIE",
     "region": "USA",
     "revision": 0,
-    "build": "v1.1.0, 642f735",
-    "tested_at": "2026-12-31",
-    "status": "opens",
+    "build": "426e707 (unreleased)",
+    "tested_at": "2027-01-02",
+    "status": "playable",
     "fps_average": 60.0,
     "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
@@ -1970,14 +1970,14 @@
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 2.7 min: the opening and the name entry. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+      "An automatic run on the console, 8.4 min: the opening, then the map and its free actions. No crash; 23 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 2.7 хв: вступ і введення імені. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+      "Автоматичний прогін на консолі, 8,4 хв: вступ, далі мапа та вільні дії на ній. Без вильотів; переглянуто знімків: 23, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
-    "minutes": 2.7,
-    "depth": "opening"
+    "minutes": 8.4,
+    "depth": "start"
   },
   {
     "name": "shin-megami-tensei-devil-survivor-2",
@@ -1985,9 +1985,9 @@
     "game_code": "TDVE",
     "region": "USA",
     "revision": 0,
-    "build": "v1.1.0, 642f735",
-    "tested_at": "2026-12-31",
-    "status": "opens",
+    "build": "426e707 (unreleased)",
+    "tested_at": "2027-01-02",
+    "status": "playable",
     "fps_average": 60.0,
     "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
@@ -1996,14 +1996,14 @@
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 5.3 min: the talks of the opening. No crash; 15 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+      "An automatic run on the console, 9.5 min: the opening and a battle on the map. No crash; 23 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 5.3 хв: розмови вступу. Без вильотів; переглянуто знімків: 15, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+      "Автоматичний прогін на консолі, 9,5 хв: вступ і бій на мапі. Без вильотів; переглянуто знімків: 23, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
-    "minutes": 5.3,
-    "depth": "opening"
+    "minutes": 9.5,
+    "depth": "start"
   },
   {
     "name": "shin-megami-tensei-strange-journey",
@@ -2011,9 +2011,9 @@
     "game_code": "BMTE",
     "region": "USA",
     "revision": 0,
-    "build": "v1.1.0, 642f735",
-    "tested_at": "2026-12-31",
-    "status": "opens",
+    "build": "b7dd8d6 (unreleased)",
+    "tested_at": "2027-01-02",
+    "status": "playable",
     "fps_average": 60.0,
     "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
@@ -2022,14 +2022,14 @@
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 6.1 min: the scenes of the opening. No crash; 18 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+      "An automatic run on the console, 32.9 min: the long opening, free actions on the ship and the first battle, won. No crash; 65 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 6.1 хв: сцени вступу. Без вильотів; переглянуто знімків: 18, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+      "Автоматичний прогін на консолі, 32,9 хв: довгий вступ, вільні дії на кораблі й перший бій, виграний. Без вильотів; переглянуто знімків: 65, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
-    "minutes": 6.1,
-    "depth": "opening"
+    "minutes": 32.9,
+    "depth": "start"
   },
   {
     "name": "need-for-speed-carbon-own-the-city",
@@ -2037,10 +2037,10 @@
     "game_code": "AN7E",
     "region": "USA",
     "revision": 0,
-    "build": "v1.1.0, 642f735",
-    "tested_at": "2026-12-31",
-    "status": "opens",
-    "fps_average": 59.8,
+    "build": "426e707 (unreleased)",
+    "tested_at": "2027-01-02",
+    "status": "playable",
+    "fps_average": 59.6,
     "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
     "overclock": false,
@@ -2048,16 +2048,16 @@
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 3.3 min: the profile's name and the start of a race, where the car stood. No crash; 10 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.",
-      "The longest single frame took 0.36 s."
+      "An automatic run on the console, 1.8 min: the profile's name, the choice of a car and a race driven. No crash; 24 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.",
+      "The longest single frame took 0.36 s, as in the run before: a loading."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 3.3 хв: ім'я профілю й старт перегонів, де машина стояла. Без вильотів; переглянуто знімків: 10, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри.",
-      "Найдовший окремий кадр тривав 0,36 с."
+      "Автоматичний прогін на консолі, 1,8 хв: ім'я профілю, вибір авто й гонка за кермом. Без вильотів; переглянуто знімків: 24, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри.",
+      "Найдовший окремий кадр тривав 0,36 с, як і в попередньому прогоні: це завантаження."
     ],
     "how": "automatic",
-    "minutes": 3.3,
-    "depth": "opening"
+    "minutes": 1.8,
+    "depth": "start"
   },
   {
     "name": "contra-4",
@@ -2093,10 +2093,10 @@
     "game_code": "ADNJ",
     "region": "JPN",
     "revision": 0,
-    "build": "v1.1.0, 642f735",
-    "tested_at": "2026-12-31",
-    "status": "opens",
-    "fps_average": 60.0,
+    "build": "426e707 (unreleased)",
+    "tested_at": "2027-01-02",
+    "status": "playable",
+    "fps_average": 59.9,
     "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
     "overclock": false,
@@ -2104,16 +2104,16 @@
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 3.9 min: the opening up to the first talk in the digital world. No crash; 11 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.",
+      "An automatic run on the console, 8.4 min: the opening, then walking and talking in the digital world. No crash; 23 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames.",
       "The Nintendo Wi-Fi settings screen does not go on: there is no wireless."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 3.9 хв: вступ до першої розмови в цифровому світі. Без вильотів; переглянуто знімків: 11, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри.",
+      "Автоматичний прогін на консолі, 8,4 хв: вступ, далі прогулянка й розмови в цифровому світі. Без вильотів; переглянуто знімків: 23, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри.",
       "Екран налаштувань Nintendo Wi-Fi далі не йде: бездротового зв'язку немає."
     ],
     "how": "automatic",
-    "minutes": 3.9,
-    "depth": "opening"
+    "minutes": 8.4,
+    "depth": "start"
   },
   {
     "name": "doras-big-birthday-adventure",
@@ -2235,9 +2235,9 @@
     "game_code": "AWDE",
     "region": "USA",
     "revision": 0,
-    "build": "fe1b447 (unreleased)",
-    "tested_at": "2027-01-01",
-    "status": "opens",
+    "build": "426e707 (unreleased)",
+    "tested_at": "2027-01-02",
+    "status": "playable",
     "fps_average": 60.0,
     "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
@@ -2246,14 +2246,14 @@
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 2.7 min: the opening and the first steps on the island, no race yet. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+      "An automatic run on the console, 5.0 min: a single race on the first track: the start among the others; then the blind input kept the kart at a wall. No crash; 19 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 2,7 хв: вступ і перші кроки на острові, до перегонів не дійшло. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+      "Автоматичний прогін на консолі, 5,0 хв: одиночна гонка на першій трасі: старт серед суперників, далі ввід наосліп тримав карт біля стіни. Без вильотів; переглянуто знімків: 19, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
-    "minutes": 2.7,
-    "depth": "opening",
+    "minutes": 5.0,
+    "depth": "start",
     "last_known": "v1.1.0, Crashes: it ended at its very start, before the first picture.",
     "last_known_uk": "v1.1.0, Вилітає: завершувалася на самому старті, до першої картинки."
   },
@@ -2263,9 +2263,9 @@
     "game_code": "A6FE",
     "region": "USA",
     "revision": 0,
-    "build": "fe1b447 (unreleased)",
-    "tested_at": "2027-01-01",
-    "status": "opens",
+    "build": "426e707 (unreleased)",
+    "tested_at": "2027-01-02",
+    "status": "playable",
     "fps_average": 60.0,
     "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
@@ -2274,14 +2274,14 @@
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 2.7 min: the opening, up to the entry of a name, where the made-up input stays. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+      "An automatic run on the console, 12.0 min: the opening and a battle, turn by turn. No crash; 25 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 2,7 хв: вступ до введення імені, де автоматичні натискання й застрягли. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+      "Автоматичний прогін на консолі, 12,0 хв: вступ і покроковий бій. Без вильотів; переглянуто знімків: 25, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
-    "minutes": 2.7,
-    "depth": "opening",
+    "minutes": 12.0,
+    "depth": "start",
     "last_known": "v1.1.0, Crashes: it ended after 20 s, before its title.",
     "last_known_uk": "v1.1.0, Вилітає: завершувалася через 20 с, до заставки."
   },
@@ -2373,25 +2373,25 @@
     "game_code": "BY7P",
     "region": "EUR",
     "revision": 0,
-    "build": "v1.1.0, 642f735",
-    "tested_at": "2026-12-31",
-    "status": "inconclusive",
-    "fps_average": 59.7,
+    "build": "426e707 (unreleased)",
+    "tested_at": "2027-01-02",
+    "status": "playable",
+    "fps_average": 60.0,
     "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
     "overclock": false,
-    "graphics": null,
+    "graphics": "ok",
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 2.7 min, got no further than the choice of a language. No crash and no fault seen; the game itself was not tried. Sound, loading a save and docked mode were not checked."
+      "An automatic run on the console, 2.5 min: a puzzle played, the score going up. No crash; 24 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 2,7 хв, не пішов далі вибору мови. Без вильотів, вад не видно; саму гру не перевіряли. Звук, завантаження збереження й режим у доці не перевіряли."
+      "Автоматичний прогін на консолі, 2,5 хв: головоломка в грі, рахунок росте. Без вильотів; переглянуто знімків: 24, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
-    "minutes": 2.7,
-    "depth": "none"
+    "minutes": 2.5,
+    "depth": "start"
   },
   {
     "name": "rayman-raving-rabbids",
@@ -2607,9 +2607,9 @@
     "game_code": "YLTP",
     "region": "EUR",
     "revision": 0,
-    "build": "fe1b447 (unreleased)",
-    "tested_at": "2027-01-01",
-    "status": "opens",
+    "build": "426e707 (unreleased)",
+    "tested_at": "2027-01-02",
+    "status": "playable",
     "fps_average": 60.0,
     "fps_1_percent_low": null,
     "resolution": "handheld (5x)",
@@ -2618,13 +2618,13 @@
     "audio": null,
     "save": null,
     "issues": [
-      "An automatic run on the console, 2.7 min: the opening talks and the list of mysteries, no puzzle yet. No crash; 8 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
+      "An automatic run on the console, 5.6 min: the opening, then looking about and going from place to place; no puzzle solved. No crash; 24 screenshots looked through, no fault seen. Sound, loading a save and docked mode were not checked. No 1% low is given: taking the screenshots itself slowed single frames."
     ],
     "issues_uk": [
-      "Автоматичний прогін на консолі, 2,7 хв: вступні розмови й список таємниць, до головоломок не дійшло. Без вильотів; переглянуто знімків: 8, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
+      "Автоматичний прогін на консолі, 5,6 хв: вступ, далі огляд місць і переходи між ними; жодної загадки не розв'язано. Без вильотів; переглянуто знімків: 24, вад не видно. Звук, завантаження збереження й режим у доці не перевіряли. Показник 1% low не наведено: саме знімання екрана сповільнювало окремі кадри."
     ],
     "how": "automatic",
-    "minutes": 2.7,
-    "depth": "opening"
+    "minutes": 5.6,
+    "depth": "start"
   }
 ]
