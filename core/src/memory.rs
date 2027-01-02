@@ -53,8 +53,8 @@ impl Loaded {
     }
 
     fn all_words(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
-        let words = self.seg.data.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b));
-        (self.seg.base..).step_by(4).zip(words)
+        // (by their places: no address is counted past the last word, which may be the last of all)
+        self.seg.data.as_chunks::<4>().0.iter().enumerate().map(|(k, b)| (self.seg.base + 4 * k as u32, u32::from_le_bytes(*b)))
     }
 
     /// (address, word) of the aligned words that may point at code: odd (Thumb) or word-aligned, and an

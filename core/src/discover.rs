@@ -210,7 +210,7 @@ fn is_prologue(i: Option<Insn>, mem: Option<&Memory>) -> bool {
         return true;
     }
     match mem {
-        Some(m) if i.reglist & !0xF == 0 => is_prologue(m.insn(i.pc + i.size as u32, i.thumb), mem),
+        Some(m) if i.reglist & !0xF == 0 => is_prologue(m.insn(i.pc.wrapping_add(i.size as u32), i.thumb), mem),
         _ => false,
     }
 }
@@ -229,6 +229,17 @@ fn through_table(i: &Insn) -> bool {
 /// Code does not run on after it: a transfer with no condition that is not a call.
 fn ends(i: &Insn) -> bool {
     i.cond == AL && !i.is_call() && i.writes_pc()
+}
+
+/// The addresses of n bytes from a; those past the last address of all are none.
+fn bytes(a: u32, n: u32) -> std::ops::RangeInclusive<u32> {
+    debug_assert!(n > 0);
+    a..=a.saturating_add(n - 1)
+}
+
+/// What comes after the ARM instruction at a, where it goes on always; nothing comes after the last address of all.
+fn after_end(mem: &Memory, a: u32) -> Option<u32> {
+    a.checked_add(4).filter(|_| mem.u32(a).is_some_and(|v| v >> 28 == AL as u32))
 }
 
 fn sorted<T: Ord + Copy>(s: &Set<T>) -> Vec<T> {
@@ -327,7 +338,7 @@ impl<'a> Program<'a> {
     // ---- marks -------------------------------------------------------------------------------
     fn mark(&mut self, lo: u32, n: u32) {
         for (step, bit) in [(1, BYTE), (2, HALF), (4, WORD)] {
-            for a in (lo & !(step - 1)..lo + n).step_by(step as usize) {
+            for a in (lo & !(step - 1)..=*bytes(lo, n).end()).step_by(step as usize) {
                 *self.data.of(&self.mem, a) |= bit;
             }
         }
@@ -588,16 +599,16 @@ impl<'a> Program<'a> {
                 }
                 let long = thumb && i.size == 4;
                 if long {
-                    t.clean.insert(pc + 2);
+                    t.clean.insert(pc.wrapping_add(2));
                 }
-                if self.is_data(pc, bit) || long && self.is_data(pc + 2, bit) {
+                if self.is_data(pc, bit) || long && self.is_data(pc.wrapping_add(2), bit) {
                     t.hit = true;
                     f.conflict = true;
                     break;
                 }
                 seen.insert(pc);
                 if let (Some(n), Some(at)) = (i.literal_size(), i.target) {
-                    own.extend(at..at + n);
+                    own.extend(bytes(at, n));
                     if commit {
                         t.data.push((at, n));
                         self.mark(at, n);
@@ -609,7 +620,7 @@ impl<'a> Program<'a> {
                 let mut src = regs.get(i.rm);
                 let several = regs.several(i.rm).cloned();
                 if i.rm == Some(15) && matches!(i.op, Op::Bx | Op::Blx) {
-                    src = Some(i.pc + ahead); // bx pc: Thumb's veneer into ARM
+                    src = Some(i.pc.wrapping_add(ahead)); // bx pc: Thumb's veneer into ARM
                 }
                 let (lr_before, top_before) = (regs.value[14], regs.top);
                 self.step(&mut regs, &i);
@@ -645,7 +656,7 @@ impl<'a> Program<'a> {
                     since.clear();
                 }
                 let filler = i.op == Op::Mov && i.rd == Some(8) && i.rm == Some(8);
-                if after_bl.is_some_and(|bl| !(filler && pc == bl + 4)) {
+                if after_bl.is_some_and(|bl| !(filler && pc == bl.wrapping_add(4))) {
                     after_bl = None;
                 }
                 if let (Op::Bl | Op::Blx, Some(to)) = (i.op, i.target) {
@@ -787,7 +798,7 @@ impl<'a> Program<'a> {
             // a trial descent marks no data, so its own literals are checked here: code that loads its own
             // instructions is data read as code (a string whose address is odd, taken for a Thumb entry)
             let n = if thumb { 2 } else { 4 };
-            f.conflict |= seen.iter().any(|&c| (c..c + n).any(|b| own.contains(&b)));
+            f.conflict |= seen.iter().any(|&c| bytes(c, n).any(|b| own.contains(&b)));
         }
         f.code = sorted(&seen);
         f.calls = sorted(&calls);
@@ -890,7 +901,7 @@ impl<'a> Program<'a> {
 
     /// Where a Thumb bl would come back is data: a literal pool.
     fn is_data_after_bl(&self, pc: u32, own: &Set<u32>, t: &mut Trace) -> bool {
-        if own.contains(&pc) || own.contains(&(pc + 1)) {
+        if own.contains(&pc) || own.contains(&(pc | 1)) {
             return true;
         }
         if self.is_data(pc, HALF) {
@@ -935,7 +946,7 @@ impl<'a> Program<'a> {
         // a table of addresses: add rT, pc, #n (or its address loaded); ldr pc, [rT, rI, lsl #2]; or the table right
         // behind (ldrls pc, [pc, rI, lsl #2]; b default)
         if through_table(i) {
-            let table = if i.rn == Some(15) { i.pc + 8 } else { regs.get(i.rn)? };
+            let table = if i.rn == Some(15) { i.pc.wrapping_add(8) } else { regs.get(i.rn)? };
             let most = self.bound(i.pc, rm, false, i.cond == 10).map_or(1024, |n| n.saturating_add(1).min(1024));
             let targets = some(self.address_table(table, most))?;
             if commit {
@@ -948,7 +959,7 @@ impl<'a> Program<'a> {
         let to_pc = i.rd == Some(15);
         let on_pc = to_pc && i.rn == Some(15);
         let shifted = |n| i.shift == Shift::Lsl && i.shift_imm == n;
-        let (first, always) = (i.pc + 8, i.cond == AL);
+        let (first, always) = (i.pc.wrapping_add(8), i.cond == AL);
         // a jump into unrolled code by steps of two or more instructions (`rsb r3, r2, #8; add pc, pc, r3, lsl
         // #3`): any of its instructions
         if i.op == Op::Add && on_pc && (shifted(3) || shifted(4)) && always {
@@ -973,7 +984,7 @@ impl<'a> Program<'a> {
             if step == 0 || step & 3 != 0 || step > 256 {
                 return None;
             }
-            let targets: Vec<u32> = (0..step).step_by(4).map(|k| first + 4 * k).collect();
+            let targets: Vec<u32> = (0..step).step_by(4).map(|k| first.wrapping_add(4 * k)).collect();
             let real = |&a: &u32| self.mem.insn(a, false).is_some_and(|i| i.op != Op::Undefined);
             return targets.iter().all(real).then_some(targets);
         }
@@ -983,7 +994,7 @@ impl<'a> Program<'a> {
             for k in 1..72 {
                 let p = self.mem.insn(i.pc.wrapping_sub(4 * k), false)?;
                 if p.rd == i.rn && p.op == Op::Mov && p.rm == Some(15) && p.shift == Shift::None {
-                    let targets = self.run_from(p.pc + 8, t);
+                    let targets = self.run_from(p.pc.wrapping_add(8), t);
                     return (targets.last() == Some(&i.pc)).then_some(targets);
                 }
             }
@@ -997,7 +1008,7 @@ impl<'a> Program<'a> {
                 targets = (0..=n).map(|k| first.wrapping_add(4 * k)).collect();
             } else if branch(first).is_some() {
                 // no bound found: the table's branches
-                let entries = (0..256).map(|k| first + 4 * k);
+                let entries = (0..256).map(|k| first.wrapping_add(4 * k));
                 targets = entries.take_while(|&a| branch(a).is_some_and(|b| b.cond == AL)).collect();
             } else if always {
                 targets = self.run_from(first, t); // a jump into unrolled code
@@ -1005,7 +1016,7 @@ impl<'a> Program<'a> {
                 return None;
             }
             if !always {
-                targets.insert(0, i.pc + 4);
+                targets.insert(0, i.pc.wrapping_add(4));
             }
             return Some(targets);
         }
@@ -1077,16 +1088,16 @@ impl<'a> Program<'a> {
                 Op::Mov if d.shift == Shift::Lsl && d.shift_imm == 1 => d.rm,
                 _ => return None,
             };
-            (from, guard) = (a.pc + 4, d.pc);
+            (from, guard) = (a.pc.wrapping_add(4), d.pc);
         } else {
             // add rB, pc, rI, lsl #1
             if a.rn != Some(15) || a.rm.is_none() || a.shift != Shift::Lsl || a.shift_imm != 1 {
                 return None;
             }
-            (from, index, guard) = (a.pc + 8, a.rm, a.pc);
+            (from, index, guard) = (a.pc.wrapping_add(8), a.rm, a.pc);
         }
         let n = self.bound(guard, index?, thumb, false).filter(|&n| n <= 1024)?;
-        let (table, base) = (from.wrapping_add(k), last.pc + if thumb { 4 } else { 8 });
+        let (table, base) = (from.wrapping_add(k), last.pc.wrapping_add(if thumb { 4 } else { 8 }));
         let mut targets = Vec::new();
         for i in 0..=n {
             let h = self.mem.u16(table.wrapping_add(2 * i))?;
@@ -1098,7 +1109,7 @@ impl<'a> Program<'a> {
                 to -= 1;
             }
             let aligned = to & 1 == 0 && (thumb || to & 3 == 0);
-            if !aligned || !self.mem.inside(to, step) || table <= to && to < table + 2 * (n + 1) {
+            if !aligned || !self.mem.inside(to, step) || table <= to && to - table < 2 * (n + 1) {
                 return None;
             }
             targets.push(to);
@@ -1130,7 +1141,7 @@ impl<'a> Program<'a> {
             }
             holes = 0;
             let to = table.wrapping_add(off);
-            if !self.mem.inside(to, 4) || to & 3 != 0 || table <= to && to < at + 4 {
+            if !self.mem.inside(to, 4) || to & 3 != 0 || table <= to && to - table < 4 * (k + 1) {
                 break;
             }
             if self.mem.insn(to, false).is_none_or(|i| i.op == Op::Undefined) {
@@ -1155,7 +1166,7 @@ impl<'a> Program<'a> {
                 break;
             }
             let Some(to) = self.mem.u32(at) else { break };
-            if to & 3 != 0 || !self.mem.inside(to, 4) || self.mem.crosses(table, to) || table <= to && to < at + 4 {
+            if to & 3 != 0 || !self.mem.inside(to, 4) || self.mem.crosses(table, to) || table <= to && to - table < 4 * (k + 1) {
                 break;
             }
             if self.mem.insn(to, false).is_none_or(|i| i.op == Op::Undefined) {
@@ -1172,7 +1183,7 @@ impl<'a> Program<'a> {
     /// The ARM instructions from `first` to the first that does not run on, that one included.
     fn run_from(&self, first: u32, t: &mut Trace) -> Vec<u32> {
         let mut out = Vec::new();
-        for a in (first..).step_by(4).take(1024) {
+        for a in (0..1024).map(|k| first.wrapping_add(4 * k)) {
             let Some(i) = self.mem.insn(a, false).filter(|i| i.op != Op::Undefined) else { break };
             if self.is_data(a, WORD) {
                 t.hit = true;
@@ -1208,7 +1219,7 @@ impl<'a> Program<'a> {
             if matches!(p.op, Op::B | Op::Bl) && p.cond == AL {
                 // Thumb: `bls ok; b default` (or a long `bl default`)
                 let q = self.previous(p.pc, thumb);
-                if q.is_some_and(|q| q.op == Op::B && q.cond != AL && q.target == Some(p.pc + p.size as u32)) {
+                if q.is_some_and(|q| q.op == Op::B && q.cond != AL && q.target == Some(p.pc.wrapping_add(p.size as u32))) {
                     continue;
                 }
             }
@@ -1255,7 +1266,7 @@ impl<'a> Program<'a> {
             while seen.len() < MOST && !own.contains(&pc) && seen.insert(pc) {
                 let Some(i) = self.mem.insn(pc, true) else { break };
                 if let (Some(n), Some(at)) = (i.literal_size(), i.target) {
-                    own.extend(at..at + n);
+                    own.extend(bytes(at, n));
                 }
                 match i.op {
                     Op::Undefined | Op::BlHi | Op::BlLo | Op::BlxLo => break,
@@ -1364,7 +1375,7 @@ impl<'a> Program<'a> {
             let calls = f.insns(&self.mem).filter(|i| matches!(i.op, Op::Bl | Op::Blx));
             let mut backs: Vec<u32> = Vec::new();
             for i in calls {
-                let (Some(to), back) = (i.target, i.pc + i.size as u32) else { continue };
+                let (Some(to), back) = (i.target, i.pc.wrapping_add(i.size as u32)) else { continue };
                 if self.returns_twice.contains(&to) {
                     self.saves.insert(back);
                 } else if !leaves.contains(&to) {
@@ -1448,15 +1459,15 @@ impl<'a> Program<'a> {
     /// It stores an address of its own code to memory: a context save (NitroSDK's OS_SaveContext), which returns
     /// once now and again when the context is loaded, at the stored address.
     fn saves_itself(&self, f: &Function) -> bool {
-        let Some(hi) = f.code.last().map(|a| a + 0x20).filter(|_| !f.thumb) else {
+        let Some(&last) = f.code.last().filter(|_| !f.thumb) else {
             return false;
         };
         f.insns(&self.mem).any(|i| {
             let address = matches!(i.op, Op::Add | Op::Sub) && i.rn == Some(15) && !matches!(i.rd, Some(14 | 15));
-            if !address || i.target.is_none_or(|to| to < f.entry || to >= hi) {
+            if !address || i.target.is_none_or(|to| to < f.entry || to.saturating_sub(last) >= 0x20) {
                 return false;
             }
-            for b in (i.pc + 4..i.pc + 20).step_by(4) {
+            for b in (1..5).map(|k| i.pc.wrapping_add(4 * k)) {
                 let Some(j) = self.mem.insn(b, false).filter(|_| f.has(b)) else { return false };
                 if j.op == Op::Str && j.rd == i.rd {
                     return true;
@@ -1702,7 +1713,7 @@ impl<'a> Program<'a> {
             }
             let before = (1..=16).filter_map(|k| self.mem.insn(pool.wrapping_sub(4 * k), false));
             let loaded: Vec<u32> = before.filter(|i| i.pc != last && i.literal_size() == Some(4)).filter_map(|i| i.target).collect();
-            (0..n).all(|k| loaded.contains(&(pool + 4 * k)))
+            (0..n).all(|k| loaded.contains(&pool.wrapping_add(4 * k)))
         })
     }
 
@@ -1710,14 +1721,14 @@ impl<'a> Program<'a> {
     /// or two) known code or a prologue begins: a tiny function that exactly fills the gap between two others.
     fn fills_gap(&self, a: u32, thumb: bool) -> bool {
         let step = if thumb { 2 } else { 4 };
-        for b in (a..).step_by(step as usize).take(4) {
+        for b in (0..4).map(|k| a.wrapping_add(step * k)) {
             let Some(i) = self.mem.insn(b, thumb).filter(|i| i.cond == AL) else { return false };
             if self.size_at(b) != 0 || self.is_data(b, BYTE) {
                 return false;
             }
             if i.writes_pc() {
                 return is_return(&i)
-                    && [b + step, b + step + 4, b + step + 8].iter().any(|&n| {
+                    && [0, 4, 8].map(|k| b.wrapping_add(step + k)).iter().any(|&n| {
                         self.size_at(n) != 0 || self.entry(n).is_some() || is_prologue(self.mem.insn(n, thumb), None)
                     });
             }
@@ -1762,7 +1773,7 @@ impl<'a> Program<'a> {
         if thumb || i.op != Op::Ldr || i.rn != Some(15) || i.cond != AL || matches!(i.rd, Some(13..=15)) {
             return false;
         }
-        for b in [a + 4, a + 8] {
+        for b in [a.wrapping_add(4), a.wrapping_add(8)] {
             let Some(j) = self.mem.insn(b, false) else { return false };
             if j.op == Op::Bx && j.rm == i.rd && j.cond == AL {
                 return true;
@@ -1814,8 +1825,7 @@ impl<'a> Program<'a> {
         if threads.is_empty() {
             return Vec::new();
         }
-        let after = |a: u32| (self.mem.u32(a).is_some_and(|v| v >> 28 == AL as u32)).then_some(a + 4);
-        let known = threads.iter().filter(|a| self.size_at(**a) == 4 && !self.switches.contains_key(a)).filter_map(|&a| after(a));
+        let known = threads.iter().filter(|a| self.size_at(**a) == 4 && !self.switches.contains_key(a)).filter_map(|&a| after_end(&self.mem, a));
         let mut work: Vec<u32> = known.chain(self.literal_loaded.iter().copied().filter(|a| a & 3 == 0)).collect();
         work.sort_unstable();
         work.dedup();
@@ -1835,10 +1845,10 @@ impl<'a> Program<'a> {
             // (data would have Thumb code in the middle of it, a literal in code, a call into the middle of a function)
             let literals: Vec<u32> = f.insns(&self.mem)
                 .filter_map(|i| i.literal_size().zip(i.target))
-                .flat_map(|(n, a)| (a & !3..a + n).step_by(4))
+                .flat_map(|(n, a)| (a & !3..=*bytes(a, n).end()).step_by(4))
                 .collect();
             let long = |a: u32| self.size_at(a) == 2 && self.mem.insn(a, true).is_some_and(|i| i.size == 4); // (Thumb's bl)
-            let free = |a: u32| self.size_at(a) == 0 && self.size_at(a + 2) == 0 && !long(a.wrapping_sub(2));
+            let free = |a: u32| self.size_at(a) == 0 && self.size_at(a.wrapping_add(2)) == 0 && !long(a.wrapping_sub(2));
             let goes = f.calls.iter().chain(&f.tails).all(|&(to, _)| self.entry(to).is_some() || free(to & !3));
             let whole = !f.conflict && goes && f.code.iter().all(|&c| self.size_at(c) == 4 || free(c)) && literals.iter().all(|&a| free(a));
             let switch = |c: &u32| self.switches.contains_key(c) || f.sites.get(c).is_some_and(|s| s.kind == Kind::Switch);
@@ -1846,7 +1856,7 @@ impl<'a> Program<'a> {
             if whole && !ends.is_empty() {
                 out.push((a, false));
                 pool.extend(literals);
-                work.extend(ends.into_iter().filter_map(|a| self.mem.u32(a).is_some_and(|v| v >> 28 == AL as u32).then_some(a + 4)));
+                work.extend(ends.into_iter().filter_map(|a| after_end(&self.mem, a)));
             }
         }
         self.literal_loaded = loaded;
@@ -1869,7 +1879,7 @@ impl<'a> Program<'a> {
         }
         let mut out = Set::default();
         for &v in &values {
-            out.extend([v, v & !1, v & !3].into_iter().filter(|t| pools.get(t).is_some_and(|n| v < t + n)));
+            out.extend([v, v & !1, v & !3].into_iter().filter(|t| pools.get(t).is_some_and(|n| v - t < *n)));
         }
         out
     }
@@ -2212,6 +2222,42 @@ mod tests {
         // 10: a word; 14: the address; 18: cmp r0, #0; ldmlt lr!, {r8-r10, pc}; b 0C
         let w = [PUSH, 0xE59F_2008, 0xE1A0_E001, POP, 0xFFFF_FFFF, AT + 0x18, 0xE350_0000, 0xB8BE_8700, go(B, 0x20, 0x0C)];
         assert_eq!(found(&run(&w)), [(0, vec![0, 4, 8, 0xC]), (0x18, vec![0xC, 0x18, 0x1C, 0x20])]);
+    }
+
+    #[test]
+    fn the_last_addresses_of_all_are_looked_at_like_others() {
+        // 00: push {lr}; ldr r2, [pc, #8] (14); str r2, [r0]; mov lr, r1; 10: what follows; 14: where the routine is
+        let head = |base: u32| [PUSH, 0xE59F_2008, 0xE580_2000, 0xE1A0_E001, BX_LR, base + 0x18];
+        const NEXT: u32 = 0xE8BE_8700; // ldm lr!, {r8-r10, pc}
+        let entries = |tail: &[u32], base: u32| {
+            let words = [&head(base)[..], tail].concat();
+            let data = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+            let p = Program::new(&[Loaded::new(Segment { base, data, overlay: None })], Arch::V5TE, &[base], None).run();
+            let mut out: Vec<(u32, Vec<u32>)> = p.functions().iter().map(|f| (f.entry - base, f.code.iter().map(|a| a - base).collect())).collect();
+            out.sort();
+            (out, p.volatile_literals().len())
+        };
+        for (what, tail) in [
+            ("a routine's end is the last word", vec![mov(0, 1), NEXT]),
+            ("a literal is the last word", vec![0xE59F_3000, NEXT, 7]),
+            ("a literal of 8 bytes is the last", vec![0xE1CF_20D0, NEXT, 7, 7]),
+            ("the first half of one is, the rest past the end", vec![0xE1CF_20D0, NEXT, 7]),
+        ] {
+            let size = 4 * (6 + tail.len() as u32);
+            let (here, top) = (entries(&tail, AT), entries(&tail, 0u32.wrapping_sub(size)));
+            assert_eq!(here.0.iter().map(|f| f.0).collect::<Vec<_>>(), [0, 0x18], "{what}");
+            assert_eq!(top, here, "{what}");
+        }
+        // ends of every kind, in any order, as the last words: nothing counts past the last address
+        let ends = [
+            NEXT, PUSH, POP, BX_LR, mov(0, 1), 7, 0, 0xE59F_3000, 0xE1CF_20D0, 0x979F_F100, 0xE79F_F100, 0x908F_F100, 0xE08F_F180, 0xE04F_F000,
+            0xE350_0001, 0xE28F_1004, 0xE580_1000, 0xE59F_C000, 0xE12F_FF1C, 0xEB00_0000, 0xFA00_0000, 0x4770_B500, 0xF800_F000, 0x4700_4778,
+        ];
+        let mut k = 1u32;
+        for _ in 0..4000 {
+            let tail: Vec<u32> = (0..6).map(|_| { k = k.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); ends[(k >> 16) as usize % ends.len()] }).collect();
+            assert_eq!(entries(&tail, 0u32.wrapping_sub(48)), entries(&tail, AT), "{tail:08X?}");
+        }
     }
 
     #[test]
