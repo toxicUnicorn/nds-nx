@@ -133,6 +133,10 @@ def verdicts():
     check("no report to read", say(log(report=False), log()), "POSSIBLE")
     check("a log cut short", say(log()[:-1], log()), "NOT ENOUGH")
     check("this run cut short", say(log(), log()[:-1]), "NOT ENOUGH")
+    gone = log()
+    gone.insert(2, "[log: 7 lines were lost: the card did not take them in time]")
+    a, b = repro.ending(gone), repro.ending(log())
+    check("a log with lines lost: counted, its end and what stopped the game as they were", (a.lost, b.lost, a.kind, a.last, a.why), (7, 0, b.kind, b.last, b.why))
     check("no crash", say(log(kind="NORMAL_EXIT"), log(kind="NORMAL_EXIT")), "NOT ENOUGH")
 
     r = rom()

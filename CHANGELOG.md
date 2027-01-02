@@ -13,6 +13,10 @@ What each version changed, newest first. How each game plays: [COMPATIBILITY.md]
   the numbers and what to do, instead of "lies outside the cartridge". Which cartridges are taken has not changed.
 - The log counts the time that the interpreter runs changed code as the interpreter's: it was given to the ARM9.
 - `tools/switch_logs.py missed` says from the logs which code the recompiler missed, why, and what it cost.
+- "Show clocks and load" no longer counts the game's wait for the last picture, and for the 3D it reads back, as the CPU's
+  work: games that capture the 3D showed 98 to 100% with time to spare. The log says both waits apart.
+- A log with lines lost (the card did not take them in time) counts each line, and `tools/switch_logs.py` marks such a log
+  as not whole and imports nothing from it; how the game ended stays as it was.
 
 ## 1.1.1 (1 January 2027)
 

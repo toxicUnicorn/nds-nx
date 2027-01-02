@@ -28,7 +28,8 @@ dearest places alone, and an older build none: what it does not name is the row 
 interpreter's time among the places by the instructions each ran: a place's time is an estimate, the whole is measured.
 
 A log names its build ("build: ID; commit ...; cartridge CODE rev N ..."); one with none (an older build) is shown,
-not imported. A log's end: its last "exit:" line (NORMAL_EXIT, GUEST_FATAL, HOST_EXCEPTION, OUT_OF_MEMORY,
+not imported. A log that lost lines (the card did not take them in time: "[log: N lines were lost ...]") is not whole: "lost" says how
+many, its numbers may leave something out, and runs and import do not take it. The session's end is what it was. A log's end: its last "exit:" line (NORMAL_EXIT, GUEST_FATAL, HOST_EXCEPTION, OUT_OF_MEMORY,
 STACK_OVERFLOW, GPU_FAULT); none: INCOMPLETE_LOG (the program stopped with the log not written to its end).
 
 The numbers: the session line ("session: ... FPS on average, 1% low ...", builds that write it) or else the
@@ -60,6 +61,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
+LOST = re.compile(r"\[log: (\d+) lines were lost")         # (platform/switch/log_writer.h's words)
 ENDS = ("NORMAL_EXIT", "GUEST_FATAL", "HOST_EXCEPTION", "OUT_OF_MEMORY", "STACK_OVERFLOW", "GPU_FAULT")
 # (key, what the table calls it, a regular expression on a "perf," line), each a frame's time in ms
 PERF = [("arm9", "ARM9", r": ARM9 (\d+(?:\.\d+)?)"), ("gx", "3D", r", 3D (\d+(?:\.\d+)?)"), ("cap", "captures", r"captures (\d+(?:\.\d+)?)"),
@@ -88,8 +90,9 @@ def parse(text, code=None, last=None):
     lines = text.splitlines()
     g = {"code": code, "rev": None, "low_seconds": False, "build": None, "end": "INCOMPLETE_LOG", "fps": None, "low": None, "late": None, "longest": None,
          "scale": None, "clocks": None, "gpu": None, "interp_max": None, "seconds": 0,
-         "scales": [], "all_clocks": [], "how": [], "windows": 0, "changed": [], "test": "Nothing", "game": None, "measured": 0, "whole": 0}
+         "scales": [], "all_clocks": [], "how": [], "windows": 0, "changed": [], "test": "Nothing", "game": None, "measured": 0, "whole": 0, "lost": 0}
     fps, gpu, perf, imax, game = [], [], {k: [] for k, _, _ in PERF + WINDOW}, [], []
+    g["lost"] = sum(int(m.group(1)) for m in map(LOST.match, lines) if m)
     if last:
         at = [i for i, ln in enumerate(lines) if "] speed: " in ln]
         g["seconds"] = 10 * len(at)
@@ -196,12 +199,14 @@ PLACE = re.compile(r"ARM([79]) ([0-9A-F]{8}) (\d+(?:\.\d+)?) ms \((\d+) instruct
 
 
 def interpreted(text):
-    """What one log says of the interpreter: {code, build, frames, ms (all of it), whole (the emulation's ms), worst (ms a frame
+    """What one log says of the interpreter: {lost (lines), code, build, frames, ms (all of it), whole (the emulation's ms), worst (ms a frame
     in the worst window), stale, places: {(cpu, address): [ms, calls, cause]}}."""
-    g = {"code": None, "build": None, "frames": 0, "ms": 0.0, "whole": 0.0, "worst": 0.0, "stale": 0, "places": {}}
+    g = {"lost": 0, "code": None, "build": None, "frames": 0, "ms": 0.0, "whole": 0.0, "worst": 0.0, "stale": 0, "places": {}}
     cause = {}
     for ln in text.splitlines():
         body = ln.split("] ", 1)[1] if ln.startswith("[") and "] " in ln else ln
+        lost = LOST.match(ln)
+        g["lost"] += int(lost.group(1)) if lost else 0
         if body.startswith("build: "):
             g["build"] = body[7:].split(";")[0].strip()
             m = re.search(r"cartridge (\w{4}) rev", body)
@@ -271,7 +276,7 @@ def missed(top, every=False, least=0.05):
         dear = sorted(g["places"].items(), key=lambda p: -p[1][0])[:3]
         print("%-5s %-13s %9.2f %5.1f%% %6.2f %6.1f  %s" % (
               g["code"], g["build"] or "-", g["ms"] / g["frames"], 100 * g["ms"] / (g["whole"] or 1), g["worst"], g["stale"] / g["frames"],
-              "; ".join("ARM%d %s %.2f, %d, %s" % (cpu, at, p[0] / g["frames"], p[1], p[2]) for (cpu, at), p in dear)))
+              "; ".join("ARM%d %s %.2f, %d, %s" % (cpu, at, p[0] / g["frames"], p[1], p[2]) for (cpu, at), p in dear) + ("  (NOT WHOLE: %d lines lost)" % g["lost"] if g["lost"] else "")))
     print("\ncause      games  places  ms a frame, all games together")
     for why, (ms, codes, n) in sorted(by.items(), key=lambda x: -x[1][0]):
         print("%-10s %5d %7d %9.2f" % (why, len(codes), n, ms))
@@ -289,7 +294,7 @@ def summary(top):
     for g in rows:
         print("%-5s %-6s %-14s %-12s %5s " % (g["code"], g["session"], g["end"], g["build"] or "(older)",
                                             "%dx" % g["scale"] if g["scale"] else "-")
-              + " ".join("%7s" % num(g[k], f) for k, _, f in COLUMNS))
+              + " ".join("%7s" % num(g[k], f) for k, _, f in COLUMNS) + ("  NOT WHOLE: %d lines lost" % g["lost"] if g["lost"] else ""))
     print("(ms a frame, but FPS; a session with no speed lines has none)")
     return rows
 
@@ -368,6 +373,7 @@ def runs(top, plan, each, last, first=None, handheld=False):
                          ((g["test"] != "Nothing") != ("test" in s.lower().split()), "left out of the 3D: %s" % g["test"]),
                          (g["whole"] != last // 10, "%d of %d lines say what their whole 10 s were (an older build, or a pause)" % (g["whole"], last // 10)),
                          (g["measured"] != last // 10, '%d of %d "perf" lines: "Show clocks and load" was off' % (g["measured"], last // 10)),
+                         (g["lost"], "the log is not whole: %d lines lost" % g["lost"]),
                          (g["end"] != "NORMAL_EXIT", "ended %s" % g["end"])):
             if bad:
                 wrong.append("%s (%s): %s" % (g["file"], s, why))
@@ -402,7 +408,8 @@ def compare(old, new):
                 arrow += " (%+.0f%%)" % (100.0 * (y[k] - x[k]) / x[k])
             parts.append("%s %s" % (t, arrow))
         end = x["end"] if x["end"] == y["end"] else "%s -> %s" % (x["end"], y["end"])
-        print("%s: %s; %s" % (c, end, "; ".join(parts)))
+        holes = "".join("  (NOT WHOLE, the %s log: %d lines lost)" % (w, g["lost"]) for w, g in (("old", x), ("new", y)) if g["lost"])
+        print("%s: %s; %s%s" % (c, end, "; ".join(parts), holes))
     for c in sorted(set(a) ^ set(b)):
         print("%s: only in %s" % (c, "the old set" if c in a else "the new set"))
     return both
@@ -439,6 +446,9 @@ def import_logs(top, write, today):
         g = read(path, code)
         if not g["build"]:
             print("%s: an older build (no build line): shown by summary, not imported" % code)
+            continue
+        if g["lost"]:
+            print("%s: the log is not whole, %d lines lost: not imported" % (code, g["lost"]))
             continue
         if (g["code"], g["rev"]) not in by_code:
             print("%s rev %s: not in compat/games.json (python tools/compat.py --add ROM)" % (g["code"], g["rev"]))

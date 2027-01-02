@@ -11,8 +11,9 @@ FAULTS = [("what was given last is not written", "            if (given_ == take
           ("taken before it is written", "            l.unlock();\n            out(to_, from, to);                     // (nobody writes over it: it is not taken yet)\n            l.lock();\n            if (left_) return;                      // (not all of it, it may be: the other file has the rest)\n            taken_ = to;",
            "            out(to_, from, to);\n            taken_ = to;"),
           ("a thread left in a write goes on in the first file", "            if (file == to_ && left_) return; ", "            if (false) return; ", "            if (left_) return; ", ""),
-          ("no lock for the room", "        if (!l) return on_ ? lose() : after(line, n);        // (one that broke down as it gave a line never lets go)\n",
-           "        l.unlock(); std::mutex own; l = std::unique_lock<std::mutex>(own);\n")]
+          ("no lock for the room", "        if (!l) return on_ ? lose(line, n) : after(line, n); // (one that broke down as it gave a line never lets go)\n",
+           "        l.unlock(); std::mutex own; l = std::unique_lock<std::mutex>(own);\n"),
+          ("several lines lost at once counted as one", "(unsigned)std::count(line, line + n, '\\n') + (n && line[n - 1] != '\\n')", "(line && n)")]
 
 
 def run(d, name, header, tsan):

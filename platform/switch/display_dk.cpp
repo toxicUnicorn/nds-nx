@@ -248,6 +248,7 @@ u64 emu_time, draw_time;                            // the game's frames, and dr
 std::string load_text;                              // what the last second said of all this
 u64 read_conv;                                      // ... the 3D read back turned into the DS's colours (ticks)
 u64 read_wait;                                      // ... of it, for a 3D read back (a capture) (ticks)
+u64 settle_wait;                                    // the game's waits, before it, for the last picture: for the screen to take it
 u64 gpu_wait;                                       // the time since fps_since spent waiting for the GPU (ticks)
 int res_cap = 6;                                    // the scale "Lower it when slow" came down to
 ScaleWatch scale_watch;
@@ -1426,7 +1427,7 @@ void fps_draw() {
 }
 
 // The last second in words: how much of a frame's 16.7 ms each part took, and the clocks.
-// CPU: the core the game runs on, its waits left out; 2D: of that, waiting for the 2D engines'
+// CPU: the core the game runs on, its waits for the screen and the GPU left out; 2D: of that, waiting for the 2D engines'
 // cores; GPU waited for: more than nothing means the GPU is what is slow.
 void load_tell() {
     int n = fps_frames;                               // (the times a frame: over the frames the sample had)
@@ -1434,7 +1435,7 @@ void load_tell() {
     double game = ms(emu_time), draw = ms(draw_time > gpu_wait + shown_wait ? draw_time - gpu_wait - shown_wait : 0);
     double two = (double)g_2d_wait_ns / 1e6 / n, wait = ms(gpu_wait);
     char t[128];
-    std::snprintf(t, sizeof t, "CPU %d%%  GPU +%.1fms  %u/%u/%u MHz", (int)((game + (aside.on() ? 0 : draw)) / 16.715 * 100 + 0.5), wait,
+    std::snprintf(t, sizeof t, "CPU %d%%  GPU +%.1fms  %u/%u/%u MHz", (int)((std::max(0.0, game - ms(settle_wait + read_wait)) + (aside.on() ? 0 : draw)) / 16.715 * 100 + 0.5), wait,
                   clk_cpu.rate() / 1000000, clk_gpu.rate() / 1000000, clk_mem.rate() / 1000000);
     load_text = t;
     static int second, slow;
@@ -1449,9 +1450,9 @@ void load_tell() {
         ten.tell(whole, sizeof whole);
         if (new_shown >= 0) std::snprintf(fresh, sizeof fresh, "%d new pictures, ", new_shown);
         nds_note("speed: %.1f FPS, %sthe longest frame %.1f ms (%d of the last 10 s below 58); a frame: game %.1f ms "
-                 "(2D waited for %.1f; captures: the GPU waited for %.1f, its 3D converted %.1f, composed %.1f), drawing %.1f%s, "
+                 "(2D waited for %.1f; captures: the last picture waited for %.1f, the GPU waited for %.1f, its 3D converted %.1f, composed %.1f), drawing %.1f%s, "
                  "GPU waited for %.1f; 3D %dx; CPU/GPU/memory %u/%u/%u MHz; %s, the 3D's scale %s%s",
-                 fps_exact, fresh, (double)armTicksToNs(worst_shown) / 1e6, slow, game, two, ms(read_wait), ms(read_conv),
+                 fps_exact, fresh, (double)armTicksToNs(worst_shown) / 1e6, slow, game, two, ms(settle_wait), ms(read_wait), ms(read_conv),
                  (double)g_capture_ns / 1e6 / n, draw, other, wait, t_win->scale,
                  clk_cpu.rate() / 1000000, clk_gpu.rate() / 1000000, clk_mem.rate() / 1000000,
                  docked() ? "docked" : "handheld", g_set.auto_res ? "lowered when slow" : "fixed", whole);
@@ -1468,7 +1469,7 @@ void load_tell() {
         g_decoded.told();
         slow = 0;
     }
-    emu_time = draw_time = shown_wait = read_wait = read_conv = 0;
+    emu_time = draw_time = shown_wait = read_wait = read_conv = settle_wait = 0;
     g_2d_wait_ns = g_capture_ns = 0;
 }
 
@@ -1702,7 +1703,7 @@ bool run_menu(bool in_game) {
     menu_on = false;
     canvas.clear(0, 0, Canvas::W, Canvas::H);
     fps_draw();
-    gpu_wait = shown_wait = emu_time = draw_time = read_wait = read_conv = 0;
+    gpu_wait = shown_wait = emu_time = draw_time = read_wait = read_conv = settle_wait = 0;
     g_2d_wait_ns = g_capture_ns = 0;
     mask_keys = true;
     // (the menu's time is no frame's: the counts start again)
@@ -1956,9 +1957,17 @@ bool display_frame() {
     return true;
 }
 
+// The game's own wait for the last picture, in the middle of its frame.
+static void settle_timed() {
+    const u64 t = armGetSystemTick();
+    aside.wait(Aside::DONE);
+    settle_wait += armGetSystemTick() - t;          // (what settle does then, the log's lines too, is work)
+    settle();
+}
+
 void display_read3d_soon(bool soon) {
     if (!dev || !(capturing || soon)) return;        // (nothing is held back, nor asked for: the last picture may still be made)
-    settle();
+    settle_timed();
     capturing = soon;
     if (soon) read3d_start();
     // the last frame's picture, behind it (draw_frame); the game does not wait for the screen's image
@@ -1968,7 +1977,7 @@ void display_read3d_soon(bool soon) {
 
 bool display_read3d(uint32_t* out) {
     if (!dev) return false;
-    settle();
+    settle_timed();
     // nothing drawn and a clear plane that lets all through (alpha 0, no clear image): a picture of nothing, with
     // no wait for the GPU (it would wait for all the GPU has before it)
     read3d(out);                        // (a picture of the clear plane alone: known with no wait, plain_clear)

@@ -44,6 +44,33 @@ def main():
     check("GPU wait", g["gpu"], 1.0)
     check("scale and clocks: the last logged", (g["scale"], g["clocks"]), (6, "1785/768/1600"))
 
+    gone = "[log: 7 lines were lost: the card did not take them in time]\n"
+    part = NEW.replace("[ 1100:000 -] session:", gone + "[ 1100:000 -] session:")
+    p = switch_logs.parse(part, "dir")
+    check("a log with lines lost is told so, its end and numbers as they are", (p.pop("lost"), p), (7, {k: v for k, v in g.items() if k != "lost"}))
+    check("... and a whole one is not", g["lost"], 0)
+    check("... by missed too", [switch_logs.interpreted(x)["lost"] for x in (NEW, part)], [0, 7])
+    with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()) as said:
+        for code, text in (("AAAA", NEW), ("BBBB", part)):
+            os.mkdir(os.path.join(d, code))
+            with open(os.path.join(d, code, "log.txt"), "w") as f:
+                f.write(text)
+        switch_logs.summary(d)
+        switch_logs.import_logs(d, False, "2026-12-30")
+    rows = said.getvalue().splitlines()
+    with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()) as said:
+        for side, text in (("old", NEW), ("new", part)):
+            os.makedirs(os.path.join(d, side, "AAAA"))
+            with open(os.path.join(d, side, "AAAA", "log.txt"), "w") as f:
+                f.write(text)
+        switch_logs.compare(os.path.join(d, "old"), os.path.join(d, "new"))
+        switch_logs.compare(os.path.join(d, "old"), os.path.join(d, "old"))
+    check("a comparison says which side is not whole", [ln.split("  (")[1:] for ln in said.getvalue().splitlines()], [["NOT WHOLE, the new log: 7 lines lost)"], []])
+    check("the summary marks that one alone", [ln.split()[0] for ln in rows if "NOT WHOLE: 7 lines lost" in ln], ["YM7E"])
+    check("... and it is not imported", [ln for ln in rows if "not imported" in ln], ["BBBB: the log is not whole, 7 lines lost: not imported"])
+    wait = NEW.replace("captures: the GPU waited for 1.6,", "captures: the last picture waited for 5.1, the GPU waited for 1.6,")
+    check("the captures' wait for the last picture is not the GPU's", (wait != NEW, switch_logs.parse(wait, "dir")), (True, g))
+
     o = switch_logs.parse(OLD, "AMCE")
     check("an older build: no build", (o["build"], o["code"]), (None, "AMCE"))
     check("no exit line", o["end"], "INCOMPLETE_LOG")
@@ -129,6 +156,7 @@ def main():
     check("... with the series' first log said: a run too few", any("the last ones are missing" in w for w in series(lost, "9996")[0]), True)
     check("a short one among them, the first log said: left out", series([session(1)] + ok[:5] + [session(3, windows=0)] + ok[5:], "9996")[:2], ([], of))
     check("one run too many since the first: told", len(series([session(1, 1)] + ok, "9995")[0]) >= 1, True)
+    check("a log that is not whole: told", [w.split(": ", 1)[1] for w in series(ok[:4] + [gone + ok[4]] + ok[5:])[0]], ["the log is not whole: 7 lines lost"])
     check("logs beside logs/: told", any("order is not known" in w for w in series(ok, beside=True)[0]), True)
     says = "[ 0:000 -] logs: the log before the last session's could not be kept, and is lost\n"
     check("a log lost within the series: told", len(series(ok[:4] + [says + ok[4]] + ok[5:])[0]), 1)

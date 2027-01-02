@@ -32,16 +32,16 @@ public:
     // second at most, then what was given is counted as lost and told.
     bool put(const char* line, size_t n) {
         if (!on_) return after(line, n);
-        if (n > kRoom) return lose();
+        if (n > kRoom) return lose(line, n);
         std::unique_lock<std::mutex> l(m_, std::try_to_lock);
         for (int k = 0; !l && k < 500 && !l.try_lock(); ++k) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        if (!l) return on_ ? lose() : after(line, n);        // (one that broke down as it gave a line never lets go)
+        if (!l) return on_ ? lose(line, n) : after(line, n); // (one that broke down as it gave a line never lets go)
         for (int k = 0; on_ && kRoom - (given_ - taken_) < n; ++k) {
-            if (k == 100) return lose();
+            if (k == 100) return lose(line, n);
             l.unlock();
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
             for (int m = 0; !l && m < 500 && !l.try_lock(); ++m) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            if (!l) return on_ ? lose() : after(line, n);
+            if (!l) return on_ ? lose(line, n) : after(line, n);
         }
         if (!on_) { l.unlock(); return after(line, n); }
         const size_t at = given_ % kRoom, first = std::min(n, kRoom - at);
@@ -86,7 +86,11 @@ public:
 private:
     static constexpr size_t kRoom = 1u << 18;
     // (never written by the caller while the thread is at work: two at once in one file write over one another)
-    bool lose() { ++lost_; return true; }
+    // (one given may be several lines: each is counted, and a last one without its end too)
+    bool lose(const char* line, size_t n) {
+        lost_ += (unsigned)std::count(line, line + n, '\n') + (n && line[n - 1] != '\n');
+        return true;
+    }
     // A line that comes as it ends, or later: not beside the thread's last write.
     bool after(const char* line, size_t n) {
         for (int ms = 0; !over_ && !on_ && ms < 5000; ++ms) std::this_thread::sleep_for(std::chrono::milliseconds(1));

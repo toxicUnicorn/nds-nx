@@ -45,7 +45,9 @@ int main() {
             w.put(s.data(), s.size());
             std::this_thread::sleep_for(std::chrono::milliseconds(k == kLines ? 20 : 0));
         }
-        check(w.put(nullptr, (1u << 18) + 1), "a line longer than the room: not the caller's to write either");
+        std::string over((1u << 18) + 1, 'o');
+        over[9] = over[99] = '\n';                  // (two lines, and one without its end)
+        check(w.put(over.data(), over.size()), "a line longer than the room: not the caller's to write either");
         check(w.end(20000), "the end");
         g_ms = 2;
         card(1, "after\n", 6);
@@ -55,7 +57,7 @@ int main() {
         for (size_t e; (e = g_card.find('\n', at)) != std::string::npos; at = e + 1, ++lines) {
             const std::string s = g_card.substr(at, e - at);
             if (s == "after") { check(e + 1 == g_card.size(), "what the caller writes then comes last"); continue; }
-            if (s.find("1 lines were lost") != std::string::npos) continue;
+            if (s.find("[log: 3 lines were lost") != std::string::npos) continue;
             int who = -1, k = -1;
             check(std::sscanf(s.c_str(), "%d %d", &who, &k) == 2 && who >= 0 && who < 3 && k == next[who]++, "each line whole, each thread's in their order");
         }

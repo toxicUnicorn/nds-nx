@@ -50,6 +50,7 @@ class End:
     game: (CPU, words), the note its report (the CPUs' registers) follows, or None."""
     def __init__(self):
         self.kind, self.last, self.notes, self.why = "INCOMPLETE_LOG", 0, [], None
+        self.lost = 0                                   # lines the card did not take in time: the log is not whole
 
 
 def ending(lines):
@@ -59,6 +60,8 @@ def ending(lines):
         ln = ln.rstrip("\r\n")
         m = FRAME.match(ln)
         if not m:
+            gone = re.match(r"\[log: (\d+) lines were lost", ln)
+            e.lost += int(gone.group(1)) if gone else 0
             if note and re.match(r"  \d+ VBlanks, ", ln):
                 e.why = note
             continue
@@ -158,6 +161,8 @@ def main(argv=None):
     console = ending(text.splitlines())
     built = re.search(r"build: (\S+?);", text)
     print("the console: %s at frame %d (build %s)" % (console.kind, console.last, built.group(1) if built else "not named"))
+    if console.lost:
+        print("   (its log is not whole: %d lines lost; its end is as said, its notes may lack some)" % console.lost)
     for n in console.notes:
         print("   " + n[:200])
     frames = a.frames or console.last + 120
